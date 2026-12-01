@@ -17,8 +17,8 @@
         "browser.urlbar.autoFill.adaptiveHistory.enabled" = true;
         "browser.tabs.closeWindowWithLastTab" = false;
         # "media.peerconnection.enabled" = false;
-        # Disable Wayland subsurface compositor to prevent EGL/Wayland first-frame deadlock on Umbriel + NVIDIA
-        "gfx.webrender.compositor" = false;
+        # Keep WebRender's compositor enabled for GPU-composited animations.
+        "gfx.webrender.compositor" = true;
       };
       ExtensionSettings = {
         "{446900e4-71c2-419f-a6a7-df9c091e268b}" = {

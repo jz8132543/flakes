@@ -467,7 +467,13 @@ let
                 noctalia.widget.temperature
               ]
           && noctalia.widget.audio-visualizer.type == "audio_visualizer"
-          && noctalia.widget.audio-visualizer.show_when_idle;
+          && noctalia.widget.audio-visualizer.show_when_idle
+          && noctalia.widget.battery0.type == "battery"
+          && noctalia.widget.battery0.device == "BAT0"
+          && noctalia.widget.battery1.type == "battery"
+          && noctalia.widget.battery1.device == "BAT1"
+          && lib.elem "battery0" (builtins.elemAt bar.capsule_group 5).members
+          && lib.elem "battery1" (builtins.elemAt bar.capsule_group 5).members;
         showcaseBar =
           let
             bar = noctalia.bar.main;
@@ -509,6 +515,8 @@ let
               "tray"
               "clock"
               "notifications"
+              "battery0"
+              "battery1"
               "session"
             ]
           && noctalia.widget.session.type == "session"
@@ -573,11 +581,10 @@ let
           && home.programs.kitty.settings.window_padding_width == 0;
         wpsUsesGlobalScale =
           lib.hasSuffix "-configured" host.pkgs.wpsoffice-cn.name
-          && lib.hasInfix "--set QT_IM_MODULE \"xim\"" host.pkgs.wpsoffice-cn.buildCommand
-          && lib.hasInfix "--set QT_AUTO_SCREEN_SCALE_FACTOR \"0\"" host.pkgs.wpsoffice-cn.buildCommand
-          && lib.hasInfix "--set QT_SCALE_FACTOR \"1\"" host.pkgs.wpsoffice-cn.buildCommand
-          && lib.hasInfix "QT_FONT_DPI" host.pkgs.wpsoffice-cn.buildCommand
-          && lib.hasInfix "WPS_QT_FONT_DPI" host.pkgs.wpsoffice-cn.buildCommand;
+          && lib.hasInfix "--set QT_IM_MODULE \"fcitx\"" host.pkgs.wpsoffice-cn.buildCommand
+          && lib.hasInfix "WPS_QT_SCALE_FACTOR" host.pkgs.wpsoffice-cn.buildCommand
+          && !(lib.hasInfix "QT_AUTO_SCREEN_SCALE_FACTOR" host.pkgs.wpsoffice-cn.buildCommand)
+          && !(lib.hasInfix "QT_FONT_DPI" host.pkgs.wpsoffice-cn.buildCommand);
         applicationScaling =
           home.programs.alacritty.settings.font.size == 15
           && !(lib.any (package: lib.getName package == "steam-hidpi") cfg.environment.systemPackages)

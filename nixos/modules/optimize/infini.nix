@@ -20,10 +20,9 @@
     # --- 极限资源削减策略 (向 Alpine 看齐) ---
 
     # 1. 禁用所有监控与可观测性组件
-    services.cluster-monitoring.client.enable = lib.mkForce false;
-    services.prometheus.exporters.node.enable = lib.mkForce false;
+    # Keep the low-footprint node client enabled for centralized host visibility.
+    services.cluster-monitoring.client.tier = lib.mkForce "minimal";
     services.prometheus.exporters.blackbox.enable = lib.mkForce false;
-    systemd.services.prometheus-vmagent.enable = lib.mkForce false;
 
     # 2. 禁用多余的网络辅助服务
     services.nscd.enable = lib.mkForce false;

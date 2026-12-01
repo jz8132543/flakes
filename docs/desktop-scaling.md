@@ -11,9 +11,9 @@ The shared desktop module forwards this value to Home Manager's `wayland.dpi`, w
 
 ## WPS and Qt
 
-The configured WPS package uses Fcitx's XIM frontend (`QT_IM_MODULE=xim`, `XMODIFIERS=@im=fcitx`) because WPS ships a private Qt 5.12/XCB runtime and its bundled Fcitx Qt platform plugin can create competing X11 input contexts. The package disables Qt's automatic high-DPI handling only for WPS. Its Qt scale factors remain at 1, while `QT_FONT_DPI` is taken from `WPS_QT_FONT_DPI`, derived from the host's `environment.desktop.dpi`. This avoids applying a global `QT_SCALE_FACTOR` to native Wayland Qt applications, which could double-scale them.
+The configured WPS package uses its bundled Fcitx Qt input context (`QT_IM_MODULE=fcitx`) and the XIM server hint (`XMODIFIERS=@im=fcitx`). It sets `QT_SCALE_FACTOR` only in WPS launchers, deriving it from the host DPI as `environment.desktop.dpi / 96` (1.5 for arx8 and 2 for surface). It does not set Qt scaling variables globally, so native Wayland Qt applications do not receive a second scale factor. This follows the tested packaging approach in [dms-starter](https://github.com/Mooling0602/dms-starter/blob/bbad7cabab392431379c61136ccb4027195ed11e/modules/home/mooling/packages.nix).
 
-`QT_FONT_DPI` scales Qt text and DPI-aware widget metrics; it does not guarantee that every proprietary WPS icon or fixed-size control follows the same scale. If a WPS release handles the Ribbon, icons, or dialogs incorrectly, test that release separately before changing the package wrapper. Do not compensate by setting a global Qt scale factor.
+The scale factor applies to WPS's Qt widgets and fonts. Proprietary controls may still have application-specific behavior; validate the actual WPS release after relaunching. Do not compensate by setting a global Qt scale factor.
 
 ## Limitations
 

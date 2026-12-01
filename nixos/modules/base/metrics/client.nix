@@ -7,6 +7,124 @@
 }:
 let
   cfg = config.services.cluster-monitoring.client;
+  networkProbeScript = pkgs.writeText "network-quality-probe.py" ''
+    import concurrent.futures
+    import ipaddress
+    import os
+    import socket
+    import statistics
+    import tempfile
+    import time
+    import urllib.request
+
+    URL = "https://tcpquality.ibsgss.uk/getNodes?format=tsv&scope=cdn"
+    SAMPLES = 3
+
+    def parse_targets(lines):
+        result = []
+        for line in lines:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 7 or fields[0] != "cdn" or fields[2] != "山西":
+                continue
+            _, family, _, isp, hostname, address, port = fields[:7]
+            if isp not in {"电信", "联通", "移动"} or family not in {"4", "6"}:
+                continue
+            try:
+                parsed, port = ipaddress.ip_address(address), int(port)
+            except ValueError:
+                continue
+            if parsed.version == int(family) and 1 <= port <= 65535:
+                result.append((isp, family, hostname, address, port))
+        return result
+
+    def get_targets(cache):
+        cached = []
+        try:
+            with open(cache, encoding="utf-8") as stream:
+                cached = parse_targets(stream)
+            if cached and time.time() - os.path.getmtime(cache) < 86400:
+                return cached
+        except OSError:
+            pass
+        try:
+            request = urllib.request.Request(URL, headers={"User-Agent": "nixos-network-quality-probe/1"})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                body = response.read(1048576).decode("utf-8")
+            targets = parse_targets(body.splitlines())
+            if not targets:
+                raise ValueError("no Shanxi probe targets returned")
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            fd, temporary = tempfile.mkstemp(dir=os.path.dirname(cache))
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(body + "\n")
+                os.replace(temporary, cache)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+            return targets
+        except Exception:
+            if cached:
+                return cached
+            raise
+
+    def probe(target):
+        isp, family, hostname, address, port = target
+        af = socket.AF_INET if family == "4" else socket.AF_INET6
+        latencies = []
+        for _ in range(SAMPLES):
+            started = time.monotonic()
+            sock = socket.socket(af, socket.SOCK_STREAM)
+            sock.settimeout(2)
+            try:
+                sock.connect((address, port))
+                latencies.append(time.monotonic() - started)
+            except OSError:
+                pass
+            finally:
+                sock.close()
+        return target, latencies
+
+    def label(value):
+        return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+    output = os.environ.get("NETWORK_QUALITY_OUTPUT", "/run/prometheus-node-exporter/network-quality.prom")
+    cache = os.environ.get("NETWORK_QUALITY_CACHE", "/var/lib/network-quality-probe/targets.tsv")
+    host = label(socket.gethostname())
+    lines = [
+        "# HELP network_quality_tcp_connect_success_ratio Fraction of TCP connection attempts that completed.",
+        "# TYPE network_quality_tcp_connect_success_ratio gauge",
+        "# HELP network_quality_tcp_connect_failure_ratio Fraction of TCP connection attempts that failed.",
+        "# TYPE network_quality_tcp_connect_failure_ratio gauge",
+        "# HELP network_quality_tcp_connect_latency_seconds Median successful TCP connect time.",
+        "# TYPE network_quality_tcp_connect_latency_seconds gauge",
+        "# HELP network_quality_probe_scrape_success Whether a target list was available for this probe run.",
+        "# TYPE network_quality_probe_scrape_success gauge",
+    ]
+    try:
+        targets = get_targets(cache)
+    except Exception:
+        targets = []
+    lines.append(f'network_quality_probe_scrape_success{{host="{host}"}} {int(bool(targets))}')
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for (isp, family, hostname, _address, _port), latencies in pool.map(probe, targets):
+            labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}"'
+            ratio = len(latencies) / SAMPLES
+            lines.append(f"network_quality_tcp_connect_success_ratio{{{labels}}} {ratio:.6f}")
+            lines.append(f"network_quality_tcp_connect_failure_ratio{{{labels}}} {1 - ratio:.6f}")
+            if latencies:
+                lines.append(f"network_quality_tcp_connect_latency_seconds{{{labels}}} {statistics.median(latencies):.6f}")
+    os.makedirs(os.path.dirname(output), exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(output))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(lines) + "\n")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, output)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+  '';
   selfData = config.lib.self.data or (lib.importJSON ../../../../lib/data/data.json);
   dn42Node = selfData.dn42.mesh.${config.networking.hostName} or { };
   # Registry version mirrors the flake revision (git commit time), not the
@@ -552,6 +670,31 @@ in
         OnBootSec = "10s";
         OnUnitActiveSec = "15s";
         AccuracySec = "1s";
+      };
+    };
+
+    # Low-volume TCP-connect probes to carrier-specific Shanxi endpoints.
+    systemd.services.network-quality-probe = {
+      description = "Probe Shanxi carrier TCP connectivity for node_exporter";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.python3}/bin/python ${networkProbeScript}";
+        StateDirectory = "network-quality-probe";
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        ReadWritePaths = [ "/run/prometheus-node-exporter" ];
+        NoNewPrivileges = true;
+      };
+    };
+
+    systemd.timers.network-quality-probe = {
+      description = "Periodic Shanxi carrier TCP connectivity probes";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "30s";
+        OnUnitActiveSec = "60s";
+        AccuracySec = "5s";
       };
     };
 

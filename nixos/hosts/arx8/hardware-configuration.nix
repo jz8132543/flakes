@@ -48,7 +48,7 @@ in
     kernelParams = [
       # "fbdev=1"
       "acpi=copy_dsdt"
-      "acpi_backlight=video"
+      # Do not force ACPI video: this BIOS's NVIDIA EDP0._BCM is empty.
       "video=${MONITOR}:2560x1600@240"
       # "nvidia_drm.modeset=1"
       # "nvidia.NVreg_PreserveVideoMemoryAllocations=1"
