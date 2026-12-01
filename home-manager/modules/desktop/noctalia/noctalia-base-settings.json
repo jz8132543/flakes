@@ -140,7 +140,8 @@
             "network",
             "bluetooth",
             "volume",
-            "battery",
+            "battery0",
+            "battery1",
             "notifications",
             "session"
           ],
@@ -202,6 +203,14 @@
     "network": {
       "type": "network",
       "peek": true
+    },
+    "battery0": {
+      "type": "battery",
+      "device": "BAT0"
+    },
+    "battery1": {
+      "type": "battery",
+      "device": "BAT1"
     }
   },
   "dock": {

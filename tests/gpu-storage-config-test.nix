@@ -35,6 +35,11 @@ let
           && cfg.services.displayManager.noctalia-greeter.enable
           && cfg.hardware.nvidia.modesetting.enable
           && cfg.environment.sessionVariables.SDL_VIDEODRIVER == "wayland";
+        cursorPresentation =
+          let
+            cursor = cfg.home-manager.users.tippy.programs.umbriel.settings.input.cursor;
+          in
+          cursor.hide_when_typing && (cursor.hardware_cursor or true) == (cfg.networking.hostName != "arx8");
         cleanupExcludesOnlyPapers =
           cfg.systemd.services.systemd-tmpfiles-clean.serviceConfig.ExecStart == [
             ""
@@ -61,6 +66,17 @@ assert lib.assertMsg (
   && arx8.hardware.nvidia.prime.nvidiaBusId == "PCI:1:0:0"
   && arx8.hardware.nvidia.package.version == arx8.boot.kernelPackages.nvidiaPackages.stable.version
 ) "arx8 PRIME bus IDs, offload mode and stable NVIDIA selection must be preserved";
+assert lib.assertMsg
+  (
+    let
+      output = arx8.home-manager.users.tippy.programs.umbriel.settings.output."eDP-1";
+    in
+    !(lib.any (lib.hasPrefix "acpi_backlight=") arx8.boot.kernelParams)
+    && output.mode == "2560x1600@240"
+    && output.hdr == "on"
+    && output.scale == 1.5
+  )
+  "arx8 must not force its empty ACPI brightness method or sacrifice HDR, refresh rate or scale for cursor stability";
 assert lib.assertMsg (
   surface.desktop.nvidia.mode == "sync"
   && surface.hardware.nvidia.prime.intelBusId == "PCI:0:2:0"

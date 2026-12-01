@@ -118,6 +118,8 @@ in
             theme = "MacTahoe-dark-cursors";
             size = 24;
             hide_when_typing = true;
+            # arx8's NVIDIA cursor plane causes display jumps when typing hides it.
+            hardware_cursor = lib.mkIf (osConfig.networking.hostName == "arx8") false;
           };
         };
         appearance = {

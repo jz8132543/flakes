@@ -85,6 +85,169 @@ let
     // {
       panels = shiftedPanels ++ lib.optionals (echartsPanel != null) [ echartsPanel ];
     };
+  networkQualityDashboard = {
+    annotations.list = [
+      {
+        builtIn = 1;
+        datasource = {
+          type = "datasource";
+          uid = "grafana";
+        };
+        enable = true;
+        hide = true;
+        iconColor = "rgba(0, 211, 255, 1)";
+        name = "Annotations & Alerts";
+        type = "dashboard";
+      }
+    ];
+    description = "TCP connect latency and failure ratio from each monitored node to Shanxi carrier endpoints.";
+    editable = true;
+    graphTooltip = 1;
+    panels = [
+      {
+        collapsed = false;
+        gridPos = {
+          h = 1;
+          w = 24;
+          x = 0;
+          y = 0;
+        };
+        id = 1;
+        panels = [
+          {
+            datasource = {
+              type = "prometheus";
+              uid = "prometheus-default";
+            };
+            fieldConfig.defaults = {
+              color.mode = "palette-classic";
+              custom = {
+                drawStyle = "line";
+                lineInterpolation = "smooth";
+                lineWidth = 2;
+                showPoints = "never";
+              };
+              unit = "ms";
+            };
+            gridPos = {
+              h = 9;
+              w = 12;
+              x = 0;
+              y = 1;
+            };
+            id = 2;
+            options = {
+              legend = {
+                displayMode = "list";
+                placement = "bottom";
+                showLegend = true;
+              };
+              tooltip = {
+                mode = "multi";
+                sort = "desc";
+              };
+            };
+            targets = [
+              {
+                editorMode = "code";
+                expr = ''network_quality_tcp_connect_latency_seconds{host="$host"} * 1000'';
+                legendFormat = "{{isp}} / {{family}}";
+                refId = "A";
+              }
+            ];
+            title = "TCP 建连延迟";
+            type = "timeseries";
+          }
+          {
+            datasource = {
+              type = "prometheus";
+              uid = "prometheus-default";
+            };
+            description = "回程线路标签按 TcpQuality --route 的命名展示；去程需要目标端反向发起探测，本面板明确标记为未测量。TCP/UDP 是探测协议，不代表线路方向。";
+            fieldConfig.defaults = {
+              color.mode = "thresholds";
+              custom = {
+                align = "auto";
+                cellOptions.type = "color-background";
+                inspect = false;
+              };
+              thresholds = {
+                mode = "absolute";
+                steps = [
+                  { color = "green"; }
+                ];
+              };
+            };
+            gridPos = {
+              h = 9;
+              w = 12;
+              x = 12;
+              y = 1;
+            };
+            id = 3;
+            options = {
+              cellHeight = "sm";
+              showHeader = true;
+            };
+            targets = [
+              {
+                editorMode = "code";
+                expr = ''network_quality_route_info{host="$host"}'';
+                format = "table";
+                instant = true;
+                refId = "A";
+              }
+            ];
+            title = "去程 / 回程线路";
+            type = "table";
+          }
+        ];
+        repeat = "host";
+        repeatDirection = "v";
+        title = "$host";
+        type = "row";
+      }
+    ];
+    refresh = "30s";
+    schemaVersion = 39;
+    tags = [
+      "network"
+      "tcp"
+      "quality"
+    ];
+    templating.list = [
+      {
+        current = {
+          text = "All";
+          value = "$__all";
+        };
+        datasource = {
+          type = "prometheus";
+          uid = "prometheus-default";
+        };
+        definition = "label_values(network_quality_probe_scrape_success, host)";
+        includeAll = true;
+        allValue = ".*";
+        label = "Probe node";
+        name = "host";
+        options = [ ];
+        query = {
+          query = "label_values(network_quality_probe_scrape_success, host)";
+          refId = "Prometheus-host-Variable-Query";
+        };
+        refresh = 1;
+        sort = 1;
+        type = "query";
+      }
+    ];
+    time = {
+      from = "now-24h";
+      to = "now";
+    };
+    title = "Network Quality - Shanxi ISPs";
+    uid = "network-quality-shanxi";
+    version = 1;
+  };
   dashboardsDir = pkgs.runCommand "grafana-dashboards" { } ''
         mkdir -p "$out"
         cp ${./grafana-dashboards/blackbox-exporter.json} "$out/blackbox-exporter.json"
@@ -93,6 +256,9 @@ let
     EOF
         cp ${./grafana-dashboards/infrastructure.json} "$out/infrastructure.json"
         cp ${./grafana-dashboards/node-exporter-full.json} "$out/node-exporter-full.json"
+        cat > "$out/network-quality.json" <<'EOF'
+    ${builtins.toJSON networkQualityDashboard}
+    EOF
         cp ${./grafana-dashboards/postgresql.json} "$out/postgresql.json"
         cp ${./grafana-dashboards/services.json} "$out/services.json"
         cp ${./grafana-dashboards/traefik.json} "$out/traefik.json"

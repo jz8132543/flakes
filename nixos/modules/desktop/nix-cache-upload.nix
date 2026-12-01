@@ -86,7 +86,7 @@ let
       fi
 
       if [ "${toString cfg.maxNarSizeBytes}" -gt 0 ]; then
-        narSize="$(${pkgs.nix}/bin/nix path-info --json "$path" | ${pkgs.python3}/bin/python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["narSize"])')"
+        narSize="$(${pkgs.nix}/bin/nix path-info --json "$path" | ${pkgs.python3}/bin/python3 -c 'import json, sys; data = json.load(sys.stdin); print(data.get(sys.argv[1], next(iter(data.values())))["narSize"])' "$path")"
         if [ "$narSize" -gt "${toString cfg.maxNarSizeBytes}" ]; then
           echo "nix-cache-upload: skipping large path $path (narSize=$narSize > limit=${toString cfg.maxNarSizeBytes})"
           skippedCount=$((skippedCount + 1))
@@ -196,7 +196,8 @@ in
       wants = [ "network-online.target" ];
       path = [ pkgs.openssh ];
       serviceConfig = {
-        Type = "oneshot";
+        # Do not make activation wait for slow remote cache transfers.
+        Type = "exec";
         ExecStart = "${drainScript}";
       };
       after = [ "network-online.target" ];

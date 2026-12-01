@@ -39,7 +39,14 @@
         "bluetooth",
         "network"
       ],
-      "end": ["tray", "clock", "notifications", "session"]
+      "end": [
+        "tray",
+        "clock",
+        "notifications",
+        "battery0",
+        "battery1",
+        "session"
+      ]
     }
   },
   "widget": {

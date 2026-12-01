@@ -14,7 +14,7 @@ in
   # Importing the desktop profile opts its managed users into desktop settings.
   # Path-based module imports are deduplicated with the existing X11 user entry.
   config = {
-    environment.variables.WPS_QT_FONT_DPI = toString cfg.dpi;
+    environment.variables.WPS_QT_SCALE_FACTOR = builtins.toJSON (cfg.dpi / 96.0);
     home-manager.users.tippy.wayland.dpi = cfg.dpi;
     home-manager.sharedModules = [
       ({ hmModules, ... }: { imports = hmModules.desktop.all; })
