@@ -44,35 +44,9 @@ locals {
   cdn_ns_hosts = local.cdn_control_nodes
   cdn_ns_host  = local.cdn_ns_hosts[0]
 
-  # ── 边缘加速节点列表 (Edge Cache Nodes) ────────────────────────────────────
-  # 运行 Apache Traffic Server (ATS) 高速缓存代理与 t3c 动态热同步 Agent
-  # 声明的加速节点为 sjc0、fra1、hkg5；控制面仍为 fra0。
-  # 功能验收先使用 fra0/sjc0，全部通过前不继续部署或测试 hkg5。
-  # 新节点在健康证据齐全前不会被权威 DNS 发布。
-  #
-  # Fields:
-  #   name   – 主机短名 (与系统 networking.hostName 一致)
-  #   region – 节点地域标签 (EU / AP / HK / US 等)
-  #   weight – 整数容量基准；乘以实时压力/恢复因子后展开重复 A/AAAA 记录
-  #            不健康/timeout 节点完全移除；递归 DNS 可能去重，不保证流量比例
-  #            全部节点基准权重之和不能超过 256（限制 DNS 响应资源消耗）
-  cdn_edge_nodes = [
-    {
-      name   = "sjc0"
-      region = "US"
-      weight = 5
-    },
-    {
-      name   = "fra1"
-      region = "EU"
-      weight = 5
-    },
-    {
-      name   = "hkg5"
-      region = "HK"
-      weight = 8
-    },
-  ]
+  # No currently managed host runs ATS. Keep CDN traffic on its configured
+  # origins until a verified ATS edge is added to both this list and hosts.tf.
+  cdn_edge_nodes = []
 
   # ── 加速业务映射 (Accelerated Services) ──────────────────────────────────────
   # 子域名映射 -> 真实后端源站主机名 (全部通过源站集群回源)
@@ -118,6 +92,12 @@ locals {
       ipv6 = try(local.hosts[n.name].records.aaaa.value, null)
     })
   ]
+
+}
+
+data "assert_test" "cdn_edge_hosts_have_ipv4" {
+  test  = alltrue([for n in local.cdn_edge_nodes : try(local.hosts[n.name].records.a.value != null, false)])
+  throw = "each CDN ATS edge must exist in terraform/hosts.tf with a public IPv4 address"
 }
 
 # Output the full dataset consumed by lib/data/template.yq. The generated

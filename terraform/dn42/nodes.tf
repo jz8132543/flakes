@@ -13,7 +13,7 @@ locals {
   # 供外部对等方使用，并在 dns.tf 中自动发布到 Cloudflare。
   dn42_peer_targets = {
     peer1 = "fra0"
-    peer2 = "sjc0"
+    peer2 = "sjc1"
     peer3 = "cu"
   }
 
@@ -54,7 +54,7 @@ locals {
       ibgp          = true
     }
 
-    "sjc0" = {
+    "sjc1" = {
       is_controller = true
       role          = "border"
       ibgp          = true
@@ -116,7 +116,7 @@ locals {
       extendedNextHop = true
     }
     g-load-us3 = {
-      host            = "sjc0"
+      host            = "sjc1"
       asn             = 4242423914
       endpoint        = "us3.g-load.eu:20031"
       listenPort      = 51820

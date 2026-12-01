@@ -107,6 +107,25 @@ class SteeringTests(unittest.TestCase):
     def addresses(self, reply):
         return [str(rr.rdata) for rr in reply.rr if rr.rtype in (QTYPE.A, QTYPE.AAAA)]
 
+    def test_empty_edge_pool_routes_to_origins(self):
+        config = copy.deepcopy(CONFIG)
+        config["edges"] = []
+        scheduler = steering.Scheduler(config)
+        scheduler.update(None, {})
+        authority = steering.Authority(scheduler)
+
+        for name, kind, expected in (
+            ("code", "A", "192.0.2.1"),
+            ("code", "AAAA", "2001:db8::1"),
+            ("", "A", "192.0.2.1"),
+        ):
+            reply, _ = authority.resolve(
+                DNSRecord.question(f"{name}.cdn.example.test" if name else "cdn.example.test", kind)
+            )
+            self.assertEqual(self.addresses(reply), [expected])
+
+        self.assertEqual(scheduler.choose("ipv4"), [])
+
     def test_startup_and_all_false_fallback_are_service_specific(self):
         self.assertEqual(self.addresses(self.query()), ["192.0.2.1"])
         self.prime()

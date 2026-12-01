@@ -706,6 +706,52 @@ ip -4 route get 192.0.2.2 | grep -q 'dev transit'
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+@unittest.skipUnless(os.environ.get("DN42_POLICY_ROUTING_SCRIPT"),
+                     "Set DN42_POLICY_ROUTING_SCRIPT for kernel policy-routing tests")
+class PolicyRouteIsolationTest(unittest.TestCase):
+    def test_tailscale_and_dn42_keep_their_own_routes(self):
+        probe = subprocess.run(["unshare", "--user", "--map-root-user", "--net", "true"],
+                               capture_output=True, text=True)
+        if probe.returncode:
+            self.skipTest("User network namespaces unavailable: " + probe.stderr.strip())
+        script = r'''
+set -eu
+for iface in underlay tailscale0 dn42; do
+  ip link add "$iface" type dummy
+  ip link set "$iface" up
+done
+ip address add 192.0.2.1/24 dev underlay
+ip address add 100.64.0.25/32 dev tailscale0
+ip -6 address add 2001:db8::1/64 dev underlay nodad
+ip -6 address add fd7a:115c:a1e0::18/128 dev tailscale0 nodad
+ip route add default dev underlay
+ip route add 100.64.0.0/10 dev underlay
+ip -6 route add default dev underlay
+ip -6 route add fc00::/7 dev underlay
+ip route add 100.64.0.22/32 dev tailscale0 table 52
+ip -6 route add fd7a:115c:a1e0::16/128 dev tailscale0 table 52
+ip route add 172.20.232.6/32 dev dn42
+ip -6 route add fd53:90fd:4bb6:6::1/128 dev dn42
+ip rule add lookup 52 priority 5270
+ip -6 rule add lookup 52 priority 5270
+for pass in 1 2; do
+  bash -c "$DN42_POLICY_ROUTING_SCRIPT"
+  for proto in 1 6; do
+    ip -j route get 100.64.0.22 ipproto "$proto" | jq -e '.[0].dev == "tailscale0"'
+    ip -j route get 172.20.232.6 ipproto "$proto" | jq -e '.[0].dev == "dn42"'
+  done
+  for proto in 58 6; do
+    ip -6 -j route get fd7a:115c:a1e0::16 ipproto "$proto" | jq -e '.[0].dev == "tailscale0"'
+    ip -6 -j route get fd53:90fd:4bb6:6::1 ipproto "$proto" | jq -e '.[0].dev == "dn42"'
+  done
+  ip -j route get 198.51.100.1 ipproto 17 dport 4500 | jq -e '.[0].dev == "underlay"'
+done
+'''
+        result = subprocess.run(["unshare", "--user", "--map-root-user", "--net", "bash", "-c", script],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+
 @unittest.skipUnless(os.environ.get("DN42_SDWAN_CHARON_PRESTART"),
                      "Set DN42_SDWAN_CHARON_PRESTART for generated interface-policy tests")
 class CharonInterfacePolicyTest(unittest.TestCase):

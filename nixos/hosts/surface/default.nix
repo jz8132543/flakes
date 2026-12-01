@@ -8,8 +8,8 @@
     nixosModules.cloud.all
     ++ nixosModules.users.tippy.all
     ++ nixosModules.desktop.all
+    ++ nixosModules.services.networking.dn42.all
     ++ [
-      nixosModules.services.networking.dn42.mesh
       ./hardware-configuration.nix
       ./hardware.nix
       nixosModules.optimize.network-desktop

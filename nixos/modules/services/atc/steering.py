@@ -141,7 +141,7 @@ class Scheduler:
         self.edges = config["edges"]
         self.origins = config["origins"]
         self.services = config["services"]
-        if not 1 <= len(self.edges) <= 128 or len(self.origins) > 128 or len(self.services) > 128:
+        if len(self.edges) > 128 or len(self.origins) > 128 or len(self.services) > 128:
             raise ValueError("configuration_limit")
         names = [edge["name"] for edge in self.edges]
         if len(set(names)) != len(names) or set(names) & (set(self.services) | set(self.origins)):

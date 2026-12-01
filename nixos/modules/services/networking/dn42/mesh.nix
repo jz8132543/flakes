@@ -428,7 +428,7 @@ let
           build_time = flakeRevision;
           updated_at = 0;
         }
-      ) (selfData.hosts or { })
+      ) (lib.filterAttrs (name: _: dn42Data.mesh.${name}.enable or false) (selfData.hosts or { }))
     )
   );
 

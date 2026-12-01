@@ -41,15 +41,6 @@
       "endpoints_v6": [],
       "host_indices": [31]
     },
-    "can0": {
-      "dn42_addresses_v4": ["172.20.232.11"],
-      "dn42_addresses_v6": ["fd53:90fd:4bb6:b::1"],
-      "dn42_v6_prefixes": ["fd53:90fd:4bb6:b::/64"],
-      "endpoints": [],
-      "endpoints_v4": [],
-      "endpoints_v6": [],
-      "host_indices": [11]
-    },
     "cu": {
       "dn42_addresses_v4": ["172.20.232.6"],
       "dn42_addresses_v6": ["fd53:90fd:4bb6:6::1"],
@@ -86,32 +77,23 @@
       "endpoints_v6": [],
       "host_indices": [2]
     },
-    "hkg5": {
-      "dn42_addresses_v4": ["172.20.232.7"],
-      "dn42_addresses_v6": ["fd53:90fd:4bb6:7::1"],
-      "dn42_v6_prefixes": ["fd53:90fd:4bb6:7::/64"],
+    "sjc1": {
+      "dn42_addresses_v4": ["172.20.232.17"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:11::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:11::/64"],
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
-      "host_indices": [7]
+      "host_indices": [17]
     },
-    "isk": {
-      "dn42_addresses_v4": ["172.20.232.8"],
-      "dn42_addresses_v6": ["fd53:90fd:4bb6:8::1"],
-      "dn42_v6_prefixes": ["fd53:90fd:4bb6:8::/64"],
+    "sjc2": {
+      "dn42_addresses_v4": ["172.20.232.18"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:12::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:12::/64"],
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
-      "host_indices": [8]
-    },
-    "sjc0": {
-      "dn42_addresses_v4": ["172.20.232.16"],
-      "dn42_addresses_v6": ["fd53:90fd:4bb6:10::1"],
-      "dn42_v6_prefixes": ["fd53:90fd:4bb6:10::/64"],
-      "endpoints": [],
-      "endpoints_v4": [],
-      "endpoints_v6": [],
-      "host_indices": [16]
+      "host_indices": [18]
     },
     "surface": {
       "dn42_addresses_v4": ["172.20.232.30"],
@@ -130,15 +112,6 @@
       "endpoints_v4": [],
       "endpoints_v6": [],
       "host_indices": [5]
-    },
-    "tyo1": {
-      "dn42_addresses_v4": ["172.20.232.4"],
-      "dn42_addresses_v6": ["fd53:90fd:4bb6:4::1"],
-      "dn42_v6_prefixes": ["fd53:90fd:4bb6:4::/64"],
-      "endpoints": [],
-      "endpoints_v4": [],
-      "endpoints_v6": [],
-      "host_indices": [4]
     }
   },
   "service_cname_mappings": {
@@ -358,30 +331,8 @@
         "name": "fra0"
       }
     ],
-    "edgeNodeNames": ["sjc0", "fra1", "hkg5"],
-    "edgeNodes": [
-      {
-        "ipv4": "45.143.130.230",
-        "ipv6": "2604:a840:101:2d9::a",
-        "name": "sjc0",
-        "region": "US",
-        "weight": 5
-      },
-      {
-        "ipv4": "213.145.82.205",
-        "ipv6": "2a12:6e40:eff7:36::a",
-        "name": "fra1",
-        "region": "EU",
-        "weight": 5
-      },
-      {
-        "ipv4": "216.23.94.148",
-        "ipv6": "2401:2660:2:93::a",
-        "name": "hkg5",
-        "region": "HK",
-        "weight": 8
-      }
-    ],
+    "edgeNodeNames": [],
+    "edgeNodes": [],
     "nsHost": "fra0",
     "nsHosts": ["fra0"],
     "originNodes": [
@@ -445,7 +396,7 @@
         "crypto": "wireguard",
         "endpoint": "us3.g-load.eu:20031",
         "extendedNextHop": true,
-        "host": "sjc0",
+        "host": "sjc1",
         "latency": "10ms",
         "linkLocal": "fe80::ade0",
         "listenPort": 51820,
@@ -456,35 +407,6 @@
     "ipv4": "172.20.232.0/26",
     "ipv6": "fd53:90fd:4bb6::/48",
     "mesh": {
-      "arx8": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 31,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "can0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "can0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 11,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
       "cu": {
         "enable": true,
         "endpoints": [
@@ -539,140 +461,28 @@
         "nat_t_port": 4500,
         "role": "border"
       },
-      "fra1": {
+      "sjc1": {
         "enable": true,
         "endpoints": [
           {
-            "addr": "fra1.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 10,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "hkg0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "hkg0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 2,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "hkg5": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "hkg5.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 7,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "isk": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 8,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "sjc0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "sjc0.dora.im",
+            "addr": "sjc1.dora.im",
             "family": "ipv4",
             "name": "default",
             "port": 4500
           }
         ],
         "ibgp": true,
-        "id": 16,
+        "id": 17,
         "ike_port": 500,
         "is_controller": true,
         "nat": false,
         "nat_t_port": 4500,
         "role": "border"
-      },
-      "surface": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 30,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "tyo0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "tyo0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 5,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "tyo1": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "tyo1.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 4,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
       }
     },
     "peerAliases": {
       "peer1": "fra0",
-      "peer2": "sjc0",
+      "peer2": "sjc1",
       "peer3": "cu"
     },
     "peerPublicKeys": {
@@ -682,35 +492,6 @@
     },
     "schema": 2,
     "topology": {
-      "arx8": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 31,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "can0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "can0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 11,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
       "cu": {
         "enable": true,
         "endpoints": [
@@ -765,135 +546,23 @@
         "nat_t_port": 4500,
         "role": "border"
       },
-      "fra1": {
+      "sjc1": {
         "enable": true,
         "endpoints": [
           {
-            "addr": "fra1.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 10,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "hkg0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "hkg0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 2,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "hkg5": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "hkg5.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 7,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "isk": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 8,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "sjc0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "sjc0.dora.im",
+            "addr": "sjc1.dora.im",
             "family": "ipv4",
             "name": "default",
             "port": 4500
           }
         ],
         "ibgp": true,
-        "id": 16,
+        "id": 17,
         "ike_port": 500,
         "is_controller": true,
         "nat": false,
         "nat_t_port": 4500,
         "role": "border"
-      },
-      "surface": {
-        "enable": true,
-        "endpoints": [],
-        "ibgp": false,
-        "id": 30,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": true,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "tyo0": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "tyo0.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 5,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
-      },
-      "tyo1": {
-        "enable": true,
-        "endpoints": [
-          {
-            "addr": "tyo1.dora.im",
-            "family": "ipv4",
-            "name": "default",
-            "port": 4500
-          }
-        ],
-        "ibgp": false,
-        "id": 4,
-        "ike_port": 500,
-        "is_controller": false,
-        "nat": false,
-        "nat_t_port": 4500,
-        "role": "internal"
       }
     }
   }

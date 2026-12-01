@@ -19,8 +19,14 @@ let
     # The fork's executable is mihomo-smart, not mihomo, so the script cannot
     # rely on a PATH lookup of the upstream name.
     runtimeEnv.MIHOMO_BIN = lib.getExe cfg.package;
+    runtimeEnv.MIHOMO_DATA_DIR = builtins.dirOf (toString cfg.configFile);
     text = builtins.readFile ./mihomo-subscription.sh;
   };
+  geoDataLinks = [
+    "${pkgs.coreutils}/bin/ln -sf ${pkgs.v2ray-geoip}/share/v2ray/geoip.dat /etc/mihomo/GeoIP.dat"
+    "${pkgs.coreutils}/bin/ln -sf ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat /etc/mihomo/GeoSite.dat"
+    "${pkgs.coreutils}/bin/ln -sf ${pkgs.dbip-country-lite.mmdb} /etc/mihomo/Country.mmdb"
+  ];
 in
 {
   options.services.mihomo.subscription = {
@@ -49,8 +55,15 @@ in
       }
     ];
 
-    systemd.services.mihomo-subscription-update = {
-      description = "Update the Mihomo subscription";
+    systemd.services.mihomo = {
+      requires = [ "mihomo-subscription-bootstrap.service" ];
+      after = [ "mihomo-subscription-bootstrap.service" ];
+    };
+
+    # Load a valid subscription before mihomo.service snapshots config.yaml as
+    # a systemd credential. This unit deliberately does not restart Mihomo.
+    systemd.services.mihomo-subscription-bootstrap = {
+      description = "Prepare a validated Mihomo subscription before startup";
       after = [
         "network-online.target"
         "sops-install-secrets.service"
@@ -58,6 +71,41 @@ in
       ];
       wants = [
         "network-online.target"
+        "sops-install-secrets.service"
+        "mihomo-loop-prevention.service"
+      ];
+      before = [ "mihomo.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        Group = "root";
+        LoadCredential = "url:${subscription.urlFile}";
+        RuntimeDirectory = "mihomo-subscription-bootstrap";
+        RuntimeDirectoryMode = "0700";
+        UMask = "0077";
+        TimeoutStartSec = "10min";
+        ExecStartPre = geoDataLinks;
+        ExecStart = "${updater}/bin/mihomo-subscription-update bootstrap ${lib.escapeShellArg (toString cfg.configFile)}";
+        RemainAfterExit = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        ReadWritePaths = [ (builtins.dirOf cfg.configFile) ];
+      };
+    };
+
+    systemd.services.mihomo-subscription-update = {
+      description = "Update the Mihomo subscription";
+      after = [
+        "network-online.target"
+        "sops-install-secrets.service"
+        "mihomo-loop-prevention.service"
+        "mihomo-subscription-bootstrap.service"
+      ];
+      wants = [
+        "network-online.target"
+        "sops-install-secrets.service"
         "mihomo-loop-prevention.service"
       ];
       # GeoIP/GeoSite/ASN and the LightGBM model are provided by nixpkgs or by
@@ -72,6 +120,7 @@ in
         RuntimeDirectoryMode = "0700";
         UMask = "0077";
         TimeoutStartSec = "10min";
+        ExecStartPre = geoDataLinks;
         ExecStart = "${updater}/bin/mihomo-subscription-update fetch";
         # Only the atomic install and service restart need root privileges.
         ExecStartPost = "+${updater}/bin/mihomo-subscription-update install ${lib.escapeShellArg (toString cfg.configFile)}";

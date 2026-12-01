@@ -364,6 +364,19 @@ in
       wants = [ "network-addresses-dn42.service" ];
     };
 
+    services.smartdns.settings = {
+      server = [
+        "172.20.232.1 -group dn42-auth -exclude-default-group"
+        "172.20.0.53 -group dn42 -exclude-default-group"
+        "172.23.0.53 -group dn42 -exclude-default-group"
+      ];
+      nameserver = [
+        "/${cfg.domain}/dn42-auth"
+        "/${cfg.domain}/dn42"
+        "/dn42/dn42"
+      ];
+    };
+
     # ── 集成 dnsmasq：转发 *.<domain> 查询至本集群权威 DNS 与 DN42 Anycast DNS ─────────
     services.dnsmasq.settings.server = [
       "/${cfg.domain}/172.20.232.1"
@@ -508,11 +521,11 @@ in
         done
 
         # Priority 80: 豁免 ESP 协议，强制查 main 表
-        ip rule add ipproto esp lookup main priority 80 2>/dev/null || true
-        ip -6 rule add ipproto esp lookup main priority 80 2>/dev/null || true
+        ip rule add ipproto 50 lookup main priority 80 2>/dev/null || true
+        ip -6 rule add ipproto 50 lookup main priority 80 2>/dev/null || true
 
         # Priority 81: 豁免全部集群隧道端口，udp/tcp 双协议双向（含 Mimic Fake-TCP）
-        for proto in udp tcp; do
+        for proto in 17 6; do
           for port in ${lib.concatStringsSep " " (map toString cfg.allClusterTunnelPorts)}; do
             ip rule add ipproto $proto sport $port lookup main priority 81 2>/dev/null || true
             ip rule add ipproto $proto dport $port lookup main priority 81 2>/dev/null || true
@@ -522,13 +535,18 @@ in
         done
 
         # Priority 90: DN42 内部网段与 PMTUD 差错报文强制查 main 表（走 Babel IGP 最优路径）
+        ${lib.optionalString config.services.tailscale.enable ''
+          # Tailscale routes must precede the broad ICMP and ULA exemptions.
+          ip rule add to 100.64.0.0/10 lookup 52 priority 90 2>/dev/null || true
+          ip -6 rule add to fd7a:115c:a1e0::/48 lookup 52 priority 90 2>/dev/null || true
+        ''}
         ip rule add to 172.20.0.0/14 lookup main priority 90 2>/dev/null || true
         ip rule add to 172.31.0.0/16 lookup main priority 90 2>/dev/null || true
         ip rule add to 10.0.0.0/8 lookup main priority 90 2>/dev/null || true
-        ip rule add ipproto icmp lookup main priority 90 2>/dev/null || true
+        ip rule add ipproto 1 lookup main priority 90 2>/dev/null || true
         ip -6 rule add to fd00::/8 lookup main priority 90 2>/dev/null || true
         ip -6 rule add to fe80::/10 lookup main priority 90 2>/dev/null || true
-        ip -6 rule add ipproto ipv6-icmp lookup main priority 90 2>/dev/null || true
+        ip -6 rule add ipproto 58 lookup main priority 90 2>/dev/null || true
       '';
     };
   };

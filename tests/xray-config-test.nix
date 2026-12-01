@@ -1,6 +1,15 @@
 { pkgs }:
 let
   inherit (pkgs) lib;
+  singBoxBuildTags = [
+    "with_utls"
+    "badlinkname"
+    "tfogo_checklinkname0"
+  ];
+  extendedPackage = pkgs.nur.repos.ataraxiasjel.sing-box-extended.overrideAttrs (_: {
+    tags = singBoxBuildTags;
+    GOAMD64 = "v2";
+  });
   secretNames = [
     "uuid"
     "private_key"
@@ -50,6 +59,13 @@ let
   };
   cases = {
     default = { };
+    noBinaryLock = {
+      singBoxLockExecutable = false;
+    };
+    packageOverride = {
+      singBoxBuildTags = singBoxBuildTags ++ [ "with_clash_api" ];
+      singBoxGoAMD64 = "v1";
+    };
     resourceOverride = { };
     proxy = {
       needProxy = true;
@@ -63,6 +79,9 @@ let
     };
     xray = {
       core = "xray";
+    };
+    shoes = {
+      core = "shoes";
     };
     xrayProxy = {
       core = "xray";
@@ -150,8 +169,24 @@ let
           ];
         }).config;
       core = args.core or "sing-box-extended";
-      serviceName = if core == "xray" then "xray" else "sing-box";
-      template = cfg.sops.templates."${serviceName}-config.json";
+      serviceName =
+        if core == "xray" then
+          "xray"
+        else if core == "shoes" then
+          "shoes"
+        else
+          "sing-box";
+      templateName = if core == "shoes" then "shoes-config.yaml" else "${serviceName}-config.json";
+      template = cfg.sops.templates.${templateName};
+      service =
+        if core == "shoes" then cfg.systemd.services.shoes else cfg.systemd.services.${serviceName};
+      package =
+        if core == "xray" then
+          cfg.services.xray.package
+        else if core == "shoes" then
+          null
+        else
+          cfg.services.sing-box.package;
       moduleAssertions =
         ((import ../nixos/modules/services/xray.nix args) {
           config = cfg;
@@ -167,12 +202,18 @@ let
       templateNames = builtins.attrNames cfg.sops.templates;
       inherit (template) restartUnits;
       secretModes = lib.mapAttrs (_: secret: secret.mode) cfg.sops.secrets;
-      service = cfg.systemd.services.${serviceName}.serviceConfig;
-      environment = cfg.systemd.services.${serviceName}.environment;
+      service = service.serviceConfig;
+      requiredUnits = service.requires or [ ];
+      binaryLockService = cfg.systemd.services."sing-box-binary-lock".serviceConfig or null;
+      environment = service.environment or { };
       serviceNames = builtins.attrNames cfg.systemd.services;
-      package = lib.getExe (
-        if core == "xray" then cfg.services.xray.package else cfg.services.sing-box.package
-      );
+      package =
+        if core == "shoes" then
+          lib.head (lib.splitString " " service.serviceConfig.ExecStart)
+        else
+          lib.getExe package;
+      buildTags = if package == null then [ ] else package.tags or [ ];
+      goAMD64 = if package == null then null else package.GOAMD64 or null;
       xrayEnabled = cfg.services.xray.enable;
       singBoxEnabled = cfg.services.sing-box.enable;
       restartCommand = cfg.systemd.services.proxy-restart.serviceConfig.ExecStart;
@@ -197,7 +238,7 @@ pkgs.runCommand "xray-config-test"
       pkgs.sing-box
     ];
     inherit fixtures;
-    extended = lib.getExe pkgs.nur.repos.ataraxiasjel.sing-box-extended;
+    extended = lib.getExe extendedPackage;
   }
   ''
     python3 ${./xray-config-test.py} "$fixtures"

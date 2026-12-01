@@ -13,7 +13,6 @@
       nixosModules.optimize.ext4
       nixosModules.optimize.anti-balloon
       nixosModules.optimize.brutal
-      nixosModules.services.networking.dn42.mesh
       nixosModules.services.traefik
       # nixosModules.services.derp
       (import nixosModules.services.xray {

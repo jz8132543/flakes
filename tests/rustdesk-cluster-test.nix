@@ -101,7 +101,7 @@ assert !(main.systemd.services ? rustdesk-api-migrate-postgresql);
 assert !(main.systemd.services ? rustdesk-relay);
 assert cu.systemd.services.rustdesk-relay.environment.LIMIT_SPEED == "128";
 assert !builtins.elem 21119 sjc.networking.firewall.allowedTCPPorts;
-assert cu.services.dn42.natTPort == 50568;
+assert !(cu.services ? dn42);
 assert cu.services.easytierMesh.protocols.ws.port == 50567;
 assert !lib.any (mapping: mapping.listenPort == 50566) cu.services.kernel-relay.mappings;
 pkgs.runCommand "rustdesk-cluster-test"

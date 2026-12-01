@@ -36,24 +36,6 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
-    tyo1 = {
-      records = {
-        a = {
-          proxied = false
-          type    = "A"
-          value   = "216.23.85.218"
-        }
-        aaaa = {
-          proxied = false
-          type    = "AAAA"
-          value   = "2a13:edc0:24:1d5::a"
-        }
-      }
-      ddns_records = {}
-      host_indices = [4]
-      endpoints_v4 = []
-      endpoints_v6 = []
-    }
     tyo0 = {
       records = {
         a = {
@@ -80,7 +62,7 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
-    iad0 = {
+    sjc2 = {
       records = {
         a = {
           proxied = false
@@ -93,42 +75,24 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
-    hkg5 = {
-      records = {
-        a = {
-          proxied = false
-          type    = "A"
-          value   = "216.23.94.148"
-        }
-        aaaa = {
-          proxied = false
-          type    = "AAAA"
-          value   = "2401:2660:2:93::a"
-        }
-      }
-      ddns_records = {}
-      host_indices = [7]
-      endpoints_v4 = []
-      endpoints_v6 = []
-    }
-    isk = {
-      records = {}
-      ddns_records = {
-        a = {
-          proxied = false
-          type    = "A"
-          value   = "127.0.0.1"
-        }
-        aaaa = {
-          proxied = false
-          type    = "AAAA"
-          value   = "::1"
-        }
-      }
-      host_indices = [8]
-      endpoints_v4 = []
-      endpoints_v6 = []
-    }
+    # isk = {
+    #   records = {}
+    #   ddns_records = {
+    #     a = {
+    #       proxied = false
+    #       type    = "A"
+    #       value   = "127.0.0.1"
+    #     }
+    #     aaaa = {
+    #       proxied = false
+    #       type    = "AAAA"
+    #       value   = "::1"
+    #     }
+    #   }
+    #   host_indices = [8]
+    #   endpoints_v4 = []
+    #   endpoints_v6 = []
+    # }
     surface = {
       records      = {}
       ddns_records = {}
@@ -161,19 +125,19 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
-    can0 = {
-      records = {
-        a = {
-          proxied = false
-          type    = "A"
-          value   = "8.138.123.219"
-        }
-      }
-      ddns_records = {}
-      host_indices = [11]
-      endpoints_v4 = []
-      endpoints_v6 = []
-    }
+    # can0 = {
+    #   records = {
+    #     a = {
+    #       proxied = false
+    #       type    = "A"
+    #       value   = "8.138.123.219"
+    #     }
+    #   }
+    #   ddns_records = {}
+    #   host_indices = [11]
+    #   endpoints_v4 = []
+    #   endpoints_v6 = []
+    # }
     # can1 = {
     #   records      = {}
     #   ddns_records = {}
@@ -188,24 +152,6 @@ locals {
     #   endpoints_v4 = []
     #   endpoints_v6 = []
     # }
-    sjc0 = {
-      records = {
-        a = {
-          proxied = false
-          type    = "A"
-          value   = "45.143.130.230"
-        }
-        aaaa = {
-          proxied = false
-          type    = "AAAA"
-          value   = "2604:a840:101:2d9::a"
-        }
-      }
-      ddns_records = {}
-      host_indices = [16]
-      endpoints_v4 = []
-      endpoints_v6 = []
-    }
     sjc1 = {
       records = {
         a = {

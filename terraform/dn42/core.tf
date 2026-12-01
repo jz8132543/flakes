@@ -14,6 +14,7 @@ locals {
   all_host_names = sort(keys(var.hosts))
 
   # 为所有节点自动生成最终的 DN42 参数（合并默认值与 dn42_overrides，纯逻辑推导）
+  # Seed only managed gateways; clients register dynamically at runtime.
   dn42_nodes = {
     for idx, name in local.all_host_names : name => merge(
       {
@@ -34,7 +35,7 @@ locals {
       },
       lookup(local.dn42_overrides, name, {})
     )
-    if try(lookup(local.dn42_overrides, name, {}).enable, true)
+    if contains(values(local.dn42_peer_targets), name) && try(lookup(local.dn42_overrides, name, {}).enable, true)
   }
 
   # 规范化所有端点来源为结构化对象数组，包含 host/ip、port 以及协议簇 (ipv4/ipv6)

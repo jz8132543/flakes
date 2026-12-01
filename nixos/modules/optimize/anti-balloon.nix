@@ -51,6 +51,9 @@ let
     static size_t g_num_blocks = 0;
     static size_t g_blocks_cap = 0;
     static size_t g_total_allocated = 0;
+    static unsigned long long g_configured_pool_limit_mb = 0;
+    static unsigned long long g_pool_limit_bytes = 0;
+    static int g_pool_limit_logged = 0;
 
     static volatile sig_atomic_t g_running = 1;
     static void handle_sig(int sig) {
@@ -93,6 +96,21 @@ let
         } else {
             fill_page_sparse(page, state);
         }
+    }
+
+    static void set_pool_limit(unsigned long long total_bytes) {
+        if (g_pool_limit_bytes != 0) return;
+
+        g_pool_limit_bytes = total_bytes;
+        if (g_configured_pool_limit_mb > 0) {
+            unsigned long long configured_bytes = g_configured_pool_limit_mb * 1024ULL * 1024ULL;
+            if (configured_bytes < g_pool_limit_bytes) {
+                g_pool_limit_bytes = configured_bytes;
+            }
+        }
+
+        fprintf(stderr, "anti-balloon: virtual pool limit=%llu MB (effective RAM=%llu MB)\n",
+                g_pool_limit_bytes / 1024 / 1024, total_bytes / 1024 / 1024);
     }
 
     static int parse_interval(const char *str) {
@@ -324,6 +342,25 @@ let
     static int allocate_and_fill_block(size_t alloc_sz, int is_full, uint64_t *prng_state, size_t chunk_sz) {
         if (alloc_sz == 0) return 0;
 
+        if (g_pool_limit_bytes == 0 || g_total_allocated >= g_pool_limit_bytes) {
+            if (!g_pool_limit_logged) {
+                fprintf(stderr, "anti-balloon: virtual pool limit reached (%llu MB)\n",
+                        g_pool_limit_bytes / 1024 / 1024);
+                g_pool_limit_logged = 1;
+            }
+            return 0;
+        }
+
+        unsigned long long remaining = g_pool_limit_bytes - g_total_allocated;
+        if ((unsigned long long)alloc_sz > remaining) {
+            alloc_sz = (size_t)remaining;
+            if (!g_pool_limit_logged) {
+                fprintf(stderr, "anti-balloon: virtual pool limit reached (%llu MB)\n",
+                        g_pool_limit_bytes / 1024 / 1024);
+                g_pool_limit_logged = 1;
+            }
+        }
+
         alloc_sz = (alloc_sz / 4096) * 4096;
         if (alloc_sz < 4096) return 0;
 
@@ -370,6 +407,11 @@ let
 
         fprintf(stderr, "anti-balloon: allocated block %zu (%zu MB, mode=%s, total_held=%zu MB)\n",
                 g_num_blocks, alloc_sz / 1024 / 1024, is_full ? "full" : "sparse", g_total_allocated / 1024 / 1024);
+        if (g_total_allocated >= g_pool_limit_bytes && !g_pool_limit_logged) {
+            fprintf(stderr, "anti-balloon: virtual pool limit reached (%llu MB)\n",
+                    g_pool_limit_bytes / 1024 / 1024);
+            g_pool_limit_logged = 1;
+        }
         return 0;
     }
 
@@ -388,6 +430,15 @@ let
                 i++;
                 if (strcmp(argv[i], "sparse") == 0) is_full = 0;
                 else is_full = 1;
+            } else if (strcmp(argv[i], "--max-pool-mb") == 0 && i + 1 < argc) {
+                char *end = NULL;
+                unsigned long long value = strtoull(argv[++i], &end, 10);
+                if (end && *end == '\0' && value <= ULLONG_MAX / (1024ULL * 1024ULL)) {
+                    g_configured_pool_limit_mb = value;
+                } else {
+                    fprintf(stderr, "anti-balloon: invalid --max-pool-mb value\n");
+                    return 2;
+                }
             }
         }
 
@@ -404,6 +455,7 @@ let
 
         unsigned long long total_bytes = 0, avail_bytes = 0;
         if (get_effective_memory(&total_bytes, &avail_bytes) == 0) {
+            set_pool_limit(total_bytes);
             unsigned long long safety_margin = calc_safety_margin(total_bytes, margin_mb);
             unsigned long long min_headroom = (total_bytes <= 512ULL * 1024 * 1024)
                                               ? (4ULL * 1024 * 1024)
@@ -482,11 +534,16 @@ let
 
             // 2. 动态自适应扩容：分步平滑推进（单次上限 512MB），避免过大脏页峰值冲顶 cgroup limit
             if (get_effective_memory(&total_bytes, &avail_bytes) == 0) {
+                set_pool_limit(total_bytes);
                 unsigned long long safety_margin = calc_safety_margin(total_bytes, margin_mb);
                 size_t min_expand = calc_min_expand_sz(total_bytes);
                 size_t chunk_sz = calc_chunk_sz(total_bytes);
 
-                if (avail_bytes > safety_margin + min_expand) {
+                if (g_total_allocated >= g_pool_limit_bytes && !g_pool_limit_logged) {
+                    fprintf(stderr, "anti-balloon: virtual pool limit reached (%llu MB)\n",
+                            g_pool_limit_bytes / 1024 / 1024);
+                    g_pool_limit_logged = 1;
+                } else if (g_total_allocated < g_pool_limit_bytes && avail_bytes > safety_margin + min_expand) {
                     size_t expand_sz = (size_t)(avail_bytes - safety_margin);
                     if (expand_sz > MAX_EXPAND_PER_STEP) {
                         expand_sz = MAX_EXPAND_PER_STEP;
@@ -552,6 +609,15 @@ in
       description = ''
         best-effort 内存触碰与重填间隔。访问可能影响宿主机的活跃度估计，但不能阻止 host swap。
         默认为 3m。设为 null 或 "" 可禁用后台常驻保温与动态扩容（仅保留开机一次性初始分配）。
+      '';
+    };
+
+    maxPoolMB = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      description = ''
+        用户态填充池的累计虚拟映射上限（MiB）。默认 null 时固定为启动时检测到的有效 RAM；
+        显式值只会进一步降低该上限。避免 MADV_FREE 释放页面内容后，旧映射及其页表随运行时间无限累积。
       '';
     };
 
@@ -663,7 +729,9 @@ in
         Type = "exec";
         ExecStart = "${antiBalloonDaemon}/bin/anti-balloon-daemon --interval ${
           if cfg.interval != null && cfg.interval != "" then cfg.interval else "0"
-        } --margin ${toString cfg.safetyMarginMB} --fill ${cfg.fillMode}";
+        } --margin ${toString cfg.safetyMarginMB} --fill ${cfg.fillMode} --max-pool-mb ${
+          if cfg.maxPoolMB == null then "0" else toString cfg.maxPoolMB
+        }";
         Restart = "on-failure";
         RestartSec = "10s";
         # Unmapping a large pool also needs CPU time under the quota/host steal.

@@ -57,8 +57,9 @@
   # Public TCP/UDP 50560-50569 mapping plan:
   # 50560: SSH management; 50561-50565: kernel-relay forwards to regional
   # services; 50566: RustDesk hbbr (public relay -> local TCP 21117);
-  # 50567: EasyTier bootstrap (WS/QUIC); 50568: DN42 NAT-T; 50569: alternate
-  # HTTPS. Keep each provider-mapped port assigned to exactly one service.
+  # 50567: EasyTier bootstrap (WS/QUIC); 50568: DN42 NAT-T;
+  # 50569: alternate HTTPS.
+  # Keep each provider-mapped port assigned to exactly one service.
   services.kernel-relay = {
     enable = true;
     dnsInterval = "3min";
@@ -81,17 +82,12 @@
       }
       {
         listenPort = 50563;
-        remoteAddr = "tyo0.dora.im";
-        remotePort = 8555;
+        remoteAddr = "fra1.dora.im";
+        remotePort = 8554;
       }
       {
         listenPort = 50564;
-        remoteAddr = "hkg5.dora.im";
-        remotePort = 8555;
-      }
-      {
-        listenPort = 50565;
-        remoteAddr = "tyo1.dora.im";
+        remoteAddr = "sjc2.dora.im";
         remotePort = 8555;
       }
     ];
@@ -134,8 +130,9 @@
     xz # 解压 .tar.xz 格式的系统镜像
   ];
   services.dn42 = {
+    enable = true;
     ikePort = 500;
-    natTPort = 50568; # 利用 cu 1:1 映射至公网的 50568 端口
+    natTPort = 50568; # Provider-mapped public NAT-T port.
   };
 
   # Provider-mapped 50560-50569 TCP/UDP allocation:

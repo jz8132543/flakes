@@ -16,36 +16,46 @@ download() {
                 --output "$output"
 }
 
-case "$1" in
-fetch)
+validate_config() {
+        local config="$1"
+        "${MIHOMO_BIN:?}" -t -d "${MIHOMO_DATA_DIR:?}" -f "$config" >/dev/null 2>&1
+}
+
+fetch_subscription() {
+        local url temporary
         url="$(<"$CREDENTIALS_DIRECTORY/url")"
         if [[ ! $url =~ ^https://[^[:space:]\"\\]+$ ]]; then
                 echo "Invalid Mihomo subscription URL" >&2
-                exit 1
+                return 1
         fi
 
-        # A non-2xx response or transport error aborts before anything is touched.
         temporary="$(mktemp "$RUNTIME_DIRECTORY/.subscription.XXXXXX")"
         if ! download "$url" "$temporary" 2>/dev/null; then
                 rm -f "$temporary"
                 echo "Mihomo subscription download failed; keeping the current configuration" >&2
-                exit 1
+                return 1
+        fi
+        if ! validate_config "$temporary"; then
+                rm -f "$temporary"
+                echo "Mihomo subscription validation failed; keeping the current configuration" >&2
+                return 1
         fi
         mv -f "$temporary" "$RUNTIME_DIRECTORY/subscription.yaml"
-        ;;
+}
 
-install)
-        destination="$2"
-        staged="$RUNTIME_DIRECTORY/subscription.yaml"
+install_subscription() {
+        local destination="$1" restart_daemon="$2"
+        local staged="$RUNTIME_DIRECTORY/subscription.yaml"
+        local directory had_previous
         [ -e "$staged" ] || {
                 echo "No staged Mihomo subscription to install" >&2
-                exit 1
+                return 1
         }
 
         if [ -e "$destination" ] && cmp -s "$staged" "$destination"; then
                 rm -f "$staged"
                 echo "Mihomo subscription is unchanged"
-                exit 0
+                return 0
         fi
 
         directory="$(dirname "$destination")"
@@ -62,22 +72,50 @@ install)
         install -m 0600 "$staged" "$temporary"
         mv -f "$temporary" "$destination"
 
-        # Restore the previous bytes if the daemon rejects the new subscription.
-        if ! systemctl try-restart mihomo.service >/dev/null 2>&1; then
+        if [ "$restart_daemon" = true ] && ! systemctl restart mihomo.service >/dev/null 2>&1; then
                 if "$had_previous"; then
                         mv -f "$backup" "$destination"
                 else
                         rm -f "$destination"
                 fi
-                systemctl try-restart mihomo.service >/dev/null 2>&1 || true
+                systemctl restart mihomo.service >/dev/null 2>&1 || true
                 echo "Mihomo restart failed; restored the previous configuration" >&2
-                exit 1
+                return 1
         fi
 
         rm -f "$staged"
         echo "Mihomo subscription updated"
-        ;;
+        trap - EXIT
+        rm -f "$temporary" "$backup"
+}
 
+bootstrap_subscription() {
+        local destination="$1"
+        if fetch_subscription; then
+                install_subscription "$destination" false
+                return
+        fi
+
+        if [ -s "$destination" ] && validate_config "$destination"; then
+                rm -f "$RUNTIME_DIRECTORY/subscription.yaml"
+                echo "Using the existing valid Mihomo configuration" >&2
+                return 0
+        fi
+
+        echo "No valid Mihomo configuration is available for startup" >&2
+        return 1
+}
+
+case "$1" in
+fetch)
+        fetch_subscription
+        ;;
+bootstrap)
+        bootstrap_subscription "$2"
+        ;;
+install)
+        install_subscription "$2" true
+        ;;
 *)
         echo "Invalid Mihomo subscription update action" >&2
         exit 1

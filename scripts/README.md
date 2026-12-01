@@ -38,12 +38,14 @@ Key defaults:
 - `--port 22` (current SSH connection port)
 - `--reinstall-ssh-port <same as --port>` (port written into `reinstall.sh` stage for Alpine login)
 - `--zstd-level 1`
+- Local image build/download starts before SSH setup and runs concurrently with the remote Alpine preparation.
+- `copy_sops_key=on|off` controls whether the newly written disk is mounted with its disko mount script and `/var/lib/sops-nix/key` is copied to `/persist/var/lib/sops-nix/key` before the final sync/reboot, preserving its mode and ownership. The default is `on`.
 
 Example (standard):
 
 ```sh
 make deploy-reinstall-dd \
-  host=can0 target-host=root@1.2.3.4 device=/dev/vda port=22
+  host=can0 target-host=root@1.2.3.4 device=/dev/vda port=22 copy_sops_key=on
 ```
 
 Example (NAT/port mapping):

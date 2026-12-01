@@ -13,6 +13,7 @@ in
     inputs.disko.nixosModules.disko
     ./disko-image-builder.nix
   ];
+
   disko.enableConfig = true;
   disko.devices = {
     disk.main = {
@@ -47,7 +48,7 @@ in
                 let
                   btrfsOptions = [
                     "noatime"
-                    "compress=zstd:1"
+                    "compress=${config.cloud.btrfsCompression}"
                     "space_cache=v2"
                     "commit=300"
                     "ssd_spread"
@@ -95,6 +96,7 @@ in
   };
 
   fileSystems = lib.mkIf isBtrfs {
+    "/".neededForBoot = true;
     "/persist".neededForBoot = true;
     "/nix".neededForBoot = true;
     "/boot".neededForBoot = true;

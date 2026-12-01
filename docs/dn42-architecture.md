@@ -18,7 +18,7 @@
 ├──────────────────────────────────────────────────────────────────────────┤
 │ 3. 抗封锁与网络隔离层: eBPF Fake-TCP (Mimic) + nftables raw notrack + Policy │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ 2. SD-WAN 动态控制面: 多主控 (fra0/sjc0/cu) + 多端点 XFRM 并发探路 Agent │
+│ 2. SD-WAN 动态控制面: 多主控 (fra0/sjc1/cu) + 多端点 XFRM 并发探路 Agent │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ 1. 基础设施编排层: Terraform (dn42.tf, hosts.tf) -> data.json 单一数据源  │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -75,10 +75,11 @@ data "assert_test" "dn42_endpoint_count" {
 
 #### 1. 三主控高可用与轻量注册中心 (`dn42-sdwan-controller.service`)
 
-- **部署位置**：默认常驻在拥有稳定公网双栈 IP 的 `fra0`、`sjc0`、`cu` 节点上，监听 `TCP 54500`。
+- **部署位置**：常驻在 `fra0`、`sjc1`、`cu` 节点上，监听 `TCP 54500`。`sjc1` 接替已删除的 `sjc0`，同时继承 `peer2` 与美国外部对等连接；公网 `peer2.dora.im` 的 CNAME 变更仍需单独执行 Terraform 部署。
 - **轻量实现与共用状态库**：HTTP 服务使用 Bash + `jq` + `socat`，Controller 与 Agent 共用 `sdwan-state.sh` / `sdwan-state.jq`，统一校验、迁移、合并、过期过滤和原子写入，不依赖 Python。
 - **主控互同步调度**：`dn42-sdwan-controller-sync.service` 以 `pull-peers` 模式抓取其他主控的 `/peers`。其 timer 为 `OnBootSec=20s`、`OnUnitInactiveSec=60s`、`AccuracySec=5s`，即上一轮服务结束后再等待约 60 秒，不是固定每分钟启动。
 - **动态成员而非节点白名单**：Nix/Terraform 声明只提供 bootstrap 配置，不决定运行时注册资格。持有共享认证 token 的手机、Windows 等未声明节点，也可通过 `POST /sync` 注册；不能仅因节点不在 bootstrap 中就删除其有效租约。
+- **服务器种子范围**：Terraform 仅为公网对等别名指向的三台网关生成 mesh/topology，Nix bootstrap 也只包含这些启用节点；其他主机不会因仍在基础设施 hosts 表中而重新成为种子。客户端仍可动态注册。
 - **兼容原接口**：保留 `POST /sync` 与 `GET /peers`，并兼容 `GET /sync` 读取有效 map；认证 header 为 `X-DN42-Auth`，请求与响应仍使用 plain node-map。`/sync` 注册请求必须只包含一个节点，响应与 `/peers` 返回可包含多个节点；不引入全局快照版本或新 envelope 协议。
 - **租约优先合并**：先判断记录是否过期，再优先比较 `last_seen` 选择较新的运行时记录；同一活动时间下，`build_time`（`self.lastModified`）作为配置更新辅助，再比较 expiry 并作确定性平局处理。`build_time` 不能单独证明节点存活。主控互同步、Agent 拉取/合并都保留记录原有的绝对到期时间，不把接收时刻当作续约时刻。
 - **主控故障边界**：各节点可在有效租约内使用 `/var/lib/dn42-sdwan/peers.json` 持久化缓存。全主控失联时，已有隧道不必立即拆除，但租约仍会到期并在后续维护中回收，不能承诺永久不中断；反复读取 bootstrap 也不能延长存活期。

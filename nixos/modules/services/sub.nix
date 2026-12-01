@@ -81,7 +81,8 @@ let
           host = cfg.serverName;
           mode = cfg.xhttpMode;
           x-padding-bytes = cfg.xhttpExtra.xPaddingBytes;
-          x-padding-obfs-mode = cfg.xhttpExtra.xPaddingObfsMode;
+          x-padding-obfs-mode =
+            if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
           x-padding-placement = cfg.xhttpExtra.xPaddingPlacement;
           x-padding-header = cfg.xhttpExtra.xPaddingHeader;
           x-padding-method = cfg.xhttpExtra.xPaddingMethod;
@@ -278,7 +279,7 @@ let
     external-ui = "./dashboard";
     redir-port = 9797;
     tproxy-port = 9898;
-    secret = "";
+    secret = config.sops.placeholder.password;
 
     # Linux 策略路由防火墙标记 (fwmark)：
     # 所有 Mihomo 出站 socket（包括 DIRECT 直连及节点健康检查）均携带 fwmark 1，
@@ -525,7 +526,52 @@ let
   };
   yamlFormat = pkgs.formats.yaml { };
 
-  mihomoYamlFile = yamlFormat.generate "mihomo.yaml" mihomoConfig;
+  validateMihomoYaml =
+    name: package: source:
+    if (source.type or null) != "derivation" then
+      source
+    else
+      let
+        validationConfig =
+          pkgs.runCommand "${name}-validation-config.yaml"
+            {
+              nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
+            }
+            ''
+              python3 - "${source}" "$out" <<'PY'
+              import sys
+              import yaml
+
+              with open(sys.argv[1], encoding="utf-8") as stream:
+                  config = yaml.safe_load(stream)
+              config["secret"] = "build-only-mihomo-password"
+              config["geo-auto-update"] = False
+              config["lgbm-auto-update"] = False
+              for proxy in config.get("proxies", []):
+                  if proxy.get("type") == "vless":
+                      proxy["uuid"] = "12345678-1234-1234-1234-123456789abc"
+                      reality = proxy.setdefault("reality-opts", {})
+                      reality["public-key"] = "A" * 43
+                      reality["short-id"] = "0123456789abcdef"
+                  elif proxy.get("type") == "ss":
+                      proxy["password"] = "build-only-mihomo-password"
+              with open(sys.argv[2], "w", encoding="utf-8") as stream:
+                  yaml.safe_dump(config, stream, allow_unicode=True, sort_keys=False)
+              PY
+            '';
+      in
+      pkgs.runCommand "${name}-validated" { } ''
+        mkdir -p "$TMPDIR/data"
+        ln -s ${pkgs.v2ray-geoip}/share/v2ray/geoip.dat "$TMPDIR/data/GeoIP.dat"
+        ln -s ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$TMPDIR/data/GeoSite.dat"
+        ln -s ${pkgs.dbip-country-lite.mmdb} "$TMPDIR/data/Country.mmdb"
+        ${lib.getExe package} -t -d "$TMPDIR/data" -f "${validationConfig}" >&2
+        cp "${source}" "$out"
+      '';
+
+  mihomoYamlFile = validateMihomoYaml "mihomo.yaml" pkgs.mihomo (
+    yamlFormat.generate "mihomo.yaml" mihomoConfig
+  );
 
   # mihomo-smart reuses the same proxy definitions, groups and rules; it only
   # needs its own endpoint so clients can select the kernel explicitly. Derived
@@ -533,9 +579,9 @@ let
   mihomoSmartConfig =
     mihomoConfig
     // {
-      # Keep proxy listeners off the LAN; the controller has its own bind address.
+      # Keep proxy listeners off the LAN; protect the all-interface controller with SOPS password.
       allow-lan = false;
-      bind-address = "0.0.0.0";
+      bind-address = "127.0.0.1";
       external-controller = "0.0.0.0:9090";
       # 只有 smart 文档改用 smart 策略组：主文档必须保持上游 mihomo 可解析，
       # 否则普通内核会因 `unsupported type: smart` 直接拒绝启动。
@@ -584,7 +630,9 @@ let
       };
     };
 
-  mihomoSmartYamlFile = yamlFormat.generate "mihomo-smart.yaml" mihomoSmartConfig;
+  mihomoSmartYamlFile = validateMihomoYaml "mihomo-smart.yaml" pkgs.nur.repos.zerozawa.mihomo-smart (
+    yamlFormat.generate "mihomo-smart.yaml" mihomoSmartConfig
+  );
 
   nginxText = ''
     location = /${subscriptionPathToken}/mihomo.yaml {
@@ -615,15 +663,9 @@ let
           if cfg.transport == "xhttp" then
             "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL cfg.serverName}&mode=${cfg.xhttpMode}&extra=${
               lib.escapeURL (
-                builtins.toJSON (
-                  cfg.xhttpExtra
-                  // {
-                    xmux = cfg.xhttpXmux;
-                    uplinkChunkSize = cfg.xhttpUplinkChunkSize;
-                    scMaxEachPostBytes = cfg.xhttpScMaxEachPostBytes;
-                    scMinPostsIntervalMs = cfg.xhttpScMinPostsIntervalMs;
-                  }
-                )
+                # Keep share links to the interoperable padding fields; stream-one
+                # does not use the XMUX or packet-up tuning options.
+                builtins.toJSON cfg.xhttpExtra
               )
             }"
           else
@@ -864,6 +906,11 @@ in
                 default = [ ];
                 description = "所属地区（如 HK, JP, EU, US 等）";
               };
+              xPaddingObfsMode = lib.mkOption {
+                type = lib.types.nullOr lib.types.bool;
+                default = null;
+                description = "Per-node XHTTP padding mode override for server compatibility.";
+              };
               smartFactor = lib.mkOption {
                 type = lib.types.nullOr lib.types.float;
                 default = null;
@@ -980,6 +1027,8 @@ in
       priority = 1000;
       target = "http://127.0.0.1:${toString config.ports.nginx}";
     };
+
+    sops.secrets.password = { };
 
     sops.templates."subscription/mihomo.yaml" = {
       owner = "nginx";

@@ -12,6 +12,7 @@ Options:
   --device PATH         Target block device, e.g. /dev/vda
   --identity-file PATH  SSH private key
   --key-src PATH        Local sops-nix key path (default: /var/lib/sops-nix/key)
+  --prepare-only        Build and validate local mount artifacts without contacting target
   --help                Show this help
 EOF
 }
@@ -37,6 +38,10 @@ IDENTITY_FILE=""
 KEY_SRC="/var/lib/sops-nix/key"
 TEMP_DIR=""
 TARGET_SYSTEM=""
+KEY_MODE=""
+KEY_UID=""
+KEY_GID=""
+PREPARE_ONLY="no"
 
 SSH_BASE_OPTS=()
 SSH_AUTH_OPTS=()
@@ -93,6 +98,10 @@ parse_args() {
                         KEY_SRC="${2:-}"
                         shift 2
                         ;;
+                --prepare-only)
+                        PREPARE_ONLY="yes"
+                        shift
+                        ;;
                 -h | --help)
                         usage
                         exit 0
@@ -107,6 +116,12 @@ parse_args() {
         [ -n "${TARGET_HOST}" ] || die "Missing --target-host"
         [ -n "${DEVICE}" ] || die "Missing --device"
         [ -f "${KEY_SRC}" ] || die "Missing key file: ${KEY_SRC}"
+        [ -r "${KEY_SRC}" ] || die "Cannot read key file: ${KEY_SRC}"
+        local metadata
+        metadata="$(stat -c '%a %u %g' "${KEY_SRC}")" || die "Cannot read key metadata: ${KEY_SRC}"
+        read -r KEY_MODE KEY_UID KEY_GID <<<"${metadata}"
+        [[ ${KEY_MODE} =~ ^[0-7]+$ && ${KEY_UID} =~ ^[0-9]+$ && ${KEY_GID} =~ ^[0-9]+$ ]] ||
+                die "Invalid key metadata: ${metadata}"
 }
 
 prepare_temp_dir() {
@@ -208,7 +223,15 @@ discover_remote_base() {
       }
 
       for base in /run /tmp /var/tmp /root /dev/shm; do
-        if pick_exec_dir "$base"; then
+        if [ -d "$base" ] && [ -w "$base" ]; then
+          if pick_exec_dir "$base"; then
+            exit 0
+          fi
+
+          # The target root may have just been overwritten by DD. In that
+          # state the old shell interpreter can be gone while static uploads
+          # can still execute from a writable directory.
+          printf "%s" "$base"
           exit 0
         fi
       done
@@ -294,6 +317,7 @@ prepare_remote_runtime() {
 run_remote_install() {
         local remote_dest="/mnt/persist/var/lib/sops-nix/key"
         local remote_dir="/mnt/persist/var/lib/sops-nix"
+        local remote_tmp="${remote_dest}.tmp"
         local remote_path="${REMOTE_BIN}:/usr/sbin:/usr/bin:/sbin:/bin"
         local efi_part=""
         local nixos_part=""
@@ -318,6 +342,19 @@ run_remote_install() {
       echo \"target block device missing: ${DEVICE}\" >&2
       exit 1
     fi
+    if command -v blockdev >/dev/null 2>&1; then
+      blockdev --rereadpt $(quote_for_sh "${DEVICE}")
+    elif command -v partprobe >/dev/null 2>&1; then
+      partprobe $(quote_for_sh "${DEVICE}")
+    else
+      echo \"cannot refresh partition table: blockdev/partprobe missing\" >&2
+      exit 1
+    fi
+    if command -v udevadm >/dev/null 2>&1; then
+      udevadm settle
+    elif command -v mdev >/dev/null 2>&1; then
+      mdev -s
+    fi
     if ! test -b $(quote_for_sh "${efi_part}"); then
       echo \"expected EFI partition missing: ${efi_part}\" >&2
       cat /proc/partitions >&2 || true
@@ -337,8 +374,10 @@ run_remote_install() {
     test -d /mnt/persist/var || mkdir /mnt/persist/var
     test -d /mnt/persist/var/lib || mkdir /mnt/persist/var/lib
     test -d $(quote_for_sh "${remote_dir}") || mkdir $(quote_for_sh "${remote_dir}")
-    install -m 0644 $(quote_for_sh "${REMOTE_KEY}") $(quote_for_sh "${remote_dest}")
-    chmod a+r $(quote_for_sh "${remote_dest}")
+    install -m $(quote_for_sh "${KEY_MODE}") $(quote_for_sh "${REMOTE_KEY}") $(quote_for_sh "${remote_tmp}")
+    chown $(quote_for_sh "${KEY_UID}:${KEY_GID}") $(quote_for_sh "${remote_tmp}")
+    chmod $(quote_for_sh "${KEY_MODE}") $(quote_for_sh "${remote_tmp}")
+    mv -f $(quote_for_sh "${remote_tmp}") $(quote_for_sh "${remote_dest}")
     sync
     rm -rf $(quote_for_sh "${REMOTE_ROOT}")
   "
@@ -346,6 +385,12 @@ run_remote_install() {
 
 main() {
         parse_args "$@"
+        if [ "${PREPARE_ONLY}" = "yes" ]; then
+                prepare_local_artifacts
+                show_local_sizes
+                return
+        fi
+
         prepare_temp_dir
         resolve_identity_file
         setup_ssh

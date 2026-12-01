@@ -66,20 +66,40 @@ for name, fixture in FIXTURES.items():
     core, config, args = fixture["core"], fixture["config"], fixture["args"]
     assert fixture["xrayEnabled"] == (core == "xray")
     service_name = fixture["serviceName"]
-    assert fixture["singBoxEnabled"] == (core != "xray")
+    assert fixture["singBoxEnabled"] == (core not in ["xray", "shoes"])
     assert fixture["templateMode"] == "0400"
     assert set(fixture["secretModes"].values()) == {"0400"}
-    assert fixture["templateNames"] == [f"{service_name}-config.json"]
+    template_name = "shoes-config.yaml" if core == "shoes" else f"{service_name}-config.json"
+    assert fixture["templateNames"] == [template_name]
     assert fixture["restartUnits"] == [f"{service_name}.service"]
     assert "sing-box-extended" not in fixture["serviceNames"]
     if core == "sing-box-extended":
-        assert fixture["package"] == EXTENDED
+        assert fixture["buildTags"] == args.get(
+            "singBoxBuildTags", ["with_utls", "badlinkname", "tfogo_checklinkname0"]
+        )
+        assert fixture["goAMD64"] == args.get("singBoxGoAMD64", "v2")
+        if name == "packageOverride":
+            assert fixture["package"] != EXTENDED
+        else:
+            assert fixture["package"] == EXTENDED
     else:
         assert "sing-box-extended" not in fixture["package"]
+    if core == "sing-box-extended" and args.get("singBoxLockExecutable", True):
+        lock_service = fixture["binaryLockService"]
+        assert lock_service["ExecStart"].endswith("/bin/sing-box-binary-lock")
+        assert lock_service["Type"] == "forking"
+        assert lock_service["PIDFile"] == "/run/sing-box-binary-lock/vmtouch.pid"
+        assert lock_service["LimitMEMLOCK"] == "64M"
+        assert lock_service["MemoryMax"] == "72M"
+        assert "CAP_IPC_LOCK" in lock_service["CapabilityBoundingSet"]
+        assert "CAP_IPC_LOCK" in lock_service["AmbientCapabilities"]
+        assert "sing-box-binary-lock.service" in fixture["requiredUnits"]
+    else:
+        assert fixture["binaryLockService"] is None
+        assert "sing-box-binary-lock.service" not in fixture["requiredUnits"]
     assert fixture["templatePath"].startswith("/run/secrets/rendered/")
-    assert (
-        fixture["service"]["LoadCredential"] == f"config.json:{fixture['templatePath']}"
-    )
+    credential_name = "config.yaml" if core == "shoes" else "config.json"
+    assert fixture["service"]["LoadCredential"] == f"{credential_name}:{fixture['templatePath']}"
     assert "CREDENTIALS_DIRECTORY" in str(fixture["service"]["ExecStart"])
     assert fixture["restartCommand"].endswith(f"restart {service_name}.service")
     if name == "resourceOverride":
@@ -87,6 +107,12 @@ for name, fixture in FIXTURES.items():
         assert fixture["service"]["MemoryHigh"] == "96M"
         assert fixture["environment"]["GOMEMLIMIT"] == "64MiB"
         assert fixture["environment"]["GOGC"] == "80"
+    elif core == "shoes":
+        assert fixture["service"]["MemoryMax"] == "192M"
+        assert fixture["service"]["MemoryHigh"] == "150M"
+        assert fixture["service"]["DynamicUser"] is True
+        assert "GOMEMLIMIT" not in fixture["environment"]
+        assert "GOGC" not in fixture["environment"]
     else:
         assert fixture["service"]["MemoryMax"] == "192M"
         assert fixture["service"]["MemoryHigh"] == "150M"
@@ -96,7 +122,7 @@ for name, fixture in FIXTURES.items():
         assert config["log"] == {
             "access": "none", "error": "none", "loglevel": "none"
         }
-    else:
+    elif core != "shoes":
         assert config["log"] == {"disabled": True}
     assert not fixture["service"].get("LoadCredential", "").endswith("/nix/store")
     port = args.get("xrayPort", 8555)
@@ -111,6 +137,56 @@ for name, fixture in FIXTURES.items():
         args.get("serverName", "speedtest.dora.im")
         in fixture["traefik"]["routers"]["xray"]["rule"]
     )
+    if core == "shoes":
+        assert config[0] == {"global_settings": {"max_connections": 1024}}
+        assert len(config) == (3 if args.get("socks", True) else 2)
+        listener = config[1]
+        assert listener["address"] == f"[::]:{port}"
+        target = listener["protocol"]["reality_targets"][args.get("serverName", "speedtest.dora.im")]
+        assert target["dest"] == f"{args.get('serverName', 'speedtest.dora.im')}:443"
+        xhttp = target["protocol"]
+        assert xhttp["type"] == "xhttp"
+        assert xhttp["path"] == args.get("xhttpPath", "/speedtest")
+        assert xhttp["mode"] == args.get("xhttpMode", "stream-one")
+        assert xhttp["x_padding_bytes"] == "100-1000"
+        assert xhttp["protocol"]["type"] == "vless"
+        assert xhttp["protocol"]["user_id"] == UUID_PLACEHOLDER
+        assert listener["rules"][0]["action"] == "block"
+        assert "127.0.0.0/8" in listener["rules"][0]["conditions"]["ip_cidr"]
+        if args.get("socks", True):
+            assert config[2]["address"] == "[::]:1080"
+            assert config[2]["protocol"] == {
+                "type": "socks",
+                "username": "proxy",
+                "password": UUID_PLACEHOLDER,
+                "udp_enabled": True,
+            }
+
+        generated = subprocess.check_output(
+            [fixture["package"], "generate-reality-keypair"], text=True
+        )
+        private_key = next(
+            line.split(": ", 1)[1]
+            for line in generated.splitlines()
+            if line.startswith("REALITY private key: ")
+        )
+        config = copy.deepcopy(config)
+        target = config[1]["protocol"]["reality_targets"][args.get("serverName", "speedtest.dora.im")]
+        target["private_key"] = private_key
+        target["short_ids"] = ["0123456789abcdef"]
+        target["protocol"]["protocol"]["user_id"] = UUID
+        if args.get("socks", True):
+            config[2]["protocol"]["password"] = UUID
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as cfg_file:
+            json.dump(config, cfg_file)
+            cfg_file.flush()
+            result = subprocess.run(
+                [fixture["package"], "check", cfg_file.name],
+                text=True,
+                capture_output=True,
+            )
+        assert result.returncode == 0, result.stderr
+        continue
     if core != "xray":
         assert config["route"]["final"] == "direct"
         assert config["dns"] == {
@@ -544,6 +620,8 @@ with tempfile.TemporaryDirectory() as temporary:
 
     # These are disposable test keys, never the repository's SOPS credentials.
     for name, fixture in FIXTURES.items():
+        if fixture["core"] == "shoes":
+            continue
         path = root / f"{name}.json"
         path.write_text(json.dumps(materialize(fixture)))
         command = (
@@ -587,11 +665,67 @@ with tempfile.TemporaryDirectory() as temporary:
     context.set_alpn_protocols(["h2", "http/1.1"])
     context.load_cert_chain(root / "target.crt", root / "target.key")
     tls_target = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    tls_target.socket = context.wrap_socket(tls_target.socket, server_side=True)
+    # Let worker threads handle handshakes so idle TLS connections cannot block accept.
+    tls_target.socket = context.wrap_socket(
+        tls_target.socket, server_side=True, do_handshake_on_connect=False
+    )
     http_target = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     for target in [tls_target, http_target]:
         threading.Thread(target=target.serve_forever, daemon=True).start()
     try:
+        shoes_port = free_port()
+        shoes_config = copy.deepcopy(FIXTURES["shoes"]["config"])
+        shoes_listener = shoes_config[1]
+        shoes_listener.update(address=f"127.0.0.1:{shoes_port}")
+        shoes_target = shoes_listener["protocol"]["reality_targets"]["speedtest.dora.im"]
+        shoes_target["private_key"] = private_key
+        shoes_target["short_ids"] = ["0123456789abcdef"]
+        shoes_target["dest"] = f"127.0.0.1:{tls_target.server_port}"
+        shoes_target["protocol"]["host"] = "localhost"
+        shoes_target["protocol"]["protocol"]["user_id"] = UUID
+        shoes_listener["rules"] = [
+            {"conditions": {"any_destination": True}, "action": "allow"}
+        ]
+        shoes_config = shoes_config[:2]
+        shoes_dir = root / "shoes-interop"
+        shoes_dir.mkdir()
+        shoes_path = shoes_dir / "config.yaml"
+        shoes_path.write_text(json.dumps(shoes_config))
+        with process(
+            [FIXTURES["shoes"]["package"], str(shoes_path)], shoes_dir, shoes_port
+        ):
+            proxy_port = free_port()
+            client = materialize(FIXTURES["xrayProxy"])
+            client["inbounds"] = [dict(client["inbounds"][1], listen="127.0.0.1", port=proxy_port)]
+            client["observatory"].update(
+                probeUrl=f"http://127.0.0.1:{http_target.server_port}/generate_204",
+                probeInterval="1s",
+            )
+            for outbound in client["outbounds"][2:]:
+                outbound["settings"].update(
+                    address="127.0.0.1",
+                    port=shoes_port if outbound["tag"] == "proxy-1" else 9,
+                )
+                outbound["streamSettings"]["realitySettings"]["serverName"] = "localhost"
+                xhttp = outbound["streamSettings"]["xhttpSettings"]
+                xhttp["host"] = "localhost"
+                xhttp["extra"]["xPaddingObfsMode"] = False
+            client_dir = root / "shoes-xray-client"
+            client_dir.mkdir()
+            client_path = client_dir / "config.json"
+            client_path.write_text(json.dumps(client))
+            with process(["xray", "run", "-config", str(client_path)], client_dir, proxy_port):
+                wait_for(
+                    lambda: fetch_socks(
+                        proxy_port,
+                        "127.0.0.1",
+                        http_target.server_port,
+                        auth=True,
+                    ).endswith(b"xhttp-ok"),
+                    "Xray XHTTP+REALITY client did not connect to Shoes",
+                    timeout=30,
+                )
+
         inbound_port = free_port()
         server = materialize(FIXTURES["xray"])
         server["inbounds"] = server["inbounds"][:1]

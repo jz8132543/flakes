@@ -1,8 +1,4 @@
-{
-  nixosModules,
-  ...
-}:
-{
+{ nixosModules, ... }: {
   imports =
     nixosModules.cloud.all
     ++ nixosModules.users.tippy.all
@@ -11,9 +7,8 @@
       nixosModules.optimize.infini
       nixosModules.optimize.anti-balloon
       nixosModules.optimize.brutal
-      nixosModules.services.networking.dn42.mesh
       nixosModules.services.traefik
-      (import nixosModules.services.xray { })
+      (import nixosModules.services.xray { core = "shoes"; })
     ];
 
   environment.networkTune = {
@@ -21,9 +16,4 @@
     ram = 961;
     cpus = 1;
   };
-
-  services.openssh.ports = [
-    22222
-    22
-  ];
 }

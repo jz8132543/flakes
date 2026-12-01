@@ -10,10 +10,12 @@ let
   domain = config.networking.domain;
   data = (builtins.fromJSON (builtins.readFile ../../../../lib/data/data.json)).cdn;
   controls = filter builtins.isAttrs (data.controlNodes or [ ]);
+  # Ignore stale generated entries without a public IPv4; those cannot serve as DNS edges.
+  edgeNodes = filter (n: (n.ipv4 or null) != null) (data.edgeNodes or [ ]);
   origins = controls ++ (filter builtins.isAttrs (data.originNodes or [ ]));
   nsHosts = data.nsHosts or [ data.nsHost ];
   controlNode = findFirst (n: n.name == config.networking.hostName) null controls;
-  selfNode = findFirst (n: n.name == config.networking.hostName) controlNode data.edgeNodes;
+  selfNode = findFirst (n: n.name == config.networking.hostName) controlNode edgeNodes;
   selfIpv4 = if selfNode != null then selfNode.ipv4 or null else null;
   selfIpv6 = if selfNode != null then selfNode.ipv6 or null else null;
   addresses = n: {
@@ -29,7 +31,7 @@ let
       nameservers = map (n: "${n}.${domain}") nsHosts;
       admin = "admin.${domain}";
       ttl = cfg.dns.ttl;
-      edges = map (n: (addresses n) // { inherit (n) name weight; }) data.edgeNodes;
+      edges = map (n: (addresses n) // { inherit (n) name weight; }) edgeNodes;
       origins = listToAttrs (map (n: nameValuePair n.name (addresses n)) origins);
       inherit (data) services;
       apex_origin = cfg.steering.apexOrigin;
@@ -147,9 +149,13 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
+        assertion = edgeNodes != [ ] || origins != [ ];
+        message = "services.atc.router: an origin is required when no addressed CDN edges are available.";
+      }
+      {
         assertion =
-          all (n: isInt n.weight && n.weight >= 1) data.edgeNodes
-          && foldl' (sum: n: sum + n.weight) 0 data.edgeNodes <= 256;
+          all (n: isInt n.weight && n.weight >= 1) edgeNodes
+          && foldl' (sum: n: sum + n.weight) 0 edgeNodes <= 256;
         message = "services.atc.router: weights must be positive integers totaling at most 256 repeated DNS records.";
       }
       {
@@ -157,7 +163,7 @@ in
         message = "services.atc.router: current host must have public addresses in cdn.controlNodes/edgeNodes.";
       }
       {
-        assertion = nsHosts != [ ] && all (h: any (n: n.name == h) (controls ++ data.edgeNodes)) nsHosts;
+        assertion = nsHosts != [ ] && all (h: any (n: n.name == h) (controls ++ edgeNodes)) nsHosts;
         message = "services.atc.router: nameservers must be configured control/edge nodes.";
       }
       {

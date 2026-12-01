@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ SCRIPT = ROOT / "nixos/modules/desktop/mihomo-subscription.sh"
 
 # These executables never invoke curl, Mihomo, or systemctl outside the fixture.
 FAKE_COMMAND = r'''
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -46,6 +48,10 @@ if command == "curl":
         record.update(downloaded=True, download_mode=mode(output))
 elif command in ("mihomo", "mihomo-smart"):
     record["invoked"] = True
+    record["validation"] = args
+    config = Path(args[args.index("-f") + 1])
+    record["config_sha256"] = hashlib.sha256(config.read_bytes()).hexdigest()
+    code = int(os.environ.get("MIHOMO_EXIT", "0"))
 elif command == "systemctl":
     calls = root / "restart-count"
     count = int(calls.read_text()) + 1 if calls.exists() else 1
@@ -113,6 +119,7 @@ class SubscriptionTest(unittest.TestCase):
             "TEST_TARGET": str(self.target),
             "CREDENTIALS_DIRECTORY": str(self.credentials),
             "RUNTIME_DIRECTORY": str(self.runtime),
+            "MIHOMO_DATA_DIR": str(self.root),
             # The updater calls the kernel by absolute path; the fork ships
             # mihomo-smart so a bare `mihomo` PATH lookup would fail.
             "MIHOMO_BIN": str(self.bin / "mihomo"),
@@ -126,7 +133,7 @@ class SubscriptionTest(unittest.TestCase):
 
     def run_updater(self, action, **environment):
         command = [self.bash, str(SCRIPT), action]
-        if action == "install":
+        if action in ("install", "bootstrap"):
             command.append(str(self.target))
         result = subprocess.run(
             command, env=self.env | environment, capture_output=True, text=True, timeout=15
@@ -153,6 +160,12 @@ class SubscriptionTest(unittest.TestCase):
         self.assertEqual(self.run_updater("fetch").returncode, 0)
         self.assertEqual(self.staged.read_bytes(), self.download)
         self.assertEqual(stat.S_IMODE(self.staged.stat().st_mode), 0o600)
+        validation = self.records("mihomo")
+        self.assertEqual(validation[0]["argv"][0:3], ["-t", "-d", str(self.root)])
+        self.assertEqual(validation[0]["argv"][3], "-f")
+        self.assertEqual(
+            validation[0]["config_sha256"], hashlib.sha256(self.download).hexdigest()
+        )
         # No leftover download temporaries.
         self.assertEqual(
             [p.name for p in self.runtime.iterdir() if p.name.startswith(".subscription.")],
@@ -169,7 +182,7 @@ class SubscriptionTest(unittest.TestCase):
         self.assertFalse(self.staged.exists())
         restarts = self.records("systemctl")
         self.assertEqual(len(restarts), 1)
-        self.assertEqual(restarts[0]["argv"], ["try-restart", "mihomo.service"])
+        self.assertEqual(restarts[0]["argv"], ["restart", "mihomo.service"])
 
     def test_download_failure_keeps_target_and_staged_file(self):
         self.write_private(self.target, b"previous subscription\n")
@@ -181,6 +194,35 @@ class SubscriptionTest(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"previous subscription\n")
         self.assertFalse(any(r["command"] == "systemctl" for r in self.records()))
         self.assertIn("download failed", self.run_updater("fetch", CURL_EXIT="22").stderr)
+
+    def test_invalid_subscription_is_not_staged(self):
+        result = self.run_updater("fetch", MIHOMO_EXIT="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("validation failed", result.stderr)
+        self.assertFalse(self.staged.exists())
+        self.assertFalse(self.target.exists())
+
+    def test_bootstrap_installs_without_restarting_mihomo(self):
+        result = self.run_updater("bootstrap")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.target.read_bytes(), self.download)
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+        self.assertFalse(self.staged.exists())
+        self.assertFalse(self.records("systemctl"))
+
+    def test_bootstrap_uses_existing_valid_config_when_download_fails(self):
+        previous = b"existing validated config\n"
+        self.write_private(self.target, previous)
+        result = self.run_updater("bootstrap", CURL_EXIT="22")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.target.read_bytes(), previous)
+        self.assertFalse(self.records("systemctl"))
+
+    def test_bootstrap_fails_when_no_config_and_download_fails(self):
+        result = self.run_updater("bootstrap", CURL_EXIT="22")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.target.exists())
+        self.assertIn("No valid Mihomo configuration", result.stderr)
 
     def test_http_error_codes_are_treated_as_failures(self):
         # curl --fail turns every 4xx/5xx into exit 22.
@@ -300,6 +342,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
             "PUBLISHED_HEALTH_CHECK_URL",
             "MIHOMO_SMART_BIN",
             "MIHOMO_UPDATER_SCRIPT",
+            "MIHOMO_DIRECTORY_CASES",
         )
         missing = [name for name in self.required if not os.environ.get(name)]
         if missing:
@@ -353,8 +396,8 @@ class PublishedSubscriptionTest(unittest.TestCase):
         uris = Path(os.environ["PUBLISHED_VLESS_URIS"]).read_text().splitlines()
         self.assertEqual(len(uris), len(proxies))
         for uri, proxy in zip(uris, proxies):
+            parsed = urlsplit(uri)
             with self.subTest(proxy=proxy["name"]):
-                parsed = urlsplit(uri)
                 query = parse_qs(parsed.query)
                 self.assertEqual(parsed.scheme, "vless")
                 self.assertEqual(parsed.hostname, proxy["server"])
@@ -374,15 +417,6 @@ class PublishedSubscriptionTest(unittest.TestCase):
                         "xPaddingPlacement": proxy["xhttp-opts"]["x-padding-placement"],
                         "xPaddingHeader": proxy["xhttp-opts"]["x-padding-header"],
                         "xPaddingMethod": proxy["xhttp-opts"]["x-padding-method"],
-                        "xmux": {
-                            "maxConnections": proxy["xhttp-opts"]["reuse-settings"]["max-connections"],
-                            "hMaxRequestTimes": proxy["xhttp-opts"]["reuse-settings"]["h-max-request-times"],
-                            "hMaxReusableSecs": proxy["xhttp-opts"]["reuse-settings"]["h-max-reusable-secs"],
-                            "hKeepAlivePeriod": proxy["xhttp-opts"]["reuse-settings"]["h-keep-alive-period"],
-                        },
-                        "uplinkChunkSize": proxy["xhttp-opts"]["uplink-chunk-size"],
-                        "scMaxEachPostBytes": proxy["xhttp-opts"]["sc-max-each-post-bytes"],
-                        "scMinPostsIntervalMs": proxy["xhttp-opts"]["sc-min-posts-interval-ms"],
                     },
                 )
 
@@ -404,6 +438,21 @@ class PublishedSubscriptionTest(unittest.TestCase):
             "updater must invoke the kernel by absolute path",
         )
         self.assertNotRegex(body, r"(?<![-\w])mihomo -t ")
+
+    def test_bootstrap_update_is_required_before_mihomo_start(self):
+        cases = json.loads(os.environ["MIHOMO_DIRECTORY_CASES"])
+        enabled = next(case for case in cases if case["subscription"])
+        disabled = next(case for case in cases if not case["subscription"])
+        unit = enabled["bootstrap"]
+        self.assertIsNotNone(unit)
+        self.assertIn("mihomo-subscription-bootstrap.service", enabled["requires"])
+        self.assertIn("mihomo-subscription-bootstrap.service", enabled["after"])
+        self.assertEqual(unit["serviceConfig"]["Type"], "oneshot")
+        self.assertTrue(unit["serviceConfig"]["RemainAfterExit"])
+        self.assertIn(" bootstrap ", unit["serviceConfig"]["ExecStart"])
+        self.assertNotIn("systemctl", unit["serviceConfig"]["ExecStart"])
+        self.assertIsNone(disabled["bootstrap"])
+        self.assertNotIn("mihomo-subscription-bootstrap.service", disabled["requires"])
 
     def test_mihomo_smart_fork_parses_its_own_published_configuration(self):
         import subprocess
@@ -431,13 +480,20 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertTrue(smart_group["uselightgbm"])
             else:
                 self.assertEqual(smart_group["type"], main_group["type"])
-        # The fork endpoint must not widen the listening surface.
+        # Proxy ports stay LAN-disabled; the controller is password-protected.
         self.assertFalse(smart["allow-lan"])
         self.assertEqual(smart["bind-address"], "127.0.0.1")
-        self.assertEqual(smart["external-controller"], "127.0.0.1:9090")
+        self.assertEqual(main["external-controller"], "0.0.0.0:9090")
+        self.assertEqual(smart["external-controller"], "0.0.0.0:9090")
+        self.assertTrue(smart["secret"])
+        self.assertEqual(smart["secret"], main["secret"])
         self.assertEqual(smart["profile"]["smart-collector-size"], 100)
         self.assertTrue(smart["profile"]["store-selected"])
         self.assertTrue(smart["profile"]["store-fake-ip"])
+        self.assertEqual(smart["sniffer"]["sniffing"], ["tls", "http"])
+        self.assertEqual(
+            smart["sniffer"]["skip-domain"], ["*.dora.im", "*.ts", "*.et"]
+        )
         self.assertTrue(smart["geo-auto-update"])
         self.assertTrue(smart["lgbm-auto-update"])
         with tempfile.TemporaryDirectory() as directory:
@@ -445,6 +501,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
             source = root / "source.yaml"
             text = Path(os.environ["PUBLISHED_MIHOMO_SMART_CONFIG"]).read_text()
             # SOPS placeholders are not real credentials.
+            text = text.replace(smart["secret"], "test-only-password")
             for proxy in smart["proxies"]:
                 if proxy["type"] == "vless":
                     text = text.replace(

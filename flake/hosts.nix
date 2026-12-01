@@ -108,22 +108,13 @@ let
     tyo0 = {
       system = "x86_64-linux";
     };
-    hkg5 = {
-      system = "x86_64-linux";
-    };
     cu = {
-      system = "x86_64-linux";
-    };
-    sjc0 = {
-      system = "x86_64-linux";
-    };
-    tyo1 = {
       system = "x86_64-linux";
     };
     sjc1 = {
       system = "x86_64-linux";
     };
-    iad0 = {
+    sjc2 = {
       system = "x86_64-linux";
     };
   };

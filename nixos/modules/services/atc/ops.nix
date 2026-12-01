@@ -15,7 +15,15 @@ let
 
   cdnData = (builtins.fromJSON (builtins.readFile ../../../../lib/data/data.json)).cdn;
   controlNodes = cdnData.controlNodes or [ ];
-  edgeNodes = cdnData.edgeNodes or [ ];
+  # Ignore stale generated entries without an address; DNS will use the configured origins.
+  edgeNodes = filter (n: (n.ipv4 or null) != null) (cdnData.edgeNodes or [ ]);
+  edgeHostQuery =
+    if edgeNodes == [ ] then
+      "SELECT NULL::text AS host_name, NULL::inet AS mgmt_ip WHERE FALSE"
+    else
+      "SELECT * FROM (VALUES\n            ${
+        concatMapStringsSep ",\n            " (n: "('${n.name}', '${n.ipv4}')") edgeNodes
+      }\n          ) AS h(host_name, mgmt_ip)";
   servicesMap = cdnData.services or { };
   baselineRecords = import ../../../../lib/data/atc-records.nix;
   monitorCfg = config.services.atc.monitor;
@@ -359,9 +367,7 @@ let
           SELECT id INTO reported_status FROM status WHERE name = 'REPORTED';
 
           -- ── 动态注册声明的所有边缘节点 (cdn.edgeNodes) ─────────────────
-          FOR host IN SELECT * FROM (VALUES
-            ${concatMapStringsSep ",\n            " (n: "('${n.name}', '${n.ipv4}')") edgeNodes}
-          ) AS h(host_name, mgmt_ip)
+          FOR host IN ${edgeHostQuery}
           LOOP
             SELECT id INTO existing_id FROM server WHERE host_name = host.host_name;
             IF existing_id IS NULL THEN

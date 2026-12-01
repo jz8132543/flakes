@@ -36,8 +36,7 @@
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
       # nixosModules.services.reader
-      (import nixosModules.services.xray {
-      })
+      (import nixosModules.services.xray { core = "shoes"; })
       nixosModules.services.sub
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
@@ -183,6 +182,7 @@
         name = "fra0";
         server = "fra0";
         port = 8555;
+        xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
       {
@@ -192,9 +192,16 @@
         regions = [ "EU" ];
       }
       {
+        name = "fra0-fra1";
+        server = "fra1";
+        port = 8554;
+        regions = [ "EU" ];
+      }
+      {
         name = "fra1";
         server = "fra1";
         port = 8555;
+        xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
       {
@@ -207,6 +214,7 @@
         name = "tyo0";
         server = "tyo0";
         port = 8555;
+        xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
       {
@@ -216,21 +224,10 @@
         regions = [ "JP" ];
       }
       {
-        name = "tyo1";
-        server = "tyo1";
+        name = "sjc1";
+        server = "sjc1";
         port = 8555;
-        regions = [ "JP" ];
-      }
-      {
-        name = "tyo1-kxy";
-        server = "cu";
-        port = 50565;
-        regions = [ "JP" ];
-      }
-      {
-        name = "sjc0";
-        server = "sjc0";
-        port = 8555;
+        xPaddingObfsMode = false;
         regions = [ "US" ];
         # mihomo-smart policy-priority 系数：仅在策略组 type = "smart" 时生效。
         #   > 1 提高优先级，< 1 降低优先级，不写等价于源码默认值 1.0。
@@ -239,16 +236,25 @@
         smartFactor = 1.2;
       }
       {
-        name = "hkg5";
-        server = "hkg5";
-        port = 8555;
-        regions = [ "HK" ];
-      }
-      {
-        name = "hkg5-kxy";
+        name = "sjc2-cu";
         server = "cu";
         port = 50564;
-        regions = [ "HK" ];
+        regions = [ "US" ];
+        smartFactor = 2.0;
+      }
+      {
+        name = "sjc2-sjc1";
+        server = "sjc1";
+        port = 8556;
+        regions = [ "US" ];
+        smartFactor = 1.8;
+      }
+      {
+        name = "sjc2";
+        server = "sjc2";
+        port = 8555;
+        xPaddingObfsMode = false;
+        regions = [ "US" ];
       }
     ];
     groups = [
@@ -257,8 +263,10 @@
         name = "UNLOCK";
         type = "fallback"; # 默认即 url-test，可省略
         nodes = [
-          "fra1"
+          "sjc2-sjc1"
           "fra1-kxy"
+          "fra1"
+          "sjc2"
         ]; # 手动放入机器
         groups = [ "ALL" ]; # 手动放入 US 群组
         # expandGroups = true; # 将 US 展开为具体的 sjc0 机器，在组内进行测速选优

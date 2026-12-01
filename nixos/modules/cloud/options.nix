@@ -10,4 +10,10 @@
       description = "disko disk";
     };
   };
+
+  options.cloud.btrfsCompression = lib.mkOption {
+    type = lib.types.str;
+    default = "zstd:1";
+    description = "Compression setting used for Btrfs mount options.";
+  };
 }

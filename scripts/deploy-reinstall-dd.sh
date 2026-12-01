@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 log() {
         printf '[deploy-reinstall-dd] %s\n' "$*" >&2
 }
@@ -30,6 +32,7 @@ Options:
   --image PATH              Existing local image path (skip build/download)
   --target ATTR             Nix flake image target
                             (default: .#nixosConfigurations.<host>.config.system.build.diskoImages)
+  --copy-sops-key           Copy local /var/lib/sops-nix/key into the installed disk before reboot
   --cache-dir DIR           Local cache dir for downloaded images (default: /tmp/deploy-reinstall-dd-cache)
   --zstd-level N            Local zstd compression level for streaming (default: 1)
   --zstd-threads N          Local zstd threads: 0=auto, 1..N=fixed (default: 0)
@@ -46,13 +49,14 @@ Options:
   -h, --help                Show help
 
 Behavior:
-  1) Stage 1: run reinstall.sh alpine --hold 1 with your SSH public key, then trigger reboot
-  2) Wait for target reboot into Alpine Live OS (strictly verify ID=alpine)
-  3) Build/download image locally (never require target internet)
+  1) Start building/downloading the image locally
+  2) Stage 1: run reinstall.sh alpine --hold 1 with your SSH public key, then trigger reboot
+  3) Wait for target reboot into Alpine Live OS (strictly verify ID=alpine)
   4) Stream image: local zstd -> SSH -> remote zstd -d -> dd of=<device>
-  5) Stage 3: sync filesystems and reboot target into installed system
-  6) Print missing dependency list (local + remote)
-  7) Show transfer progress bar when local pv is available
+  5) Optionally mount the installed disk and copy the local SOPS key
+  6) Stage 3: sync filesystems and reboot target into installed system
+  7) Print missing dependency list (local + remote)
+  8) Show transfer progress bar when local pv is available
 EOF
         exit 1
 }
@@ -84,6 +88,19 @@ REMOTE_ZSTD_PATH="/tmp/deploy-reinstall-zstd"
 UPLOAD_ZSTD_IF_MISSING="yes"
 SHOW_PROGRESS="yes"
 REBOOT_AFTER_DD="yes"
+COPY_SOPS_KEY="no"
+SOPS_KEY_SRC="/var/lib/sops-nix/key"
+IMAGE_RESULT_FILE=""
+IMAGE_PREP_PID=""
+PREPARED_IMAGE=""
+
+cleanup_image_prep() {
+        if [ -n "$IMAGE_RESULT_FILE" ]; then
+                rm -f "$IMAGE_RESULT_FILE"
+        fi
+}
+
+trap cleanup_image_prep EXIT
 
 SSH_OPTS=()
 LOCAL_MISSING_DEPS=()
@@ -308,6 +325,10 @@ parse_args() {
                         FLAKE_TARGET="$2"
                         shift 2
                         ;;
+                --copy-sops-key)
+                        COPY_SOPS_KEY="yes"
+                        shift
+                        ;;
                 --cache-dir)
                         CACHE_DIR="$2"
                         shift 2
@@ -385,6 +406,12 @@ parse_args() {
                 FLAKE_TARGET=".#nixosConfigurations.${HOST}.config.system.build.diskoImages"
         fi
 
+        if [ "$COPY_SOPS_KEY" = "yes" ]; then
+                [ -n "$HOST" ] || die "--host is required when --copy-sops-key is enabled"
+                [ -r "$SOPS_KEY_SRC" ] || die "Cannot read local SOPS key: $SOPS_KEY_SRC"
+                [ -x "$SCRIPT_DIR/upload-key.sh" ] || die "Missing key-copy helper: $SCRIPT_DIR/upload-key.sh"
+        fi
+
         is_positive_integer "$PORT" || die "--port must be a positive integer"
         if [ -n "$REINSTALL_SSH_PORT" ]; then
                 is_positive_integer "$REINSTALL_SSH_PORT" || die "--reinstall-ssh-port must be a positive integer"
@@ -416,7 +443,7 @@ append_missing_dep() {
 }
 
 check_local_deps() {
-        local required=(ssh find awk sed mktemp basename dirname zstd)
+        local required=(ssh find awk sed mktemp basename dirname stat zstd)
         local c
 
         for c in "${required[@]}"; do
@@ -427,6 +454,12 @@ check_local_deps() {
 
         if [ -z "$IMAGE_PATH" ] && [ -z "$IMG_URL" ]; then
                 command -v nix >/dev/null 2>&1 || append_missing_dep local nix
+        fi
+
+        if [ "$COPY_SOPS_KEY" = "yes" ]; then
+                command -v nix >/dev/null 2>&1 || append_missing_dep local nix
+                [ -r "$SOPS_KEY_SRC" ] || die "Cannot read local SOPS key: $SOPS_KEY_SRC"
+                [ -x "$SCRIPT_DIR/upload-key.sh" ] || die "Missing key-copy helper: $SCRIPT_DIR/upload-key.sh"
         fi
 
         if [ -n "$IMG_URL" ]; then
@@ -777,6 +810,29 @@ prepare_local_image() {
         printf '%s\n' "$src"
 }
 
+start_local_image_prep() {
+        IMAGE_RESULT_FILE="$(mktemp)"
+        log "Starting local image preparation in background"
+        (
+                trap - EXIT
+                prepare_local_image
+        ) >"$IMAGE_RESULT_FILE" &
+        IMAGE_PREP_PID=$!
+}
+
+await_local_image_prep() {
+        [ -n "$IMAGE_PREP_PID" ] || die "Local image preparation was not started"
+        if ! wait "$IMAGE_PREP_PID"; then
+                IMAGE_PREP_PID=""
+                die "Local image preparation failed"
+        fi
+        IMAGE_PREP_PID=""
+        PREPARED_IMAGE="$(<"$IMAGE_RESULT_FILE")"
+        rm -f "$IMAGE_RESULT_FILE"
+        IMAGE_RESULT_FILE=""
+        [ -n "$PREPARED_IMAGE" ] || die "Local image preparation returned an empty path"
+}
+
 emit_local_raw_stream() {
         local src="$1"
 
@@ -955,9 +1011,22 @@ sync_and_reboot_target() {
         log "Target disconnected and is rebooting into the new system."
 }
 
+copy_sops_key_to_installed_disk() {
+        [ "$COPY_SOPS_KEY" = "yes" ] || return 0
+        [ -n "$HOST" ] || die "--host is required when --copy-sops-key is enabled"
+
+        log "Copying local SOPS key into installed disk before reboot"
+        "$SCRIPT_DIR/upload-key.sh" \
+                --host "$HOST" \
+                --target-host "$TARGET_HOST" \
+                --port "$PORT" \
+                --identity-file "$IDENTITY_FILE" \
+                --device "$DEVICE" \
+                --key-src "$SOPS_KEY_SRC"
+}
+
 main() {
         parse_args "$@"
-        setup_auth_mode
 
         if [ "$SKIP_DEPS_CHECK" != "yes" ]; then
                 check_local_deps
@@ -966,6 +1035,17 @@ main() {
                         die "Please install missing local dependencies first"
                 fi
         fi
+
+        start_local_image_prep
+        if [ "$COPY_SOPS_KEY" = "yes" ]; then
+                "$SCRIPT_DIR/upload-key.sh" \
+                        --host "$HOST" \
+                        --target-host "$TARGET_HOST" \
+                        --device "$DEVICE" \
+                        --key-src "$SOPS_KEY_SRC" \
+                        --prepare-only
+        fi
+        setup_auth_mode
 
         if [ "$SKIP_ALPINE_STEP" != "yes" ]; then
                 run_alpine_hold
@@ -989,10 +1069,12 @@ main() {
         fi
 
         local local_img
-        local_img="$(prepare_local_image)"
+        await_local_image_prep
+        local_img="$PREPARED_IMAGE"
         resolve_local_pv_cmd
         stream_dd_to_remote "$local_img"
 
+        copy_sops_key_to_installed_disk
         sync_and_reboot_target
 
         log "All done. Image was streamed to target, disk synced, and system rebooted."

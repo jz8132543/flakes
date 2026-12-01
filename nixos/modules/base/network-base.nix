@@ -3,13 +3,6 @@
   lib,
   ...
 }:
-let
-  dn42Domain =
-    if config.services ? dn42 && config.services.dn42 ? domain then
-      config.services.dn42.domain
-    else
-      "dora.dn42";
-in
 {
   services.resolved.enable = false;
 
@@ -38,24 +31,13 @@ in
         "8.8.8.8"
         "223.5.5.5"
         "119.29.29.29"
-        # ── DN42 专网解析上游 ──
-        # dora.dn42: 优先自建 CoreDNS 权威 (172.20.232.1)，超时回退 Anycast
-        # *.dn42: 官方 Anycast 根与递归服务器 (172.20.0.53 / 172.23.0.53)
-        "172.20.232.1 -group dn42-auth -exclude-default-group"
-        "172.20.0.53 -group dn42 -exclude-default-group"
-        "172.23.0.53 -group dn42 -exclude-default-group"
       ]
       ++ lib.optionals config.services.tailscale.enable [
         # ── Tailscale MagicDNS 上游 ──
         "100.100.100.100 -group tailscale -exclude-default-group"
       ];
 
-      nameserver = [
-        "/${dn42Domain}/dn42-auth"
-        "/${dn42Domain}/dn42"
-        "/dn42/dn42"
-      ]
-      ++ lib.optionals config.services.tailscale.enable [
+      nameserver = lib.optionals config.services.tailscale.enable [
         "/ts/tailscale"
       ];
 
@@ -94,10 +76,6 @@ in
       # 队列首部：本地 SmartDNS DoH
       server = [
         "127.0.0.1#5335"
-        "/${dn42Domain}/172.20.232.1"
-        "/${dn42Domain}/172.20.0.53"
-        "/dn42/172.20.0.53"
-        "/dn42/172.23.0.53"
       ]
       ++ lib.optionals config.services.tailscale.enable [
         "/ts/100.100.100.100@tailscale0"

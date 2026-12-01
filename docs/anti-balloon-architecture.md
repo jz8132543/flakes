@@ -19,7 +19,7 @@
 | [`anti-balloon-memory-test.py`](../tests/anti-balloon-memory-test.py)                        | 有界并发内存完整性 fixture                                           |
 | [`nixos/hosts/hkg0/default.nix`](../nixos/hosts/hkg0/default.nix)                            | `hkg0` 选择内核后端并关闭用户态填充器                                |
 | [`flake.lock`](../flake.lock)                                                                | 构建输入锁定；精确内核仍须从目标主机配置求值                         |
-| [`flake/checks.nix`](../flake/checks.nix)                                                    | 现有 checks 清单；不能凭测试文件存在就假设新增了对应 flake check     |
+| [`flake/checks.nix`](../flake/checks.nix)                                                    | check 清单，含用户态映射池累计上限 VM 回归测试                       |
 
 源码中的模块名 `kfree_hybrid_ept` 是实现标识，不表示模块能控制宿主 EPT、读取宿主驻留状态或获得宿主内存锁定权限。
 
@@ -379,6 +379,18 @@ services.anti-balloon = {
 服务使用 `CPUQuota=5%` 的默认硬上限，表示最多约 0.05 个 CPU，不是整台多核 VM 的 5%。`Nice=19`、batch 调度和 idle I/O 是额外倾向，不能代替 quota。`MemorySwapMax=0` 限制的是该 guest cgroup 的 swap，仍与 host swap 无关。
 
 `OOMScoreAdjust=1000` 让填充器更适合被牺牲，但不能保证所有时刻业务都无损。退出时解映射也需要 CPU，在高 steal 和 quota 下可能很慢，所以服务停止预算为两分钟。
+
+### 10.1 累计映射增长事故与修复（2026-11-29）
+
+tyo0（约 331 MiB RAM）运行约十天后，`anti-balloon` 日志报告 1,338 个 block、累计 `total_held=41073 MB`。这不是 41 GiB 物理驻留内存，而是每次扩容都新增并长期保留的匿名虚拟映射。该进程当时虚拟地址空间约 41 GiB；其 cgroup 实际约 94 MiB，其中约 80 MiB 是页表、约 11 MiB 是匿名内存。4 KiB 页映射的页表随映射跨度增长；`MADV_FREE` 允许页面内容回收，但不会解除 VMA，因此也不会及时撤销其页表。
+
+根因是原实现只限制单次动态扩容（512 MiB），没有限制所有 block 的累计映射。每三分钟循环会根据当时的外部可用内存继续追加 block；后续循环从不 unmap 旧 block，只有服务退出时统一解除映射。因此“单次分配有界”并不代表“进程生命周期内总映射有界”，长期反复扩容会使页表和块元数据不断增长，存在耗尽客户机内存、触发 OOM 的风险。文档此前虽说明分块不是总内存上限，但没有把累计 VMA、页表增长和这个生产观测明确关联。
+
+修复为给整个虚拟映射池设置累计硬上限：默认上限是进程首次成功检测到的有效 RAM；新增 `services.anti-balloon.maxPoolMB` 可配置更小上限，但不能超过有效 RAM。初始填充和后续动态扩容共用同一个剩余容量检查，并在池满后跳过扩容。单次 512 MiB 上限仍用于限制扩容突发，不再被误当作累计上限。这样 331 MiB 主机的累计映射不超过约 331 MiB，4 KiB 页的叶级页表开销也随之有界，而不是继续累积到数十 GiB。
+
+新增 flake check `anti-balloon-userspace-test` 在隔离 VM 中将池上限设为 32 MiB，验证启动分配被截断到该值、后续周期不会追加 block，并正常停止服务释放映射。该回归测试验证池上限和生命周期，不证明任意内核/宿主内存压力下永不 OOM。
+
+修复随后已部署到 tyo0。切换终止了旧进程并释放其约 80 MiB 页表；新进程检测有效 RAM 为 330 MiB，初始映射 44 MiB，随后两次动态扩容到 68 MiB 和 92 MiB。运行约 13 分钟时 `VmSize` 约 95 MiB、页表约 240 KiB、cgroup 峰值约 51.5 MiB；页面内容经 `MADV_FREE` 回收后当前 RSS 约 5 MiB，swap 为 0，cgroup 未触发 high/max/OOM。日志显示每次扩容仍工作，而总映射受 330 MiB 上限限制。这是有限时间的运行验收，不能替代长期运行监控。
 
 ## 11. 成本、预算与常见算术误区
 

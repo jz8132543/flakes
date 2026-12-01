@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   self,
   pkgs,
@@ -161,9 +162,9 @@ in
       services.earlyoom.enable = true;
 
       # Upstream reloadIfChanged reloads logind safely when this trigger changes.
-      systemd.services.systemd-logind.restartTriggers = [
-        config.environment.etc."systemd/logind.conf".source
-      ];
+      # systemd.services.systemd-logind.restartTriggers = [
+      #   config.environment.etc."systemd/logind.conf".source
+      # ];
 
       users.defaultUserShell = lib.mkForce pkgs.bashInteractive;
       users.users.tippy.shell = lib.mkForce pkgs.bashInteractive;
@@ -221,11 +222,13 @@ in
         # 尽早回写，减少突然一大波刷盘
         "vm.dirty_writeback_centisecs" = mkTop 1500; # 15 秒
         "vm.dirty_expire_centisecs" = mkTop 3000; # 30 秒
-        # "vm.overcommit_memory" = 0;
+        # \"vm.overcommit_memory\" = 0;
         "vm.overcommit_ratio" = mkTop 98; # 允许使用 100% 内存
         "vm.swappiness" = mkTop 8; # 减少 swap 使用
         "vm.min_free_kbytes" = mkTop 16384; # 保留 16MB 作为内核处理网卡中断的绝对底线
         "vm.watermark_scale_factor" = mkTop 200; # 保持高灵敏度，让系统在可用内存跌到 20MB 左右时就悄悄启动 kswapd 进行后台平滑回收，避免撞到 16MB 的死线。
+        # 增大 vma 大小限制，适配 100G 内存需求
+        "vm.max_map_count" = mkTop 2000000;
       };
       # 限制 VM 内部 I/O 抢占，并禁用透明大页提升稳定性
       boot.kernelParams = [
@@ -233,10 +236,9 @@ in
         "transparent_hugepage=never"
       ];
 
-      # 针对虚拟化磁盘使用 mq-deadline 调度器并增加预读
+      # 针对虚拟化磁盘使用 mq-deadline 调度器，恢复默认预读
       services.udev.extraRules = ''
         ACTION=="add|change", KERNEL=="vd[a-z]*", ATTR{queue/scheduler}="mq-deadline"
-        ACTION=="add|change", KERNEL=="vd[a-z]*", ATTR{queue/read_ahead_kb}="2048"
       '';
 
       # ── 虚拟化增强 ────────────────────────────────────────────────
@@ -324,6 +326,10 @@ in
           exit 0
         '';
       };
+    })
+    # Minimal hosts can explicitly opt into DN42 when its modules are imported.
+    (lib.optionalAttrs (options.services ? dn42) {
+      services.dn42.enable = lib.mkIf cfg (lib.mkDefault false);
     })
   ];
 }

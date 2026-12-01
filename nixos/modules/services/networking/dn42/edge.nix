@@ -207,7 +207,7 @@ in
   options.services.dn42.edge = {
     enable = mkOption {
       type = types.bool;
-      default = true;
+      default = baseCfg.role == "border";
       description = "Enable DN42 external eBGP peering & ROA validation (border node only)";
     };
 

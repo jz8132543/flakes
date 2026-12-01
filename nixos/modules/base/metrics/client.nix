@@ -131,9 +131,9 @@ let
           gnused
           procps
           iproute2
-          bird2
           util-linux
         ]
+        ++ lib.optional (config.services.dn42.enable or false) bird2
       )
     }"
 

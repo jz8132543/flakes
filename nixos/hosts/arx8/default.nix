@@ -26,9 +26,9 @@ in
     nixosModules.cloud.all
     ++ nixosModules.users.tippy.all
     ++ nixosModules.desktop.all
+    ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
-      nixosModules.services.networking.dn42.mesh
       nixosModules.optimize.network-desktop
       nixosModules.optimize.brutal
       nixosModules.services.traefik

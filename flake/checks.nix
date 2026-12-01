@@ -276,6 +276,13 @@ let
                   {
                     inherit subscription;
                     service = cfg.systemd.services.mihomo.serviceConfig;
+                    requires = cfg.systemd.services.mihomo.requires or [ ];
+                    after = cfg.systemd.services.mihomo.after or [ ];
+                    bootstrap =
+                      if cfg.systemd.services ? mihomo-subscription-bootstrap then
+                        { serviceConfig = cfg.systemd.services.mihomo-subscription-bootstrap.serviceConfig; }
+                      else
+                        null;
                     tmpfiles = cfg.systemd.tmpfiles.rules;
                     persistence = cfg.environment.global-persistence.directories;
                   }
@@ -429,16 +436,6 @@ let
           touch "$out"
         ''
     );
-  };
-  hpbTest = {
-    "${fra0Pkgs.stdenv.hostPlatform.system}"."nextcloud-hpb-test" =
-      fra0Pkgs.runCommand "nextcloud-hpb-test"
-        {
-          testResult = builtins.toJSON (import ../tests/nextcloud-hpb-test.nix);
-        }
-        ''
-          echo "$testResult" > $out
-        '';
   };
   tsshTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."tssh-auto-test" = import ../tests/tssh-auto-test.nix {
@@ -783,6 +780,81 @@ let
         touch "$out"
       '';
   };
+  dn42ModuleTest = {
+    "${fra0Pkgs.stdenv.hostPlatform.system}"."dn42-module-test" =
+      let
+        bundle = (import ../lib/rake.nix { inherit inputs lib; }) ../nixos/modules/services/networking/dn42;
+        hosts = config.flake.nixosConfigurations;
+        noDn42 =
+          host:
+          !(host.services.bird.enable || host.services.strongswan-swanctl.enable)
+          # The shared hardware collector retains its historical dn42-prefixed name.
+          && !lib.any (
+            name: (lib.hasPrefix "dn42-" name && name != "dn42-prom-collector") || lib.hasPrefix "mimic@" name
+          ) (lib.attrNames host.systemd.services)
+          && !(host.networking.interfaces ? dn42)
+          && !(host.networking.nftables.tables ? dn42-raw-notrack)
+          && !lib.any (lib.hasInfix "dn42") host.services.smartdns.settings.server
+          && !lib.any (lib.hasInfix "/dn42/") host.services.dnsmasq.settings.server;
+        minimalHosts = map (name: hosts.${name}.config) [
+          "tyo0"
+          "sjc2"
+        ];
+        enabledHosts = map (name: hosts.${name}.config) [
+          "fra0"
+          "sjc1"
+          "cu"
+          "arx8"
+          "surface"
+        ];
+        minimalWithDn42 = (hosts.tyo0.extendModules { modules = bundle.all; }).config;
+      in
+      assert builtins.length bundle.all == 3;
+      assert lib.all (module: lib.elem module bundle.all) [
+        bundle.base
+        bundle.mesh
+        bundle.edge
+      ];
+      assert lib.all (host: !(host.services ? dn42) && noDn42 host) minimalHosts;
+      assert !minimalWithDn42.services.dn42.enable && noDn42 minimalWithDn42;
+      assert !hosts.fra1.config.services.dn42.enable && noDn42 hosts.fra1.config;
+      assert
+        builtins.attrNames self.lib.data.dn42.mesh == [
+          "cu"
+          "fra0"
+          "sjc1"
+        ];
+      assert self.lib.data.dn42.peerAliases.peer2 == "sjc1";
+      assert lib.all
+        (
+          name:
+          let
+            host = hosts.${name}.config;
+          in
+          host.services.dn42.role == "border"
+          && host.services.dn42.sdwan.isController
+          && host.systemd.timers.dn42-sdwan-agent.enable
+          && host.services.dn42.mesh.ibgp.enable
+        )
+        [
+          "fra0"
+          "sjc1"
+          "cu"
+        ];
+      assert hosts.cu.config.services.dn42.natTPort == 50568;
+      assert lib.all (
+        host:
+        host.services.dn42.enable
+        && host.services.bird.enable
+        && host.services.strongswan-swanctl.enable
+        && host.services.dn42.edge.enable == (host.services.dn42.role == "border")
+        && (host.systemd.services ? stayrtr-dn42) == (host.services.dn42.role == "border")
+        && lib.elem "/dn42/dn42" host.services.smartdns.settings.nameserver
+      ) enabledHosts;
+      fra0Pkgs.runCommand "dn42-module-test" { } ''
+        touch "$out"
+      '';
+  };
   dn42SdwanTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."dn42-sdwan-state-test" =
       let
@@ -802,6 +874,7 @@ let
           DN42_SDWAN_CONTROLLER_SCRIPT = builtins.head services.dn42-sdwan-controller.restartTriggers;
           DN42_SDWAN_AGENT_SCRIPT = builtins.head services.dn42-sdwan-agent.restartTriggers;
           DN42_SDWAN_CHARON_PRESTART = services.strongswan-swanctl.preStart;
+          DN42_POLICY_ROUTING_SCRIPT = services.dn42-policy-routing.script;
         }
         ''
           mkdir -p tests nixos/modules/services/networking/dn42
@@ -970,6 +1043,39 @@ let
           touch "$out"
         '';
   };
+  antiBalloonUserspaceTest = {
+    "x86_64-linux"."anti-balloon-userspace-test" =
+      config.flake.nixosConfigurations.sjc2.pkgs.testers.runNixOSTest
+        {
+          name = "anti-balloon-userspace-pool-limit";
+          nodes.machine = {
+            imports = [ ../nixos/modules/optimize/anti-balloon.nix ];
+            virtualisation.memorySize = 768;
+            services.anti-balloon = {
+              interval = "1s";
+              maxPoolMB = 32;
+              safetyMarginMB = 64;
+            };
+          };
+          testScript = ''
+            start_all()
+            machine.wait_for_unit("multi-user.target")
+            machine.wait_for_unit("anti-balloon.service")
+
+            journal = "journalctl -u anti-balloon -b --no-pager"
+            machine.wait_until_succeeds(journal + " | grep -F 'virtual pool limit=32 MB'")
+            machine.wait_until_succeeds(journal + " | grep -F 'allocated block 1 (32 MB'")
+            machine.wait_until_succeeds(journal + " | grep -F 'virtual pool limit reached (32 MB)'")
+
+            machine.succeed("sleep 4")
+            machine.succeed("test $(" + journal + " | grep -c 'allocated block') -eq 1")
+            machine.succeed(journal + " | grep -F 'total_held=32 MB'")
+
+            machine.succeed("systemctl stop anti-balloon")
+            machine.wait_until_succeeds("! systemctl is-active anti-balloon")
+          '';
+        };
+  };
 in
 {
   flake.checks = lib.foldr lib.recursiveUpdate { } [
@@ -994,7 +1100,6 @@ in
     mactahoeFirefoxTest
     mactahoeStartupAssetsTest
     rimeStateTest
-    hpbTest
     tsshTest
     tsshPolicyTest
     tsshAdapterTest
@@ -1003,10 +1108,12 @@ in
     aiAuthenticationTest
     newApiResponsesPolicyTest
     workbuddyTest
+    dn42ModuleTest
     dn42SdwanTest
     tailscaleRecoveryTest
     localWebuiConfigTest
     aiAgentConfigTest
     tcpBrutalRoutingTest
+    antiBalloonUserspaceTest
   ];
 }

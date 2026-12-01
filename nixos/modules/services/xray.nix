@@ -1,4 +1,11 @@
 {
+  singBoxBuildTags ? [
+    "with_utls"
+    "badlinkname"
+    "tfogo_checklinkname0"
+  ],
+  singBoxGoAMD64 ? "v2",
+  singBoxLockExecutable ? true,
   needProxy ? false,
   xrayPort ? 8555,
   proxyHosts ? [
@@ -45,7 +52,57 @@
 let
   isXray = core == "xray";
   isExtended = core == "sing-box-extended";
+  isShoes = core == "shoes";
   serviceName = if isXray then "xray" else "sing-box";
+  restartServiceName = if isShoes then "shoes" else serviceName;
+  shoesPackage = pkgs.stdenvNoCC.mkDerivation {
+    pname = "shoes";
+    version = "0.3.8";
+    src = pkgs.fetchurl {
+      url = "https://github.com/cfal/shoes/releases/download/v0.3.8/shoes-x86_64-unknown-linux-musl.tar.gz";
+      hash = "sha256-g6MeOaYisKKNdLjHNIi7iqQrF1glGzVWhfZcgPSE5aY=";
+    };
+    nativeBuildInputs = [
+      pkgs.gnutar
+      pkgs.gzip
+    ];
+    dontUnpack = true;
+    dontBuild = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$TMPDIR/shoes" "$out/bin" "$out/share/doc/shoes"
+      tar -xzf "$src" -C "$TMPDIR/shoes"
+      install -m755 "$TMPDIR/shoes/shoes" "$out/bin/shoes"
+      install -m644 "$TMPDIR/shoes/LICENSE" "$out/share/doc/shoes/LICENSE"
+      install -m644 "$TMPDIR/shoes/THIRD_PARTY_NOTICES.md" "$out/share/doc/shoes/THIRD_PARTY_NOTICES.md"
+      cp -r "$TMPDIR/shoes/licenses" "$out/share/doc/shoes/licenses"
+      runHook postInstall
+    '';
+    meta = {
+      description = "Multi-protocol proxy server";
+      homepage = "https://github.com/cfal/shoes";
+      license = lib.licenses.mit;
+      mainProgram = "shoes";
+      platforms = [ "x86_64-linux" ];
+    };
+  };
+  upstreamSingBoxPackage = pkgs.nur.repos.ataraxiasjel.sing-box-extended;
+  singBoxPackage =
+    if singBoxBuildTags == null && singBoxGoAMD64 == null then
+      upstreamSingBoxPackage
+    else
+      upstreamSingBoxPackage.overrideAttrs (
+        _:
+        (lib.optionalAttrs (singBoxBuildTags != null) { tags = singBoxBuildTags; })
+        // (lib.optionalAttrs (singBoxGoAMD64 != null) { GOAMD64 = singBoxGoAMD64; })
+      );
+  singBoxBinaryLock = pkgs.writeShellApplication {
+    name = "sing-box-binary-lock";
+    runtimeInputs = [ pkgs.vmtouch ];
+    text = ''
+      exec vmtouch -d -l -q -w -P /run/sing-box-binary-lock/vmtouch.pid ${lib.escapeShellArg (lib.getExe singBoxPackage)}
+    '';
+  };
   useHealthCheckedBalancer = needProxy && builtins.length proxyHosts > 1;
   selfData = config.lib.self.data or (lib.importJSON ../../../lib/data/data.json);
   dn42Data = selfData.dn42 or { };
@@ -160,6 +217,85 @@ let
     sc_max_each_post_bytes = xhttpScMaxEachPostBytes;
     sc_min_posts_interval_ms = xhttpScMinPostsIntervalMs;
   };
+  shoesConfig = [
+    {
+      global_settings.max_connections = 1024;
+    }
+    {
+      address = "[::]:${toString xrayPort}";
+      protocol = {
+        type = "tls";
+        reality_targets.${serverName} = {
+          private_key = config.sops.placeholder."xray/private_key";
+          short_ids = [ config.sops.placeholder."xray/short_id" ];
+          dest = "${serverName}:443";
+          protocol = {
+            type = "xhttp";
+            path = xhttpPath;
+            host = serverName;
+            mode = xhttpMode;
+            x_padding_bytes = xPaddingBytes;
+            protocol = {
+              type = "vless";
+              user_id = config.sops.placeholder."xray/uuid";
+              udp_enabled = true;
+            };
+          };
+        };
+      };
+      rules = [
+        {
+          conditions.ip_cidr = [
+            "0.0.0.0/8"
+            "10.0.0.0/8"
+            "100.64.0.0/10"
+            "127.0.0.0/8"
+            "169.254.0.0/16"
+            "172.16.0.0/12"
+            "192.0.0.0/24"
+            "192.0.2.0/24"
+            "192.88.99.0/24"
+            "192.168.0.0/16"
+            "198.18.0.0/15"
+            "198.51.100.0/24"
+            "203.0.113.0/24"
+            "224.0.0.0/4"
+            "240.0.0.0/4"
+            "::/128"
+            "::1/128"
+            "64:ff9b::/96"
+            "100::/64"
+            "2001:db8::/32"
+            "fc00::/7"
+            "fe80::/10"
+            "ff00::/8"
+          ];
+          action = "block";
+        }
+        {
+          conditions.any_destination = true;
+          action = "allow";
+        }
+      ];
+    }
+  ]
+  ++ lib.optionals socks [
+    {
+      address = "[::]:${toString socksPort}";
+      protocol = {
+        type = "socks";
+        username = "proxy";
+        password = config.sops.placeholder."xray/uuid";
+        udp_enabled = true;
+      };
+      rules = [
+        {
+          conditions.any_destination = true;
+          action = "allow";
+        }
+      ];
+    }
+  ];
   xrayConfig = {
     log = {
       access = "none";
@@ -309,8 +445,9 @@ in
         "xray"
         "sing-box"
         "sing-box-extended"
+        "shoes"
       ];
-      message = "xray.nix: core must be xray, sing-box-extended or sing-box";
+      message = "xray.nix: core must be xray, sing-box-extended, sing-box or shoes";
     }
     {
       assertion = !isXray || lib.versionAtLeast config.services.xray.package.version "26.11.9";
@@ -367,7 +504,7 @@ in
 
   # Legacy sing-box rollback requires the subscription to switch to TCP + Vision.
   # Templates contain only placeholders in the store; credentials are rendered at runtime.
-  sops.templates."sing-box-config.json" = lib.mkIf (!isXray) {
+  sops.templates."sing-box-config.json" = lib.mkIf (!isXray && !isShoes) {
     mode = "0400";
     restartUnits = [ "sing-box.service" ];
     content = builtins.toJSON {
@@ -542,20 +679,86 @@ in
     };
   };
 
+  sops.templates."shoes-config.yaml" = lib.mkIf isShoes {
+    mode = "0400";
+    restartUnits = [ "shoes.service" ];
+    content = builtins.toJSON shoesConfig;
+  };
+
   services.xray = {
     enable = isXray;
     settingsFile = lib.mkIf isXray config.sops.templates."xray-config.json".path;
   };
   services.sing-box = {
-    enable = !isXray;
-    package = lib.mkIf isExtended pkgs.nur.repos.ataraxiasjel.sing-box-extended;
+    enable = !isXray && !isShoes;
+    package = lib.mkIf isExtended singBoxPackage;
+  };
+
+  systemd.services.shoes = lib.mkIf isShoes {
+    description = "shoes proxy server";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    serviceConfig = {
+      ExecStart = "${lib.getExe shoesPackage} \${CREDENTIALS_DIRECTORY}/config.yaml";
+      LoadCredential = "config.yaml:${config.sops.templates."shoes-config.yaml".path}";
+      Restart = "on-failure";
+      RestartSec = "2s";
+      DynamicUser = true;
+      LimitNOFILE = 65536;
+      MemoryHigh = lib.mkDefault "150M";
+      MemoryMax = lib.mkDefault "192M";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateTmp = true;
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+        "AF_INET6"
+      ];
+    };
+  };
+
+  # Lock the complete immutable executable file, leaving Go heap and sockets
+  # reclaimable. vmtouch holds the mapping until this unit is stopped.
+  systemd.services.sing-box-binary-lock = lib.mkIf (isExtended && singBoxLockExecutable) {
+    description = "Lock the complete sing-box binary in memory";
+    serviceConfig = {
+      Type = "forking";
+      ExecStart = lib.getExe singBoxBinaryLock;
+      PIDFile = "/run/sing-box-binary-lock/vmtouch.pid";
+      RuntimeDirectory = "sing-box-binary-lock";
+      RuntimeDirectoryMode = "0755";
+      TimeoutStartSec = "5min";
+      User = "nobody";
+      Group = "nogroup";
+      Restart = "on-failure";
+      RestartSec = "2s";
+      LimitMEMLOCK = "64M";
+      MemoryMax = "72M";
+      CapabilityBoundingSet = [ "CAP_IPC_LOCK" ];
+      AmbientCapabilities = [ "CAP_IPC_LOCK" ];
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateDevices = true;
+      PrivateTmp = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+    };
   };
 
   # Go's soft budget excludes socket buffers and some process memory. Retain
   # headroom below the cgroup limits; host-specific overrides still take priority.
-  systemd.services.${serviceName} = {
-    after = [ "network-online.target" ];
+  systemd.services.${serviceName} = lib.mkIf (!isShoes) {
+    after = [
+      "network-online.target"
+    ]
+    ++ lib.optionals (isExtended && singBoxLockExecutable) [ "sing-box-binary-lock.service" ];
     wants = [ "network-online.target" ];
+    requires = lib.optionals (isExtended && singBoxLockExecutable) [ "sing-box-binary-lock.service" ];
     startLimitIntervalSec = lib.mkForce 0;
     serviceConfig = {
       Restart = lib.mkForce "on-failure";
@@ -564,14 +767,14 @@ in
       MemoryHigh = lib.mkDefault "150M";
       OOMScoreAdjust = lib.mkDefault (-500);
     }
-    // lib.optionalAttrs (!isXray) {
+    // lib.optionalAttrs (!isXray && !isShoes) {
       LoadCredential = "config.json:${config.sops.templates."sing-box-config.json".path}";
       ExecStart = lib.mkForce [
         ""
         "${lib.getExe config.services.sing-box.package} -D /var/lib/sing-box run -c \${CREDENTIALS_DIRECTORY}/config.json"
       ];
     };
-    environment = {
+    environment = lib.optionalAttrs (!isShoes) {
       # Normal GC pacing avoids spending scarce CPU on aggressive collections;
       # GOMEMLIMIT provides a soft runtime budget, not an RSS or connection cap.
       GOGC = lib.mkDefault "100";
@@ -609,7 +812,7 @@ in
     description = "Trigger to restart proxy service";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.systemd}/bin/systemctl restart ${serviceName}.service";
+      ExecStart = "${pkgs.systemd}/bin/systemctl restart ${restartServiceName}.service";
     };
   };
 
