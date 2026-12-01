@@ -11,13 +11,17 @@ let
     import concurrent.futures
     import ipaddress
     import os
+    import re
     import socket
     import statistics
+    import subprocess
     import tempfile
     import time
     import urllib.request
 
     URL = "https://tcpquality.ibsgss.uk/getNodes?format=tsv&scope=cdn"
+    ROUTE_ASN_URL = "https://tcpquality.ibsgss.uk/route/asn?format=tsv"
+    TRACEROUTE = "${pkgs.traceroute}/bin/traceroute"
     SAMPLES = 3
 
     def parse_targets(lines):
@@ -88,6 +92,69 @@ let
     def label(value):
         return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
+    def route_probe(target, protocol):
+        isp, family, hostname, address, port = target
+        if family != "4":
+            return target, protocol, []
+        mode = "-T" if protocol == "tcp" else "-U"
+        try:
+            result = subprocess.run(
+                [TRACEROUTE, "-n", "-4", mode, "-p", str(port), "-q", "1", "-w", "1", "-m", "16", address],
+                capture_output=True, text=True, timeout=22, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return target, protocol, []
+        hops = []
+        for token in re.findall(r"(?:\d{1,3}\.){3}\d{1,3}", result.stdout):
+            if token not in hops:
+                hops.append(token)
+        return target, protocol, hops
+
+    def route_asns(hops):
+        if not hops:
+            return {}
+        try:
+            request = urllib.request.Request(
+                ROUTE_ASN_URL,
+                data=("\n".join(hops) + "\n").encode(),
+                headers={"Content-Type": "text/plain; charset=utf-8"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                rows = response.read(262144).decode("utf-8").splitlines()
+            result = {}
+            for row in rows[1:]:
+                fields = row.split("\t")
+                if len(fields) >= 2 and fields[1].isdigit():
+                    result[fields[0]] = fields[1]
+            return result
+        except Exception:
+            return {}
+
+    def route_label(hops, asns):
+        labels = []
+        for hop in hops:
+            asn = asns.get(hop, "")
+            if asn == "4809":
+                name = "CN2GIA"
+            elif asn == "9929":
+                name = "9929"
+            elif asn in {"4837", "4808"}:
+                name = "4837"
+            elif asn == "58807":
+                name = "CMIN2"
+            elif asn in {"58453", "9808"}:
+                name = "CMI"
+            elif asn in {"4134", "4847"}:
+                name = "163"
+            elif asn == "10099":
+                name = "10099"
+            else:
+                continue
+            if not labels or labels[-1] != name:
+                labels.append(name)
+        return labels
+
     output = os.environ.get("NETWORK_QUALITY_OUTPUT", "/run/prometheus-node-exporter/network-quality.prom")
     cache = os.environ.get("NETWORK_QUALITY_CACHE", "/var/lib/network-quality-probe/targets.tsv")
     host = label(socket.gethostname())
@@ -100,6 +167,8 @@ let
         "# TYPE network_quality_tcp_connect_latency_seconds gauge",
         "# HELP network_quality_probe_scrape_success Whether a target list was available for this probe run.",
         "# TYPE network_quality_probe_scrape_success gauge",
+        "# HELP network_quality_route_info Last classified egress traceroute route to a Shanxi carrier target.",
+        "# TYPE network_quality_route_info gauge",
     ]
     try:
         targets = get_targets(cache)
@@ -114,6 +183,28 @@ let
             lines.append(f"network_quality_tcp_connect_failure_ratio{{{labels}}} {1 - ratio:.6f}")
             if latencies:
                 lines.append(f"network_quality_tcp_connect_latency_seconds{{{labels}}} {statistics.median(latencies):.6f}")
+
+    route_state = os.environ.get("NETWORK_QUALITY_ROUTE_STATE", "/var/lib/network-quality-probe/route-last-run")
+    try:
+        last_route_run = float(open(route_state, encoding="utf-8").read().strip())
+    except (OSError, ValueError):
+        last_route_run = 0
+    if time.time() - last_route_run >= 900:
+        route_targets = [target for target in targets if target[1] == "4"]
+        route_results = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [pool.submit(route_probe, target, proto) for target in route_targets for proto in ("tcp", "udp")]
+            route_results = [future.result() for future in futures]
+        route_hops = list(dict.fromkeys(hop for _, _, hops in route_results for hop in hops))
+        asns = route_asns(route_hops)
+        for (isp, family, hostname, _address, _port), proto, hops in route_results:
+            route = route_label(hops, asns) or ["Unknown"]
+            route_text = " -> ".join(route)
+            route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",protocol="{proto}",route="{label(route_text)}"'
+            lines.append(f"network_quality_route_info{{{route_labels}}} 1")
+        os.makedirs(os.path.dirname(route_state), exist_ok=True)
+        with open(route_state, "w", encoding="utf-8") as stream:
+            stream.write(str(time.time()))
     os.makedirs(os.path.dirname(output), exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(output))
     try:
@@ -682,6 +773,8 @@ in
         StateDirectory = "network-quality-probe";
         ProtectSystem = "strict";
         ProtectHome = true;
+        CapabilityBoundingSet = [ "CAP_NET_RAW" ];
+        AmbientCapabilities = [ "CAP_NET_RAW" ];
         PrivateTmp = true;
         ReadWritePaths = [ "/run/prometheus-node-exporter" ];
         NoNewPrivileges = true;

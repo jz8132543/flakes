@@ -105,159 +105,160 @@ let
     graphTooltip = 1;
     panels = [
       {
-        datasource = {
-          type = "prometheus";
-          uid = "prometheus-default";
-        };
-        fieldConfig.defaults = {
-          color.mode = "palette-classic";
-          custom = {
-            drawStyle = "line";
-            lineInterpolation = "smooth";
-            lineWidth = 2;
-            showPoints = "never";
-          };
-          unit = "ms";
-        };
+        collapsed = false;
         gridPos = {
-          h = 10;
+          h = 1;
           w = 24;
           x = 0;
           y = 0;
         };
         id = 1;
-        options = {
-          legend = {
-            displayMode = "list";
-            placement = "bottom";
-            showLegend = true;
-          };
-          tooltip = {
-            mode = "multi";
-            sort = "desc";
-          };
-        };
-        targets = [
+        panels = [
           {
-            editorMode = "code";
-            expr = ''network_quality_tcp_connect_latency_seconds{host=~"$host"} * 1000'';
-            legendFormat = "{{host}} / {{isp}} / {{family}}";
-            refId = "A";
-          }
-        ];
-        title = "山西三网 TCP 建连延迟";
-        type = "timeseries";
-      }
-      {
-        datasource = {
-          type = "prometheus";
-          uid = "prometheus-default";
-        };
-        fieldConfig.defaults = {
-          color.mode = "thresholds";
-          custom = {
-            align = "auto";
-            cellOptions.type = "color-background";
-            inspect = false;
-          };
-          max = 1;
-          min = 0;
-          thresholds = {
-            mode = "absolute";
-            steps = [
-              { color = "green"; }
-              {
-                color = "yellow";
-                value = 0.01;
-              }
-              {
-                color = "red";
-                value = 0.1;
-              }
-            ];
-          };
-          unit = "percentunit";
-        };
-        gridPos = {
-          h = 9;
-          w = 24;
-          x = 0;
-          y = 10;
-        };
-        id = 2;
-        options = {
-          cellHeight = "sm";
-          showHeader = true;
-        };
-        targets = [
-          {
-            editorMode = "code";
-            expr = ''network_quality_tcp_connect_failure_ratio{host=~"$host"}'';
-            format = "table";
-            instant = true;
-            legendFormat = "{{host}} / {{isp}} / {{family}}";
-            refId = "A";
-          }
-        ];
-        title = "TCP 探测失败比例（颜色）";
-        type = "table";
-      }
-      {
-        datasource = {
-          type = "prometheus";
-          uid = "prometheus-default";
-        };
-        fieldConfig.defaults = {
-          color.mode = "thresholds";
-          mappings = [
-            {
-              options = {
-                "0".text = "TARGET LIST UNAVAILABLE";
-                "1".text = "OK";
+            datasource = {
+              type = "prometheus";
+              uid = "prometheus-default";
+            };
+            fieldConfig.defaults = {
+              color.mode = "palette-classic";
+              custom = {
+                drawStyle = "line";
+                lineInterpolation = "smooth";
+                lineWidth = 2;
+                showPoints = "never";
               };
-              type = "value";
-            }
-          ];
-          thresholds = {
-            mode = "absolute";
-            steps = [
-              { color = "red"; }
+              unit = "ms";
+            };
+            gridPos = {
+              h = 9;
+              w = 12;
+              x = 0;
+              y = 1;
+            };
+            id = 2;
+            options = {
+              legend = {
+                displayMode = "list";
+                placement = "bottom";
+                showLegend = true;
+              };
+              tooltip = {
+                mode = "multi";
+                sort = "desc";
+              };
+            };
+            targets = [
               {
-                color = "green";
-                value = 1;
+                editorMode = "code";
+                expr = ''network_quality_tcp_connect_latency_seconds{host="$host"} * 1000'';
+                legendFormat = "{{isp}} / {{family}}";
+                refId = "A";
               }
             ];
-          };
-        };
-        gridPos = {
-          h = 4;
-          w = 24;
-          x = 0;
-          y = 19;
-        };
-        id = 3;
-        options = {
-          colorMode = "background";
-          graphMode = "none";
-          justifyMode = "center";
-          orientation = "auto";
-          reduceOptions = {
-            calcs = [ "lastNotNull" ];
-            fields = "";
-            values = false;
-          };
-          textMode = "value";
-        };
-        targets = [
+            title = "TCP 建连延迟";
+            type = "timeseries";
+          }
           {
-            editorMode = "code";
-            expr = ''network_quality_probe_scrape_success{host=~"$host"}'';
-            legendFormat = "{{host}} target list";
-            refId = "A";
+            datasource = {
+              type = "prometheus";
+              uid = "prometheus-default";
+            };
+            fieldConfig.defaults = {
+              color.mode = "thresholds";
+              custom = {
+                align = "auto";
+                cellOptions.type = "color-background";
+                inspect = false;
+              };
+              max = 1;
+              min = 0;
+              thresholds = {
+                mode = "absolute";
+                steps = [
+                  { color = "green"; }
+                  {
+                    color = "yellow";
+                    value = 0.01;
+                  }
+                  {
+                    color = "red";
+                    value = 0.1;
+                  }
+                ];
+              };
+              unit = "percentunit";
+            };
+            gridPos = {
+              h = 9;
+              w = 5;
+              x = 12;
+              y = 1;
+            };
+            id = 3;
+            options = {
+              cellHeight = "sm";
+              showHeader = true;
+            };
+            targets = [
+              {
+                editorMode = "code";
+                expr = ''network_quality_tcp_connect_failure_ratio{host="$host"}'';
+                format = "table";
+                instant = true;
+                refId = "A";
+              }
+            ];
+            title = "TCP 失败率";
+            type = "table";
+          }
+          {
+            datasource = {
+              type = "prometheus";
+              uid = "prometheus-default";
+            };
+            description = "线路来自本机到山西目标的出向 TCP/UDP traceroute；不是目标到本机的回程测量。";
+            fieldConfig.defaults = {
+              color.mode = "thresholds";
+              custom = {
+                align = "auto";
+                cellOptions.type = "color-background";
+                inspect = false;
+              };
+              thresholds = {
+                mode = "absolute";
+                steps = [
+                  { color = "green"; }
+                ];
+              };
+            };
+            gridPos = {
+              h = 9;
+              w = 7;
+              x = 17;
+              y = 1;
+            };
+            id = 4;
+            options = {
+              cellHeight = "sm";
+              showHeader = true;
+            };
+            targets = [
+              {
+                editorMode = "code";
+                expr = ''network_quality_route_info{host="$host"}'';
+                format = "table";
+                instant = true;
+                refId = "A";
+              }
+            ];
+            title = "出向线路分类（TCP / UDP）";
+            type = "table";
           }
         ];
-        title = "探针目标列表状态";
-        type = "stat";
+        repeat = "host";
+        repeatDirection = "v";
+        title = "$host";
+        type = "row";
       }
     ];
     refresh = "30s";
