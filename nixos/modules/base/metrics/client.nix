@@ -185,6 +185,8 @@ let
                 lines.append(f"network_quality_tcp_connect_latency_seconds{{{labels}}} {statistics.median(latencies):.6f}")
 
     route_state = os.environ.get("NETWORK_QUALITY_ROUTE_STATE", "/var/lib/network-quality-probe/route-last-run")
+    route_metrics_file = os.environ.get("NETWORK_QUALITY_ROUTE_METRICS", "/var/lib/network-quality-probe/routes.prom")
+    route_metric_lines = []
     try:
         last_route_run = float(open(route_state, encoding="utf-8").read().strip())
     except (OSError, ValueError):
@@ -201,10 +203,26 @@ let
             route = route_label(hops, asns) or ["Unknown"]
             route_text = " -> ".join(route)
             route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",protocol="{proto}",route="{label(route_text)}"'
-            lines.append(f"network_quality_route_info{{{route_labels}}} 1")
+            route_metric_lines.append(f"network_quality_route_info{{{route_labels}}} 1")
+        fd, temporary = tempfile.mkstemp(dir=os.path.dirname(route_metrics_file))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write("\n".join(route_metric_lines) + ("\n" if route_metric_lines else ""))
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, route_metrics_file)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
         os.makedirs(os.path.dirname(route_state), exist_ok=True)
         with open(route_state, "w", encoding="utf-8") as stream:
             stream.write(str(time.time()))
+    else:
+        try:
+            with open(route_metrics_file, encoding="utf-8") as stream:
+                route_metric_lines = [line.rstrip("\n") for line in stream if line.startswith("network_quality_route_info{")]
+        except OSError:
+            pass
+    lines.extend(route_metric_lines)
     os.makedirs(os.path.dirname(output), exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(output))
     try:
