@@ -163,6 +163,7 @@ let
               type = "prometheus";
               uid = "prometheus-default";
             };
+            description = "回程线路标签按 TcpQuality --route 的命名展示；去程需要目标端反向发起探测，本面板明确标记为未测量。TCP/UDP 是探测协议，不代表线路方向。";
             fieldConfig.defaults = {
               color.mode = "thresholds";
               custom = {
@@ -170,74 +171,20 @@ let
                 cellOptions.type = "color-background";
                 inspect = false;
               };
-              max = 1;
-              min = 0;
               thresholds = {
                 mode = "absolute";
                 steps = [
                   { color = "green"; }
-                  {
-                    color = "yellow";
-                    value = 0.01;
-                  }
-                  {
-                    color = "red";
-                    value = 0.1;
-                  }
                 ];
               };
-              unit = "percentunit";
             };
             gridPos = {
               h = 9;
-              w = 5;
+              w = 12;
               x = 12;
               y = 1;
             };
             id = 3;
-            options = {
-              cellHeight = "sm";
-              showHeader = true;
-            };
-            targets = [
-              {
-                editorMode = "code";
-                expr = ''network_quality_tcp_connect_failure_ratio{host="$host"}'';
-                format = "table";
-                instant = true;
-                refId = "A";
-              }
-            ];
-            title = "TCP 失败率";
-            type = "table";
-          }
-          {
-            datasource = {
-              type = "prometheus";
-              uid = "prometheus-default";
-            };
-            description = "线路来自本机到山西目标的出向 TCP/UDP traceroute；不是目标到本机的回程测量。";
-            fieldConfig.defaults = {
-              color.mode = "thresholds";
-              custom = {
-                align = "auto";
-                cellOptions.type = "color-background";
-                inspect = false;
-              };
-              thresholds = {
-                mode = "absolute";
-                steps = [
-                  { color = "green"; }
-                ];
-              };
-            };
-            gridPos = {
-              h = 9;
-              w = 7;
-              x = 17;
-              y = 1;
-            };
-            id = 4;
             options = {
               cellHeight = "sm";
               showHeader = true;
@@ -251,7 +198,7 @@ let
                 refId = "A";
               }
             ];
-            title = "出向线路分类（TCP / UDP）";
+            title = "去程 / 回程线路";
             type = "table";
           }
         ];

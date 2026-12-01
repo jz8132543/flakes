@@ -161,13 +161,11 @@ let
     lines = [
         "# HELP network_quality_tcp_connect_success_ratio Fraction of TCP connection attempts that completed.",
         "# TYPE network_quality_tcp_connect_success_ratio gauge",
-        "# HELP network_quality_tcp_connect_failure_ratio Fraction of TCP connection attempts that failed.",
-        "# TYPE network_quality_tcp_connect_failure_ratio gauge",
         "# HELP network_quality_tcp_connect_latency_seconds Median successful TCP connect time.",
         "# TYPE network_quality_tcp_connect_latency_seconds gauge",
         "# HELP network_quality_probe_scrape_success Whether a target list was available for this probe run.",
         "# TYPE network_quality_probe_scrape_success gauge",
-        "# HELP network_quality_route_info Last classified egress traceroute route to a Shanxi carrier target.",
+        "# HELP network_quality_route_info Last classified traceroute route to a Shanxi carrier target; route labels follow TcpQuality's return-path terminology, while outbound requires a target-side probe.",
         "# TYPE network_quality_route_info gauge",
     ]
     try:
@@ -180,7 +178,6 @@ let
             labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}"'
             ratio = len(latencies) / SAMPLES
             lines.append(f"network_quality_tcp_connect_success_ratio{{{labels}}} {ratio:.6f}")
-            lines.append(f"network_quality_tcp_connect_failure_ratio{{{labels}}} {1 - ratio:.6f}")
             if latencies:
                 lines.append(f"network_quality_tcp_connect_latency_seconds{{{labels}}} {statistics.median(latencies):.6f}")
 
@@ -202,8 +199,10 @@ let
         for (isp, family, hostname, _address, _port), proto, hops in route_results:
             route = route_label(hops, asns) or ["Unknown"]
             route_text = " -> ".join(route)
-            route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",protocol="{proto}",route="{label(route_text)}"'
+            route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",direction="回程",protocol="{proto}",route="{label(route_text)}"'
             route_metric_lines.append(f"network_quality_route_info{{{route_labels}}} 1")
+            unmeasured_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",direction="去程",protocol="n/a",route="未测量-需要目标侧探针"'
+            route_metric_lines.append(f"network_quality_route_info{{{unmeasured_labels}}} 1")
         fd, temporary = tempfile.mkstemp(dir=os.path.dirname(route_metrics_file))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
