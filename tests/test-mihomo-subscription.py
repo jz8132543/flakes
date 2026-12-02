@@ -338,8 +338,10 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.required = (
             "PUBLISHED_MIHOMO_CONFIG",
             "PUBLISHED_MIHOMO_SMART_CONFIG",
+            "PUBLISHED_MEOW_CONFIG",
             "PUBLISHED_VLESS_URIS",
             "PUBLISHED_HEALTH_CHECK_URL",
+            "MIHOMO_BIN",
             "MIHOMO_SMART_BIN",
             "MIHOMO_UPDATER_SCRIPT",
             "MIHOMO_DIRECTORY_CASES",
@@ -422,15 +424,51 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 )
                 self.assertFalse(json.loads(query["extra"][0])["xPaddingObfsMode"])
 
+    def test_native_mihomo_parses_its_published_configuration(self):
+        import subprocess
+        import tempfile
+
+        document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "mihomo.yaml"
+            text = Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
+            text = text.replace(document["secret"], "test-only-password")
+            for proxy in document["proxies"]:
+                if proxy["type"] == "vless":
+                    text = text.replace(
+                        proxy["uuid"], "12345678-1234-1234-1234-123456789abc"
+                    )
+                    text = text.replace(
+                        proxy["reality-opts"]["public-key"],
+                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    )
+                    text = text.replace(
+                        proxy["reality-opts"]["short-id"], "0123456789abcdef"
+                    )
+                elif proxy["type"] == "ss":
+                    text = text.replace(proxy["password"], "test-only-password")
+            source.write_text(text)
+            (root / "GeoIP.dat").symlink_to(os.environ["MIHOMO_GEOIP"])
+            (root / "GeoSite.dat").symlink_to(os.environ["MIHOMO_GEOSITE"])
+            (root / "Country.mmdb").symlink_to(os.environ["MIHOMO_MMDB"])
+            (root / "geosite.dat").symlink_to(os.environ["MIHOMO_GEOSITE"])
+            result = subprocess.run(
+                [os.environ["MIHOMO_BIN"], "-t", "-d", str(root), "-f", str(source)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_subscription_updater_validates_with_the_running_kernel(self):
-        # The updater derives its PATH from services.mihomo.package. If that
-        # option is not overridden, the fetch path keeps using upstream mihomo.
+        # The updater derives its PATH from services.mihomo.package.
         self.assertEqual(
             os.environ["MIHOMO_REAL_BIN"],
             os.environ["MIHOMO_SMART_BIN"],
             "services.mihomo.package must be overridden to the running kernel",
         )
-        # The fork ships mihomo-smart, so the script must not call bare `mihomo`.
+        # Kernel commands use the selected package's absolute executable.
         script = Path(os.environ["MIHOMO_UPDATER_SCRIPT"])
         self.assertTrue(script.is_file(), f"missing updater script: {script}")
         body = script.read_text()
@@ -440,6 +478,20 @@ class PublishedSubscriptionTest(unittest.TestCase):
             "updater must invoke the kernel by absolute path",
         )
         self.assertNotRegex(body, r"(?<![-\w])mihomo -t ")
+
+    def test_published_v2ray_subscription_is_valid_xray_share_link_text(self):
+        # Xray share links are URI input, not a server YAML/JSON config. Check
+        # their syntax and correspondence to generated node parameters here;
+        # the Xray CLI does not provide a parser for vless:// share-link files.
+        uris = Path(os.environ["PUBLISHED_VLESS_URIS"]).read_text().splitlines()
+        self.assertTrue(uris)
+        for uri in uris:
+            parsed = urlsplit(uri)
+            with self.subTest(host=parsed.hostname):
+                self.assertEqual(parsed.scheme, "vless")
+                self.assertIsNotNone(parsed.hostname)
+                self.assertIsNotNone(parsed.port)
+                self.assertEqual(parse_qs(parsed.query)["security"], ["reality"])
 
     def test_bootstrap_update_is_required_before_mihomo_start(self):
         cases = json.loads(os.environ["MIHOMO_DIRECTORY_CASES"])
@@ -525,6 +577,85 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_meow_parses_its_published_compatibility_configuration(self):
+        import subprocess
+        import tempfile
+
+        meow = yaml.safe_load(Path(os.environ["PUBLISHED_MEOW_CONFIG"]).read_text())
+        self.assertEqual(meow["log-level"], "silent")
+        self.assertNotIn("udp", meow)
+        self.assertNotIn("mode", meow.get("geodata", {}))
+        self.assertNotIn("geoip", meow.get("geox-url", {}))
+        self.assertEqual(
+            meow["sniffer"]["sniff"],
+            {"TLS": {"ports": [443]}, "HTTP": {"ports": [80]}},
+        )
+        for field in (
+            "auto-redirect",
+            "auto-detect-interface",
+            "route-exclude-address",
+            "exclude-uid",
+            "exclude-interface",
+            "inet4_route_address",
+            "inet6_route_address",
+        ):
+            self.assertNotIn(field, meow["tun"])
+        self.assertNotIn("ipv6", meow["dns"])
+        self.assertNotIn("prefer-ipv4", meow["dns"])
+        main = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        self.assertEqual(meow["proxies"], main["proxies"])
+        self.assertEqual(meow["proxy-groups"], main["proxy-groups"])
+        self.assertEqual(meow["rules"], main["rules"])
+        self.assertEqual(meow["mixed-port"], main["mixed-port"])
+        self.assertEqual(meow["mode"], main["mode"])
+        self.assertEqual(meow["external-controller"], main["external-controller"])
+        self.assertEqual(meow["tun"]["device"], main["tun"]["device"])
+        self.assertEqual(meow["tun"]["auto-route"], main["tun"]["auto-route"])
+        self.assertEqual(meow["tun"]["stack"], main["tun"]["stack"])
+        self.assertEqual(meow["sniffer"]["skip-domain"], main["sniffer"]["skip-domain"])
+        self.assertEqual(
+            meow["dns"]["nameserver"],
+            [server.replace("#PROXY", "?proxy=PROXY") for server in main["dns"]["nameserver"]],
+        )
+        self.assertTrue(
+            all("#PROXY" not in server for server in meow["dns"]["nameserver"])
+        )
+        self.assertTrue(
+            all(
+                "#PROXY" not in server
+                for servers in meow["dns"]["nameserver-policy"].values()
+                for server in servers
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "meow.yaml"
+            text = Path(os.environ["PUBLISHED_MEOW_CONFIG"]).read_text()
+            text = text.replace(meow["secret"], "test-only-password")
+            for proxy in meow["proxies"]:
+                if proxy["type"] == "vless":
+                    text = text.replace(
+                        proxy["uuid"], "12345678-1234-1234-1234-123456789abc"
+                    )
+                    text = text.replace(
+                        proxy["reality-opts"]["public-key"],
+                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    )
+                    text = text.replace(
+                        proxy["reality-opts"]["short-id"], "0123456789abcdef"
+                    )
+                elif proxy["type"] == "ss":
+                    text = text.replace(proxy["password"], "test-only-password")
+            source.write_text(text)
+            result = subprocess.run(
+                [shutil.which("meow"), "-t", "-d", str(root), "-f", str(source)],
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
