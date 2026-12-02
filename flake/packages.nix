@@ -93,6 +93,7 @@
           fluxdown
           hdr-wallpaper
           linglong-store
+          meow-rs
           ssh-race
           trzsz-ssh-auto
           tsshd

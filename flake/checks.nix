@@ -240,12 +240,15 @@ let
             (host.pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
             host.pkgs.bash
             host.pkgs.coreutils
+            host.pkgs.meow-rs
           ];
           updater = host.config.system.build.mihomoSubscriptionUpdater;
           PUBLISHED_MIHOMO_CONFIG =
             config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/mihomo.yaml".file;
           PUBLISHED_MIHOMO_SMART_CONFIG =
             config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/mihomo-smart.yaml".file;
+          PUBLISHED_MEOW_CONFIG =
+            config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/meow.yaml".file;
           PUBLISHED_VLESS_URIS =
             config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/v2ray.txt".file;
           PUBLISHED_HEALTH_CHECK_URL =
@@ -253,6 +256,7 @@ let
           MIHOMO_REAL_BIN = lib.getExe host.config.services.mihomo.package;
           # The desktop host runs the fork kernel, so validate with that binary.
           MIHOMO_SMART_BIN = lib.getExe host.pkgs.nur.repos.zerozawa.mihomo-smart;
+          MIHOMO_BIN = lib.getExe fra0Pkgs.mihomo;
           # The updater invokes the kernel by absolute path because the fork
           # ships mihomo-smart; a bare `mihomo` PATH lookup would fail.
           MIHOMO_UPDATER_SCRIPT = lib.getExe host.config.system.build.mihomoSubscriptionUpdater;

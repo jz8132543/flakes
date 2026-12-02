@@ -545,8 +545,9 @@ let
               with open(sys.argv[1], encoding="utf-8") as stream:
                   config = yaml.safe_load(stream)
               config["secret"] = "build-only-mihomo-password"
-              config["geo-auto-update"] = False
-              config["lgbm-auto-update"] = False
+              if ${if package == pkgs.meow-rs then "False" else "True"}:
+                  config["geo-auto-update"] = False
+                  config["lgbm-auto-update"] = False
               for proxy in config.get("proxies", []):
                   if proxy.get("type") == "vless":
                       proxy["uuid"] = "12345678-1234-1234-1234-123456789abc"
@@ -564,6 +565,9 @@ let
         mkdir -p "$TMPDIR/data"
         ln -s ${pkgs.v2ray-geoip}/share/v2ray/geoip.dat "$TMPDIR/data/GeoIP.dat"
         ln -s ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$TMPDIR/data/GeoSite.dat"
+        ${lib.optionalString (package == pkgs.meow-rs) ''
+          ln -s ${pkgs.v2ray-domain-list-community}/share/v2ray/geosite.dat "$TMPDIR/data/geosite.dat"
+        ''}
         ln -s ${pkgs.dbip-country-lite.mmdb} "$TMPDIR/data/Country.mmdb"
         ${lib.getExe package} -t -d "$TMPDIR/data" -f "${validationConfig}" >&2
         cp "${source}" "$out"
@@ -571,6 +575,54 @@ let
 
   mihomoYamlFile = validateMihomoYaml "mihomo.yaml" pkgs.mihomo (
     yamlFormat.generate "mihomo.yaml" mihomoConfig
+  );
+
+  # meow-rs accepts the Mihomo document shape but explicitly ignores several
+  # upstream-only fields. Keep its feed separate and only emit supported keys.
+  meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
+    tun = removeAttrs mihomoConfig.tun [
+        "auto-redirect"
+        "auto-detect-interface"
+        "route-exclude-address"
+        "exclude-uid"
+        "exclude-interface"
+        "inet4_route_address"
+        "inet6_route_address"
+      ];
+    sniffer = {
+      enable = mihomoConfig.sniffer.enable;
+      skip-domain = mihomoConfig.sniffer.skip-domain;
+      sniff = {
+        TLS = {
+          ports = [ 443 ];
+        };
+        HTTP = {
+          ports = [ 80 ];
+        };
+      };
+    };
+    dns =
+      let
+        nameserverWithMeowProxySyntax = map (
+          server: lib.replaceStrings [ "#PROXY" ] [ "?proxy=PROXY" ] server
+        );
+      in
+      (removeAttrs mihomoConfig.dns [
+        "ipv6"
+        "prefer-ipv4"
+      ])
+      // {
+        nameserver = nameserverWithMeowProxySyntax mihomoConfig.dns.nameserver;
+        nameserver-policy = lib.mapAttrs (
+          _: nameserverWithMeowProxySyntax
+        ) mihomoConfig.dns.nameserver-policy;
+      };
+    geodata = { };
+    geox-url = removeAttrs mihomoConfig.geox-url [ "geoip" ];
+  };
+
+  meowYamlFile = validateMihomoYaml "meow.yaml" pkgs.meow-rs (
+    yamlFormat.generate "meow.yaml" meowConfig
   );
 
   # mihomo-smart reuses the same proxy definitions, groups and rules; it only
@@ -645,6 +697,10 @@ let
 
     location = /${subscriptionPathToken}/mihomo-smart.yaml {
       alias ${config.sops.templates."subscription/mihomo-smart.yaml".path};
+    }
+
+    location = /${subscriptionPathToken}/meow.yaml {
+      alias ${config.sops.templates."subscription/meow.yaml".path};
     }
 
     location = /${subscriptionPathToken}/v2ray.txt {
@@ -1040,6 +1096,12 @@ in
       owner = "nginx";
       mode = "0400";
       file = mihomoSmartYamlFile;
+    };
+
+    sops.templates."subscription/meow.yaml" = {
+      owner = "nginx";
+      mode = "0400";
+      file = meowYamlFile;
     };
 
     sops.templates."subscription/nginx.conf" = {
