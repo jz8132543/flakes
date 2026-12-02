@@ -477,7 +477,9 @@ let
         "xfrm+"
         "corplink"
       ];
-      exclude-uid = [ 997 ];
+      # This is a cross-platform subscription. Root modules such as Box manage
+      # UID filters per device; publishing a NixOS-specific UID can conflict
+      # with their startup-time TUN UID rewrite.
       route-exclude-address = [
         "100.64.0.0/10"
         "100.42.0.0/10"
@@ -659,13 +661,17 @@ let
       let
         server = publicServer node.server;
         safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
+        xhttpExtra = cfg.xhttpExtra // {
+          xPaddingObfsMode =
+            if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
+        };
         transportQuery =
           if cfg.transport == "xhttp" then
             "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL cfg.serverName}&mode=${cfg.xhttpMode}&extra=${
               lib.escapeURL (
                 # Keep share links to the interoperable padding fields; stream-one
                 # does not use the XMUX or packet-up tuning options.
-                builtins.toJSON cfg.xhttpExtra
+                builtins.toJSON xhttpExtra
               )
             }"
           else
@@ -795,8 +801,8 @@ in
           };
           xPaddingObfsMode = lib.mkOption {
             type = lib.types.bool;
-            default = true;
-            description = "Enable the XHTTP padding obfuscation mode on both ends.";
+            default = false;
+            description = "Disable XHTTP padding obfuscation for compatibility across proxy cores.";
           };
           xPaddingPlacement = lib.mkOption {
             type = lib.types.str;

@@ -354,6 +354,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
     def test_published_vless_nodes_use_matching_xhttp_and_reality_settings(self):
         document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
         self.assertEqual(document["log-level"], "silent")
+        self.assertNotIn("exclude-uid", document["tun"])
         proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
         self.assertTrue(proxies)
         for proxy in proxies:
@@ -365,7 +366,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertEqual(proxy["xhttp-opts"]["path"], "/speedtest")
                 self.assertEqual(proxy["xhttp-opts"]["mode"], "stream-one")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-bytes"], "100-1000")
-                self.assertTrue(proxy["xhttp-opts"]["x-padding-obfs-mode"])
+                self.assertFalse(proxy["xhttp-opts"]["x-padding-obfs-mode"])
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-placement"], "header")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-header"], "X-Padding")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-method"], "repeat-x")
@@ -419,6 +420,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
                         "xPaddingMethod": proxy["xhttp-opts"]["x-padding-method"],
                     },
                 )
+                self.assertFalse(json.loads(query["extra"][0])["xPaddingObfsMode"])
 
     def test_subscription_updater_validates_with_the_running_kernel(self):
         # The updater derives its PATH from services.mihomo.package. If that

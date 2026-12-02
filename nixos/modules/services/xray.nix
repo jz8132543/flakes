@@ -6,6 +6,7 @@
   ],
   singBoxGoAMD64 ? "v2",
   singBoxLockExecutable ? true,
+  shoesLockExecutable ? true,
   needProxy ? false,
   xrayPort ? 8555,
   proxyHosts ? [
@@ -55,6 +56,10 @@ let
   isShoes = core == "shoes";
   serviceName = if isXray then "xray" else "sing-box";
   restartServiceName = if isShoes then "shoes" else serviceName;
+  binaryLockEnabled = (isExtended && singBoxLockExecutable) || (isShoes && shoesLockExecutable);
+  binaryLockServiceName = if isShoes then "shoes-binary-lock" else "sing-box-binary-lock";
+  binaryLockMemoryLimit = if isShoes then "33M" else "64M";
+  binaryLockCgroupLimit = if isShoes then "40M" else "72M";
   shoesPackage = pkgs.stdenvNoCC.mkDerivation {
     pname = "shoes";
     version = "0.3.8";
@@ -96,11 +101,13 @@ let
         (lib.optionalAttrs (singBoxBuildTags != null) { tags = singBoxBuildTags; })
         // (lib.optionalAttrs (singBoxGoAMD64 != null) { GOAMD64 = singBoxGoAMD64; })
       );
-  singBoxBinaryLock = pkgs.writeShellApplication {
-    name = "sing-box-binary-lock";
+  binaryLock = pkgs.writeShellApplication {
+    name = binaryLockServiceName;
     runtimeInputs = [ pkgs.vmtouch ];
     text = ''
-      exec vmtouch -d -l -q -w -P /run/sing-box-binary-lock/vmtouch.pid ${lib.escapeShellArg (lib.getExe singBoxPackage)}
+      exec vmtouch -d -l -q -w -P /run/${binaryLockServiceName}/vmtouch.pid ${
+        lib.escapeShellArg (lib.getExe (if isShoes then shoesPackage else singBoxPackage))
+      }
     '';
   };
   useHealthCheckedBalancer = needProxy && builtins.length proxyHosts > 1;
@@ -697,8 +704,9 @@ in
   systemd.services.shoes = lib.mkIf isShoes {
     description = "shoes proxy server";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
+    requires = lib.optional shoesLockExecutable "shoes-binary-lock.service";
+    after = [ "network-online.target" ] ++ lib.optional shoesLockExecutable "shoes-binary-lock.service";
     serviceConfig = {
       ExecStart = "${lib.getExe shoesPackage} \${CREDENTIALS_DIRECTORY}/config.yaml";
       LoadCredential = "config.yaml:${config.sops.templates."shoes-config.yaml".path}";
@@ -720,23 +728,23 @@ in
     };
   };
 
-  # Lock the complete immutable executable file, leaving Go heap and sockets
-  # reclaimable. vmtouch holds the mapping until this unit is stopped.
-  systemd.services.sing-box-binary-lock = lib.mkIf (isExtended && singBoxLockExecutable) {
-    description = "Lock the complete sing-box binary in memory";
+  # Lock only the immutable executable file; process memory and sockets remain
+  # reclaimable. vmtouch holds the file mapping until this unit is stopped.
+  systemd.services.${binaryLockServiceName} = lib.mkIf binaryLockEnabled {
+    description = "Lock the complete ${if isShoes then "shoes" else "sing-box"} binary in memory";
     serviceConfig = {
       Type = "forking";
-      ExecStart = lib.getExe singBoxBinaryLock;
-      PIDFile = "/run/sing-box-binary-lock/vmtouch.pid";
-      RuntimeDirectory = "sing-box-binary-lock";
+      ExecStart = lib.getExe binaryLock;
+      PIDFile = "/run/${binaryLockServiceName}/vmtouch.pid";
+      RuntimeDirectory = binaryLockServiceName;
       RuntimeDirectoryMode = "0755";
       TimeoutStartSec = "5min";
       User = "nobody";
       Group = "nogroup";
       Restart = "on-failure";
       RestartSec = "2s";
-      LimitMEMLOCK = "64M";
-      MemoryMax = "72M";
+      LimitMEMLOCK = binaryLockMemoryLimit;
+      MemoryMax = binaryLockCgroupLimit;
       CapabilityBoundingSet = [ "CAP_IPC_LOCK" ];
       AmbientCapabilities = [ "CAP_IPC_LOCK" ];
       NoNewPrivileges = true;
@@ -756,9 +764,9 @@ in
     after = [
       "network-online.target"
     ]
-    ++ lib.optionals (isExtended && singBoxLockExecutable) [ "sing-box-binary-lock.service" ];
+    ++ lib.optionals binaryLockEnabled [ "${binaryLockServiceName}.service" ];
     wants = [ "network-online.target" ];
-    requires = lib.optionals (isExtended && singBoxLockExecutable) [ "sing-box-binary-lock.service" ];
+    requires = lib.optionals binaryLockEnabled [ "${binaryLockServiceName}.service" ];
     startLimitIntervalSec = lib.mkForce 0;
     serviceConfig = {
       Restart = lib.mkForce "on-failure";
