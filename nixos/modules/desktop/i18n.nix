@@ -44,6 +44,20 @@ in
   config = {
     time.timeZone = "Asia/Shanghai";
 
+    environment.systemPackages = lib.mkIf (
+      cfg.framework == "fcitx5" && config.services.desktopManager.plasma6.enable
+    ) [ config.i18n.inputMethod.package ];
+    environment.etc."xdg/autostart/org.fcitx.Fcitx5.desktop" =
+      lib.mkIf (cfg.framework == "fcitx5" && config.services.desktopManager.plasma6.enable)
+        {
+          text = ''
+            [Desktop Entry]
+            Type=Application
+            Name=Fcitx 5
+            Hidden=true
+          '';
+        };
+
     # 移除自定义 supportedLocales，使用 upstream 预构建的全量 glibcLocales，
     # 彻底避免每次 glibc 更新时在本地从源码重新编译 glibc-locales (可节省数分钟构建时间)
     # i18n.supportedLocales = [ "all" ];

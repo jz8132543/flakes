@@ -356,6 +356,11 @@ class PublishedSubscriptionTest(unittest.TestCase):
     def test_published_vless_nodes_use_matching_xhttp_and_reality_settings(self):
         document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
         self.assertEqual(document["log-level"], "silent")
+        self.assertNotIn("sniffing", document["sniffer"])
+        self.assertEqual(
+            document["sniffer"]["sniff"],
+            {"TLS": {"ports": [443]}, "HTTP": {"ports": [80]}},
+        )
         proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
         self.assertTrue(proxies)
         for proxy in proxies:
@@ -542,7 +547,8 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertEqual(smart["profile"]["smart-collector-size"], 100)
         self.assertTrue(smart["profile"]["store-selected"])
         self.assertTrue(smart["profile"]["store-fake-ip"])
-        self.assertEqual(smart["sniffer"]["sniffing"], ["tls", "http"])
+        self.assertNotIn("sniffing", smart["sniffer"])
+        self.assertEqual(smart["sniffer"]["sniff"], main["sniffer"]["sniff"])
         self.assertEqual(
             smart["sniffer"]["skip-domain"], ["*.dora.im", "*.ts", "*.et"]
         )
@@ -591,6 +597,8 @@ class PublishedSubscriptionTest(unittest.TestCase):
             meow["sniffer"]["sniff"],
             {"TLS": {"ports": [443]}, "HTTP": {"ports": [80]}},
         )
+        main = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        self.assertEqual(meow["sniffer"]["sniff"], main["sniffer"]["sniff"])
         for field in (
             "auto-redirect",
             "auto-detect-interface",
@@ -603,7 +611,6 @@ class PublishedSubscriptionTest(unittest.TestCase):
             self.assertNotIn(field, meow["tun"])
         self.assertNotIn("ipv6", meow["dns"])
         self.assertNotIn("prefer-ipv4", meow["dns"])
-        main = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
         self.assertEqual(meow["proxies"], main["proxies"])
         self.assertEqual(meow["proxy-groups"], main["proxy-groups"])
         self.assertEqual(meow["rules"], main["rules"])

@@ -63,6 +63,11 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    caelestia-kde = {
+      url = "github:vermilion10/caelestia-kde-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
     lix = {
       url = "github:lix-project/lix";
       inputs.nixpkgs.follows = "nixpkgs";

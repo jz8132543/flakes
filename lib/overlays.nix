@@ -141,6 +141,8 @@
                 --set GTK_IM_MODULE "fcitx" \
                 --set QT_IM_MODULE "fcitx" \
                 --set XMODIFIERS "@im=fcitx" \
+                --set QT_AUTO_SCREEN_SCALE_FACTOR "0" \
+                --set QT_ENABLE_HIGHDPI_SCALING "0" \
                 --run 'export QT_SCALE_FACTOR="''${WPS_QT_SCALE_FACTOR:-1}"' \
                 --run '${configureWps}' \
                 --run '${refreshWpsVersion} >/dev/null 2>&1 &'

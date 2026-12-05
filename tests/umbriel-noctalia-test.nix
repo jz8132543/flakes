@@ -583,7 +583,8 @@ let
           lib.hasSuffix "-configured" host.pkgs.wpsoffice-cn.name
           && lib.hasInfix "--set QT_IM_MODULE \"fcitx\"" host.pkgs.wpsoffice-cn.buildCommand
           && lib.hasInfix "WPS_QT_SCALE_FACTOR" host.pkgs.wpsoffice-cn.buildCommand
-          && !(lib.hasInfix "QT_AUTO_SCREEN_SCALE_FACTOR" host.pkgs.wpsoffice-cn.buildCommand)
+          && lib.hasInfix "--set QT_AUTO_SCREEN_SCALE_FACTOR \"0\"" host.pkgs.wpsoffice-cn.buildCommand
+          && lib.hasInfix "--set QT_ENABLE_HIGHDPI_SCALING \"0\"" host.pkgs.wpsoffice-cn.buildCommand
           && !(lib.hasInfix "QT_FONT_DPI" host.pkgs.wpsoffice-cn.buildCommand);
         applicationScaling =
           home.programs.alacritty.settings.font.size == 15

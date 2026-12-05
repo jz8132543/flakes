@@ -97,6 +97,7 @@
           ssh-race
           trzsz-ssh-auto
           tsshd
+          ziwei-doushu
           ;
       }
       // lib.optionalAttrs (system == "x86_64-linux") {

@@ -154,6 +154,7 @@
       prowlarr = 9696;
       bazarr = 6767;
       paseo = 6768;
+      ziwei-doushu = 6780;
       jellyseerr = 5055;
       qbittorrent = 8080;
       autobrr = 7474;

@@ -4,6 +4,7 @@
 {
   lib,
   config,
+  pkgs,
   ...
 }:
 let
@@ -32,6 +33,24 @@ in
     dconf.enable = mkDefault true;
     # GNOME's uint scaling-factor cannot represent fractional output scales.
     xresources.properties."Xft.dpi" = cfg;
+    systemd.user.services.load-xresources = {
+      Unit = {
+        Description = "Load X resources into the Wayland Xwayland server";
+        After = [ "umbriel.service" ];
+        PartOf = [ "graphical-session.target" ];
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = pkgs.writeShellScript "load-xresources-if-x11" ''
+          if [ -z "''${DISPLAY:-}" ]; then
+            exit 0
+          fi
+          exec ${pkgs.xorg.xrdb}/bin/xrdb -merge ${config.xresources.path}
+        '';
+        RemainAfterExit = true;
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
     home.sessionVariables = {
       GDK_BACKEND = "wayland";
       CLUTTER_BACKEND = "wayland";

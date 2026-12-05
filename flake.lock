@@ -97,6 +97,86 @@
         "type": "github"
       }
     },
+    "caelestia-cli-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1784710190,
+        "narHash": "sha256-cCP6RAEh6JliKFmvtgi97uIG1dH0lIIuDNAdrdX+1U0=",
+        "owner": "caelestia-dots",
+        "repo": "cli",
+        "rev": "0a3a4bb0f915f596c4e18e4ca3b00a6b2064442b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "caelestia-dots",
+        "ref": "v1.1.2",
+        "repo": "cli",
+        "type": "github"
+      }
+    },
+    "caelestia-dots-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787213025,
+        "narHash": "sha256-5Yn3OLZlDwuCWejDHpe56C+ahStScRZj+3v0uaPuvGo=",
+        "owner": "caelestia-dots",
+        "repo": "caelestia",
+        "rev": "58ea6ec0c3299959e2a2a77dded619d30500b4bc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "caelestia-dots",
+        "repo": "caelestia",
+        "type": "github"
+      }
+    },
+    "caelestia-kde": {
+      "inputs": {
+        "caelestia-cli-src": "caelestia-cli-src",
+        "caelestia-dots-src": "caelestia-dots-src",
+        "caelestia-kde-src": "caelestia-kde-src",
+        "home-manager": [
+          "home-manager"
+        ],
+        "m3shapes-src": "m3shapes-src",
+        "monochrome-icons-src": "monochrome-icons-src",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "plasma-manager": "plasma-manager",
+        "plasma-wallpaper-application-src": "plasma-wallpaper-application-src",
+        "quickshell-src": "quickshell-src"
+      },
+      "locked": {
+        "lastModified": 1787562113,
+        "narHash": "sha256-5GrYfLzfPBI8E0LYPWJxqQe5QjdSJVj5JW87kb5vlo4=",
+        "owner": "vermilion10",
+        "repo": "caelestia-kde-nix",
+        "rev": "4ed52a0f42726a47aa78daeb10ac53066223de49",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vermilion10",
+        "repo": "caelestia-kde-nix",
+        "type": "github"
+      }
+    },
+    "caelestia-kde-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787512701,
+        "narHash": "sha256-A+xNETezmpYbYsLLZXfYcGuwWeiQnwDo5+bsG4g9HFc=",
+        "owner": "ladybug-me",
+        "repo": "caelestia-dots-kde",
+        "rev": "49a0ff6b7964eadb546f1c098220f9d72be15518",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ladybug-me",
+        "repo": "caelestia-dots-kde",
+        "type": "github"
+      }
+    },
     "chinese-fonts-overlay": {
       "inputs": {
         "nixpkgs": "nixpkgs_2"
@@ -818,6 +898,23 @@
         "type": "github"
       }
     },
+    "m3shapes-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1781017666,
+        "narHash": "sha256-kfHyzZaPHgqZML48OA+5JwBOsLdQJ2ci/aGPShvUB4Y=",
+        "owner": "soramanew",
+        "repo": "m3shapes",
+        "rev": "bdc327b29f95394a732baf3c9b19658ba23755b6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "soramanew",
+        "repo": "m3shapes",
+        "rev": "bdc327b29f95394a732baf3c9b19658ba23755b6",
+        "type": "github"
+      }
+    },
     "mactahoe-gtk": {
       "flake": false,
       "locked": {
@@ -881,6 +978,22 @@
         "owner": "Gerg-L",
         "repo": "mnw",
         "type": "github"
+      }
+    },
+    "monochrome-icons-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787323739,
+        "narHash": "sha256-7CN5G8nYZM9qxFMRyWDIlJC0SjN7SnLQ5RUVaP1y0hc=",
+        "ref": "refs/heads/main",
+        "rev": "284b316c0034605dfa5eb8db6db9833e33740f27",
+        "revCount": 56,
+        "type": "git",
+        "url": "https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set"
       }
     },
     "nectarlink": {
@@ -1504,6 +1617,48 @@
         "type": "github"
       }
     },
+    "plasma-manager": {
+      "inputs": {
+        "home-manager": [
+          "caelestia-kde",
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "caelestia-kde",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1785762349,
+        "narHash": "sha256-jZhZkzAwc7f3exzcTDJWP2WCAchCv0iNC3UF/QsahdQ=",
+        "owner": "nix-community",
+        "repo": "plasma-manager",
+        "rev": "a19a2a029fa180911bd89c554dca1616e10f4c1d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "plasma-manager",
+        "type": "github"
+      }
+    },
+    "plasma-wallpaper-application-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1761652690,
+        "narHash": "sha256-nZYJoyQ6NMnGJj06SvojPAS+HoMAhB9XsD683iRrztI=",
+        "ref": "refs/tags/v1.2",
+        "rev": "eea391bb50e9e933e0f601dd432684bc0f9176e7",
+        "revCount": 19,
+        "type": "git",
+        "url": "https://invent.kde.org/dos/plasma-wallpaper-application"
+      },
+      "original": {
+        "ref": "refs/tags/v1.2",
+        "type": "git",
+        "url": "https://invent.kde.org/dos/plasma-wallpaper-application"
+      }
+    },
     "pre-commit-hooks": {
       "flake": false,
       "locked": {
@@ -1593,6 +1748,23 @@
         "type": "github"
       }
     },
+    "quickshell-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1777871389,
+        "narHash": "sha256-gU+VGpwGJ2vvg0mtYqVvj5u+2LteuHlpokH6JSAtueY=",
+        "ref": "refs/tags/v0.3.0",
+        "rev": "59e9c47b0eb48a9e4bcf9631fa062ee939bd2e83",
+        "revCount": 815,
+        "type": "git",
+        "url": "https://git.outfoxxed.me/quickshell/quickshell.git"
+      },
+      "original": {
+        "ref": "refs/tags/v0.3.0",
+        "type": "git",
+        "url": "https://git.outfoxxed.me/quickshell/quickshell.git"
+      }
+    },
     "rime-wanxiang-gram": {
       "flake": false,
       "locked": {
@@ -1609,6 +1781,7 @@
       "inputs": {
         "aagl": "aagl",
         "blank": "blank",
+        "caelestia-kde": "caelestia-kde",
         "chinese-fonts-overlay": "chinese-fonts-overlay",
         "colmena": "colmena",
         "dde-nixos": "dde-nixos",

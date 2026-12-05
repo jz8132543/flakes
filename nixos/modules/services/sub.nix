@@ -500,10 +500,14 @@ let
 
     sniffer = {
       enable = true;
-      sniffing = [
-        "tls"
-        "http"
-      ];
+      sniff = {
+        TLS = {
+          ports = [ 443 ];
+        };
+        HTTP = {
+          ports = [ 80 ];
+        };
+      };
       skip-domain = [
         "*.${domain}"
         "*.ts"
@@ -581,26 +585,14 @@ let
   # upstream-only fields. Keep its feed separate and only emit supported keys.
   meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
     tun = removeAttrs mihomoConfig.tun [
-        "auto-redirect"
-        "auto-detect-interface"
-        "route-exclude-address"
-        "exclude-uid"
-        "exclude-interface"
-        "inet4_route_address"
-        "inet6_route_address"
-      ];
-    sniffer = {
-      enable = mihomoConfig.sniffer.enable;
-      skip-domain = mihomoConfig.sniffer.skip-domain;
-      sniff = {
-        TLS = {
-          ports = [ 443 ];
-        };
-        HTTP = {
-          ports = [ 80 ];
-        };
-      };
-    };
+      "auto-redirect"
+      "auto-detect-interface"
+      "route-exclude-address"
+      "exclude-uid"
+      "exclude-interface"
+      "inet4_route_address"
+      "inet6_route_address"
+    ];
     dns =
       let
         nameserverWithMeowProxySyntax = map (
