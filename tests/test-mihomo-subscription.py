@@ -340,6 +340,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
             "PUBLISHED_MIHOMO_SMART_CONFIG",
             "PUBLISHED_MEOW_CONFIG",
             "PUBLISHED_VLESS_URIS",
+            "PUBLISHED_HONK_URIS",
             "PUBLISHED_HEALTH_CHECK_URL",
             "MIHOMO_BIN",
             "MIHOMO_SMART_BIN",
@@ -492,6 +493,31 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertIsNotNone(parsed.hostname)
                 self.assertIsNotNone(parsed.port)
                 self.assertEqual(parse_qs(parsed.query)["security"], ["reality"])
+
+    def test_published_honk_subscription_uses_supported_xhttp_fields(self):
+        document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
+        uris = Path(os.environ["PUBLISHED_HONK_URIS"]).read_text().splitlines()
+        self.assertEqual(len(uris), len(proxies))
+        for uri, proxy in zip(uris, proxies):
+            parsed = urlsplit(uri)
+            query = parse_qs(parsed.query)
+            with self.subTest(proxy=proxy["name"]):
+                self.assertEqual(parsed.scheme, "vless")
+                self.assertEqual(parsed.hostname, proxy["server"])
+                self.assertEqual(parsed.port, proxy["port"])
+                self.assertEqual(query["security"], ["reality"])
+                self.assertEqual(query["type"], ["xhttp"])
+                self.assertEqual(query["path"], [proxy["xhttp-opts"]["path"]])
+                self.assertEqual(query["mode"], [proxy["xhttp-opts"]["mode"]])
+                self.assertEqual(
+                    json.loads(query["extra"][0]),
+                    {
+                        "xPaddingBytes": proxy["xhttp-opts"]["x-padding-bytes"],
+                        "scMaxEachPostBytes": proxy["xhttp-opts"]["sc-max-each-post-bytes"],
+                        "scMinPostsIntervalMs": proxy["xhttp-opts"]["sc-min-posts-interval-ms"],
+                    },
+                )
 
     def test_bootstrap_update_is_required_before_mihomo_start(self):
         cases = json.loads(os.environ["MIHOMO_DIRECTORY_CASES"])

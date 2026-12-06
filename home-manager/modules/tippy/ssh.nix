@@ -146,7 +146,9 @@ with lib.strings;
           "CanonicalizeHostname" = "yes";
           "CanonicalDomains" = concatStringsSep " " sshRaceDomains;
           # fix kde connection for android
-          "HostKeyAlgorithms" = "+ssh-rsa";
+          "HostKeyAlgorithms" = "^ssh-mldsa44-ed25519,ssh-rsa";
+          "PubkeyAcceptedAlgorithms" = "^ssh-mldsa44-ed25519";
+          "KexAlgorithms" = "^mlkem768x25519-sha256";
         };
         settings =
           customHostSettings

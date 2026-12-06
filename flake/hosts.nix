@@ -96,6 +96,9 @@ let
     arx8 = {
       system = "x86_64-linux";
     };
+    hkg5 = {
+      system = "x86_64-linux";
+    };
     fra0 = {
       system = "x86_64-linux";
     };

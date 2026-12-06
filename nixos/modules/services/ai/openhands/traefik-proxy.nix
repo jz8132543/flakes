@@ -7,13 +7,18 @@
 let
   cfg = config.services.ai.openhands;
   proxyPort = config.ports.openhands-oauth;
+  appUrl =
+    if cfg.network.enable then
+      "http://${cfg.network.containerAddress}:8000/"
+    else
+      "http://127.0.0.1:${toString config.ports.openhands}/";
   oauth2Proxy = lib.escapeShellArgs [
     "${pkgs.oauth2-proxy}/bin/oauth2-proxy"
     "--provider=keycloak-oidc"
     "--oidc-issuer-url=https://sso.${config.networking.domain}/realms/users"
     "--client-id=${cfg.oidc.clientId}"
     "--http-address=127.0.0.1:${toString proxyPort}"
-    "--upstream=http://127.0.0.1:${toString config.ports.openhands}/"
+    "--upstream=${appUrl}"
     "--redirect-url=https://${cfg.domain}/oauth2/callback"
     "--authenticated-emails-file=${allowedUsers}"
     "--reverse-proxy=true"

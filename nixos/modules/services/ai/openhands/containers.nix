@@ -19,7 +19,7 @@ in
 
     virtualisation.oci-containers.containers.openhands = {
       inherit (cfg) image;
-      ports = [ "127.0.0.1:${toString appPort}:8000" ];
+      ports = lib.optional (!cfg.network.enable) "127.0.0.1:${toString appPort}:8000";
       environmentFiles = [ config.sops.templates."openhands-gateway.env".path ];
       environment = {
         AGENT_CANVAS_ALLOW_LAN_SESSION_KEY = "true";

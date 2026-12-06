@@ -10,7 +10,6 @@
     nixosModules.cloud.all
     ++ nixosModules.users.tippy.all
     ++ nixosModules.services.networking.dn42.all
-    ++ nixosModules.services.ctyun-dashboard.all
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.minimal
@@ -26,7 +25,6 @@
     ];
 
   optimize.brutal.target = "!cn";
-  services.ctyun-dashboard.enable = true;
   services.livekitSuite = {
     redis.enable = false;
     web.enable = false;

@@ -583,14 +583,14 @@ let
   # upstream-only fields. Keep its feed separate and only emit supported keys.
   meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
     tun = removeAttrs mihomoConfig.tun [
-        "auto-redirect"
-        "auto-detect-interface"
-        "route-exclude-address"
-        "exclude-uid"
-        "exclude-interface"
-        "inet4_route_address"
-        "inet6_route_address"
-      ];
+      "auto-redirect"
+      "auto-detect-interface"
+      "route-exclude-address"
+      "exclude-uid"
+      "exclude-interface"
+      "inet4_route_address"
+      "inet6_route_address"
+    ];
     sniffer = {
       enable = mihomoConfig.sniffer.enable;
       skip-domain = mihomoConfig.sniffer.skip-domain;
@@ -708,6 +708,10 @@ let
     location = /${subscriptionPathToken}/v2ray.txt {
       alias ${config.sops.templates."subscription/v2ray.txt".path};
     }
+
+    location = /${subscriptionPathToken}/honk.txt {
+      alias ${config.sops.templates."subscription/honk.txt".path};
+    }
   '';
 
   # This endpoint publishes VLESS URIs; Shadowsocks remains in the Mihomo document.
@@ -730,6 +734,33 @@ let
                 builtins.toJSON xhttpExtra
               )
             }"
+          else
+            "type=tcp&flow=xtls-rprx-vision";
+      in
+      "vless://${
+        config.sops.placeholder."xray/uuid"
+      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL cfg.serverName}&fp=chrome&${transportQuery}&pbk=${
+        config.sops.placeholder."xray/public_key"
+      }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
+    ) (lib.filter (node: node.type == "vless") cfg.nodes)
+  );
+
+  # honk accepts XHTTP share links, but rejects Xray/Mihomo-specific padding
+  # settings. Publish only the subset of `extra` that its parser supports.
+  honkText = lib.concatStringsSep "\n" (
+    map (
+      node:
+      let
+        server = publicServer node.server;
+        safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
+        honkExtra = {
+          xPaddingBytes = cfg.xhttpExtra.xPaddingBytes;
+          scMaxEachPostBytes = cfg.xhttpScMaxEachPostBytes;
+          scMinPostsIntervalMs = cfg.xhttpScMinPostsIntervalMs;
+        };
+        transportQuery =
+          if cfg.transport == "xhttp" then
+            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL cfg.serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON honkExtra)}"
           else
             "type=tcp&flow=xtls-rprx-vision";
       in
@@ -1121,6 +1152,12 @@ in
       owner = "nginx";
       mode = "0400";
       content = v2rayText;
+    };
+
+    sops.templates."subscription/honk.txt" = {
+      owner = "nginx";
+      mode = "0400";
+      content = honkText;
     };
   };
 }

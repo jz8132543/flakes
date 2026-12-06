@@ -6,9 +6,14 @@
 }:
 let
   cfg = config.services.ai.openhands;
+  appUrl =
+    if cfg.network.enable then
+      "http://${cfg.network.containerAddress}:8000"
+    else
+      "http://127.0.0.1:${toString config.ports.openhands}";
   bootstrapConfig = pkgs.writeText "openhands-bootstrap.json" (
     builtins.toJSON {
-      api_base = "http://127.0.0.1:${toString config.ports.openhands}";
+      api_base = appUrl;
       key_file = "session-key";
       gateway_key_file = "gateway-key";
       gateway_base = cfg.gatewayBaseUrl;

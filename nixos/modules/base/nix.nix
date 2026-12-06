@@ -25,14 +25,20 @@ in
   # Minimal registry: only register this flake to avoid evaluating all inputs
   # during system evaluation.
   nix.registry = lib.mkForce {
+    nixpkgs.to = {
+      type = "github";
+      owner = "NixOS";
+      repo = "nixpkgs";
+      rev = inputs.nixpkgs.rev;
+    };
     self = {
       flake = self;
       to = {
         type = "github";
         owner = "jz8132543";
         repo = "flakes";
-        rev = self.rev or "main";
-      };
+      }
+      // (if (self.rev or null) != null then { inherit (self) rev; } else { ref = "main"; });
     };
   };
   nix = {

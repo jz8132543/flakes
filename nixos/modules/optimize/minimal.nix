@@ -1,6 +1,7 @@
 {
   config,
   options,
+  inputs,
   lib,
   self,
   pkgs,
@@ -46,14 +47,20 @@ in
 
       # 3. 保留 self 注册表项，供 Flake 指标读取，但重写 to 指向远端，避免将整个源码闭包(377MB)打包进系统
       nix.registry = lib.mkForce {
+        nixpkgs.to = {
+          type = "github";
+          owner = "NixOS";
+          repo = "nixpkgs";
+          rev = inputs.nixpkgs.rev;
+        };
         self = {
           flake = self;
           to = {
             type = "github";
             owner = "jz8132543";
             repo = "flakes";
-            rev = self.rev or "main";
-          };
+          }
+          // (if (self.rev or null) != null then { inherit (self) rev; } else { ref = "main"; });
         };
       };
       # nix.nixPath has been renamed to nix.settings.nix-path

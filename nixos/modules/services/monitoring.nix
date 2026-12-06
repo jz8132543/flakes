@@ -8,6 +8,11 @@
 let
   cfg = config.services.cluster-monitoring.server;
   openhandsEnabled = config.services.ai.openhands.enable or false;
+  openhandsAppUrl =
+    if config.services.ai.openhands.network.enable then
+      "http://${config.services.ai.openhands.network.containerAddress}:8000"
+    else
+      "http://127.0.0.1:${toString config.ports.openhands}";
   blackboxRelabel = [
     {
       source_labels = [ "__address__" ];
@@ -193,7 +198,7 @@ in
           static_configs = [
             {
               targets = [
-                "http://127.0.0.1:${toString config.ports.openhands}/ready"
+                "${openhandsAppUrl}/ready"
                 "http://127.0.0.1:${toString config.ports.openhands-oauth}/ping"
               ];
             }

@@ -12,6 +12,7 @@
   };
   security.acme.certs."main" = {
     domain = "*.dora.im";
+    keyType = "EC384";
     # extraDomainNames = ["dora.im"];
   };
   sops.secrets = {

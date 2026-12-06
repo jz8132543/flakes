@@ -38,6 +38,7 @@
       ssh = 1022;
       homepage = 3005;
       homepage-machine = 3006;
+      komari = 25774;
       open-webui = 8081;
       pastebin = 3000;
       vaultwarden-http = 3010;

@@ -1,0 +1,77 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.services.komariAgent;
+  keyFile = config.sops.secrets."komari/agent-auto-discovery-key".path;
+  startAgent = pkgs.writeShellScript "komari-agent-start" ''
+    agent="$STATE_DIRECTORY/agent"
+    ${pkgs.coreutils}/bin/install -m700 ${pkgs.komari-agent}/bin/komari-agent "$agent.new"
+    ${pkgs.coreutils}/bin/mv -f "$agent.new" "$agent"
+
+    key="$(<"$CREDENTIALS_DIRECTORY/agent-auto-discovery-key")"
+    if [[ -z "$key" ]]; then
+      echo "Komari auto-discovery key is empty" >&2
+      exit 1
+    fi
+    export AGENT_AUTO_DISCOVERY_KEY="$key"
+    unset key
+    exec "$agent" \
+      --endpoint ${lib.escapeShellArg cfg.endpoint} \
+      --interval ${toString cfg.reportInterval} \
+      --info-report-interval 15 \
+      --disable-web-ssh \
+      --disable-auto-update
+  '';
+in
+{
+  options.services.komariAgent = {
+    enable = lib.mkEnableOption "Komari monitoring agent on this NixOS host" // {
+      default = true;
+    };
+
+    endpoint = lib.mkOption {
+      type = lib.types.str;
+      default = "https://monitor.${config.networking.domain}";
+      description = "Komari server URL used by all managed agents.";
+    };
+
+    reportInterval = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 15;
+      description = "Agent metric report interval in seconds.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    sops.secrets."komari/agent-auto-discovery-key" = {
+      mode = "0400";
+    };
+
+    systemd.services.komari-agent = {
+      description = "Komari monitoring agent";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "simple";
+        DynamicUser = true;
+        StateDirectory = "komari-agent";
+        StateDirectoryMode = "0700";
+        WorkingDirectory = "/var/lib/komari-agent";
+        LoadCredential = "agent-auto-discovery-key:${keyFile}";
+        ExecStart = startAgent;
+        Restart = "on-failure";
+        RestartSec = "10s";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectSystem = "strict";
+      };
+    };
+  };
+}

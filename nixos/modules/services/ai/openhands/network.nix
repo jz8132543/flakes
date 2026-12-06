@@ -51,12 +51,17 @@ in
 
     virtualisation.oci-containers.containers.openhands.extraOptions = [
       "--network=openhands"
+      "--ip=${network.containerAddress}"
     ]
     ++ map (ip: "--dns=${ip}") resolvers;
 
     systemd.services.podman-openhands = {
       after = [ "nftables.service" ];
       requires = [ "nftables.service" ];
+      serviceConfig.ExecStartPost = [
+        "+${pkgs.iproute2}/bin/ip address replace ${network.gatewayAddress}/28 dev ${bridge}"
+        "+${pkgs.iproute2}/bin/ip link set dev ${bridge} up"
+      ];
     };
 
     networking.firewall.extraInputRules = ''

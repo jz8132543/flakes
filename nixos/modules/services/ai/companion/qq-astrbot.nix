@@ -334,6 +334,7 @@ in
           NAPCAT_GID = "0";
           NAPCAT_UID = "0";
         };
+        labels."io.containers.autoupdate" = "";
         environmentFiles = [
           config.sops.templates."napcat-env".path
         ];

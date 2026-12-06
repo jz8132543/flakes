@@ -21,7 +21,7 @@ in
 
     image = lib.mkOption {
       type = lib.types.str;
-      default = "ghcr.io/ardeyouxipianyi/workbuddy2api-hub:latest";
+      default = "ghcr.io/niyouqianma/workbuddy2api-hub:latest";
       description = "Container image for WorkBuddy2API-Hub.";
     };
 
@@ -75,6 +75,7 @@ in
       autoStart = true;
       ports = [ "127.0.0.1:${toString cfg.port}:8788" ];
       extraOptions = [ "--pull=missing" ];
+      labels."io.containers.autoupdate" = "registry";
       # Upstream prints the API key on stdout at every start. Keep stderr logs.
       cmd = [
         "sh"

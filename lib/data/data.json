@@ -164,7 +164,7 @@
       "proxy": false
     },
     "ctyun": {
-      "on": "cu",
+      "on": "fra0",
       "proxy": false
     },
     "dash": {
@@ -232,6 +232,10 @@
       "proxy": false
     },
     "metrics": {
+      "on": "fra0",
+      "proxy": false
+    },
+    "monitor": {
       "on": "fra0",
       "proxy": false
     },

@@ -99,7 +99,7 @@ locals {
     cookiecloud     = { on = "fra0", proxy = false }
     cookie          = { on = "fra0", proxy = false }
     metapi          = { on = "fra0", proxy = false }
-    ctyun           = { on = "cu", proxy = false }
+    ctyun           = { on = "fra0", proxy = false }
     home            = { on = "fra0", proxy = false }
     ha              = { on = "fra0", proxy = false }
     link            = { on = "fra0", proxy = false }
@@ -119,6 +119,7 @@ locals {
     livekit         = { on = "fra0", proxy = false }
     livekit-turn    = { on = "fra0", proxy = false }
     rustdesk        = { on = "fra0", proxy = false }
+    monitor         = { on = "fra0", proxy = false }
     livekit-turn-cu = { on = "cuv6", proxy = false }
   }, local.media_service_cname_mappings)
 }

@@ -94,6 +94,9 @@
           hdr-wallpaper
           linglong-store
           meow-rs
+          komari
+          komari-agent
+          komari-theme-enhanced
           ssh-race
           trzsz-ssh-auto
           tsshd

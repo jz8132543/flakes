@@ -1,4 +1,5 @@
 {
+  lib,
   config,
   pkgs,
   ...
@@ -33,7 +34,21 @@ in
     "${homeDirectory}/.local/share/direnv"
   ];
   systemd.tmpfiles.rules = [
+    "d ${homeDirectory} 0755 ${name} users -"
+    "z ${homeDirectory} 0755 ${name} users -"
+    "d ${homeDirectory}/.local 0755 ${name} users -"
+    "z ${homeDirectory}/.local 0755 ${name} users -"
     "d ${homeDirectory}/.ssh 0700 ${name} users -"
     "L+ ${homeDirectory}/.ssh/id_ed25519.pub - - - - ${publicKey}"
   ];
+  system.activationScripts.tippy-home-directory = {
+    deps = [
+      "users"
+      "groups"
+    ];
+    text = ''
+      ${pkgs.coreutils}/bin/install -d -m 0755 -o ${name} -g users \
+        ${lib.escapeShellArg homeDirectory} ${lib.escapeShellArg "${homeDirectory}/.local"}
+    '';
+  };
 }

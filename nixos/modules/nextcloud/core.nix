@@ -48,7 +48,7 @@ in
       inherit hostName;
       https = true;
       enableImagemagick = true;
-      appstoreEnable = true;
+      appstoreEnable = false;
       maxUploadSize = "10G";
       configureRedis = true;
       database.createLocally = true;
@@ -144,6 +144,7 @@ in
             cookbook # 菜谱管理
             gpoddersync # 播客同步
             music # 音乐流媒体播放器
+            previewgenerator # 缩略图预生成（由 nextcloud-preview-generator 定时任务使用）
 
             # ── 协同办公 ──
             whiteboard # 实时白板协作
@@ -187,6 +188,8 @@ in
       ];
       unitConfig = {
         RequiresMountsFor = [ "/var/lib/nextcloud" ];
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 3;
       };
       serviceConfig = {
         Restart = lib.mkForce "on-failure";

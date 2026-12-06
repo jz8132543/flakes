@@ -206,6 +206,10 @@ in
         }
       ];
     };
+    boot.kernel.sysctl = lib.mkIf isSignal {
+      # Keep hbbs listeners out of the ephemeral range used by long-lived DB clients.
+      "net.ipv4.ip_local_reserved_ports" = "21115,21116,21118";
+    };
     sops.secrets."rustdesk/server_private_key" = lib.mkIf isSignal {
       sopsFile = config.sops-file.get "common.yaml";
       restartUnits = [ "rustdesk-signal.service" ];

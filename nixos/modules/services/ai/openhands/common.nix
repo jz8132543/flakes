@@ -60,6 +60,12 @@ in
         readOnly = true;
         description = "Host address of the dedicated OpenHands bridge.";
       };
+      containerAddress = lib.mkOption {
+        type = lib.types.str;
+        default = "10.231.48.4";
+        readOnly = true;
+        description = "Stable address used by host services to reach the OpenHands container.";
+      };
     };
 
     gatewayApiKeySecret = lib.mkOption {

@@ -1,4 +1,5 @@
 {
+  lib,
   nixosModules,
   options,
   ...
@@ -8,6 +9,7 @@
     nixosModules.cloud.all
     ++ nixosModules.users.tippy.all
     ++ nixosModules.services.media.all
+    ++ nixosModules.services.ctyun-dashboard.all
     ++ nixosModules.matrix.all
     ++ nixosModules.services.networking.dn42.all
     ++ nixosModules.services.ai.all # AI 服务器全栈：gateway, mcp, companion, openhands
@@ -43,6 +45,7 @@
       nixosModules.services.homepage
       nixosModules.services.home-assistant
       nixosModules.services.memos
+      nixosModules.services.komari
       # nixosModules.services.plex # Replaced by Jellyfin/Infuse stack
       # nixosModules.services.authentik
       # (import nixosModules.services.ebook-sender { })
@@ -74,6 +77,9 @@
     ];
 
   services.moviepilot.enable = true;
+  services.ctyun-dashboard.enable = true;
+  systemd.services.btrfsBalance.enable = lib.mkForce false;
+  systemd.timers.btrfsBalance.enable = lib.mkForce false;
   services.rustdesk-server.cluster = {
     relay.enable = false;
     api.enable = true;
@@ -81,13 +87,28 @@
     api.idServer = "rustdesk.dora.im:21116";
     api.relayServer = "cu.dora.im:50566";
   };
-  services.cluster-monitoring.server.publicEndpoints =
-    options.services.cluster-monitoring.server.publicEndpoints.default
+  services.cluster-monitoring.server.publicEndpoints = lib.mkForce (
+    lib.filter (
+      endpoint:
+      !(builtins.elem endpoint [
+        "https://search.dora.im"
+        "https://reader.dora.im"
+        "https://metrics.dora.im"
+        "https://mcp.dora.im"
+      ])
+    ) options.services.cluster-monitoring.server.publicEndpoints.default
     ++ [
+      "https://ctyun.dora.im/"
       "https://livekit.dora.im/healthz"
       "https://rustdesk.dora.im/"
       "https://metapi.dora.im/"
-    ];
+      "https://mcp.dora.im/health"
+      "https://monitor.dora.im"
+    ]
+  );
+  services.cluster-monitoring.server.exemptedEndpoints =
+    options.services.cluster-monitoring.server.exemptedEndpoints.default
+    ++ [ "metrics.dora.im" ];
   services.livekitSuite._meta = {
     primary = true;
     domain = "livekit.dora.im";
@@ -118,9 +139,8 @@
     enable = true;
     domain = "persona.dora.im";
     qq = {
-      enable = true;
+      enable = false;
       domain = "bot.dora.im";
-      napcatDomain = "napcat.dora.im";
     };
   };
   services.new-api = {
@@ -221,7 +241,7 @@
         regions = [ "JP" ];
       }
       {
-        name = "tyo0-cu";
+        name = "fra0-fra1-cu";
         server = "cu";
         port = 50563;
         xPaddingObfsMode = false;

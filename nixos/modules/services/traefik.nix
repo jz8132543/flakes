@@ -278,7 +278,7 @@ with lib;
         certificatesResolvers.zerossl.acme = {
           email = "blackhole@dora.im";
           storage = "/var/lib/traefik/acme.json";
-          keyType = "EC256";
+          keyType = "EC384";
           dnsChallenge = {
             provider = "cloudflare";
           };
@@ -287,7 +287,16 @@ with lib;
       dynamicConfigOptions = {
         tls = {
           options = {
-            default = { };
+            # Go prefers the hybrid groups listed here, with classical groups retained for older clients.
+            default.curvePreferences = [
+              "X25519MLKEM768"
+              "SecP384r1MLKEM1024"
+              "SecP256r1MLKEM768"
+              "X25519"
+              "CurveP384"
+              "CurveP256"
+              "CurveP521"
+            ];
             dot-tls = {
               alpnProtocols = [ "dot" ];
             };
