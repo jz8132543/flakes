@@ -97,84 +97,69 @@
         "type": "github"
       }
     },
-    "caelestia-cli-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1784710190,
-        "narHash": "sha256-cCP6RAEh6JliKFmvtgi97uIG1dH0lIIuDNAdrdX+1U0=",
-        "owner": "caelestia-dots",
-        "repo": "cli",
-        "rev": "0a3a4bb0f915f596c4e18e4ca3b00a6b2064442b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "caelestia-dots",
-        "ref": "v1.1.2",
-        "repo": "cli",
-        "type": "github"
-      }
-    },
-    "caelestia-dots-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1787213025,
-        "narHash": "sha256-5Yn3OLZlDwuCWejDHpe56C+ahStScRZj+3v0uaPuvGo=",
-        "owner": "caelestia-dots",
-        "repo": "caelestia",
-        "rev": "58ea6ec0c3299959e2a2a77dded619d30500b4bc",
-        "type": "github"
-      },
-      "original": {
-        "owner": "caelestia-dots",
-        "repo": "caelestia",
-        "type": "github"
-      }
-    },
-    "caelestia-kde": {
+    "caelestia-cli": {
       "inputs": {
-        "caelestia-cli-src": "caelestia-cli-src",
-        "caelestia-dots-src": "caelestia-dots-src",
-        "caelestia-kde-src": "caelestia-kde-src",
-        "home-manager": [
-          "home-manager"
+        "caelestia-shell": [
+          "caelestia-shell"
         ],
-        "m3shapes-src": "m3shapes-src",
-        "monochrome-icons-src": "monochrome-icons-src",
+        "nixpkgs": [
+          "caelestia-shell",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796345152,
+        "narHash": "sha256-G82B+S4Tqrxworsyf7jsQ+u5hI2uB1PREour62bvDvE=",
+        "owner": "caelestia-dots",
+        "repo": "cli",
+        "rev": "13f59548956ab4c5b725ea88601b57b77464defb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "caelestia-dots",
+        "repo": "cli",
+        "type": "github"
+      }
+    },
+    "caelestia-dots": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795616485,
+        "narHash": "sha256-NNLicFSXQdcciGKq91/z5W4fyqQQBrmo5geKjZajaHA=",
+        "owner": "caelestia-dots",
+        "repo": "caelestia",
+        "rev": "66125ba4c71072fe1a290f40c9656b7917b7a8c9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "caelestia-dots",
+        "repo": "caelestia",
+        "rev": "66125ba4c71072fe1a290f40c9656b7917b7a8c9",
+        "type": "github"
+      }
+    },
+    "caelestia-shell": {
+      "inputs": {
+        "caelestia-cli": "caelestia-cli",
+        "m3shapes": "m3shapes",
         "nixpkgs": [
           "nixpkgs"
         ],
-        "plasma-manager": "plasma-manager",
-        "plasma-wallpaper-application-src": "plasma-wallpaper-application-src",
-        "quickshell-src": "quickshell-src"
+        "quickshell": "quickshell"
       },
       "locked": {
-        "lastModified": 1787562113,
-        "narHash": "sha256-5GrYfLzfPBI8E0LYPWJxqQe5QjdSJVj5JW87kb5vlo4=",
-        "owner": "vermilion10",
-        "repo": "caelestia-kde-nix",
-        "rev": "4ed52a0f42726a47aa78daeb10ac53066223de49",
-        "type": "github"
+        "lastModified": 1796535254,
+        "narHash": "sha256-Mx4yPLjbh9of4lsSR3nsxaPx9TgCTx6+Z6e8EPHgi7Y=",
+        "ref": "refs/heads/main",
+        "rev": "b67a32cb6b74ad29223f79c2fbf76fd30089064d",
+        "revCount": 2745,
+        "type": "git",
+        "url": "ssh://git@github.com/caelestia-dots/shell"
       },
       "original": {
-        "owner": "vermilion10",
-        "repo": "caelestia-kde-nix",
-        "type": "github"
-      }
-    },
-    "caelestia-kde-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1787512701,
-        "narHash": "sha256-A+xNETezmpYbYsLLZXfYcGuwWeiQnwDo5+bsG4g9HFc=",
-        "owner": "ladybug-me",
-        "repo": "caelestia-dots-kde",
-        "rev": "49a0ff6b7964eadb546f1c098220f9d72be15518",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ladybug-me",
-        "repo": "caelestia-dots-kde",
-        "type": "github"
+        "rev": "b67a32cb6b74ad29223f79c2fbf76fd30089064d",
+        "type": "git",
+        "url": "ssh://git@github.com/caelestia-dots/shell"
       }
     },
     "chinese-fonts-overlay": {
@@ -898,20 +883,25 @@
         "type": "github"
       }
     },
-    "m3shapes-src": {
-      "flake": false,
+    "m3shapes": {
+      "inputs": {
+        "nixpkgs": [
+          "caelestia-shell",
+          "nixpkgs"
+        ]
+      },
       "locked": {
-        "lastModified": 1781017666,
-        "narHash": "sha256-kfHyzZaPHgqZML48OA+5JwBOsLdQJ2ci/aGPShvUB4Y=",
+        "lastModified": 1787906858,
+        "narHash": "sha256-YZelgEZflFNwGutX4/tIzBdbOeghJgE2oDw0uWYGxns=",
         "owner": "soramanew",
         "repo": "m3shapes",
-        "rev": "bdc327b29f95394a732baf3c9b19658ba23755b6",
+        "rev": "32ad9ce328bb77ed349b40a3be10ee9ea610b8ab",
         "type": "github"
       },
       "original": {
         "owner": "soramanew",
         "repo": "m3shapes",
-        "rev": "bdc327b29f95394a732baf3c9b19658ba23755b6",
+        "rev": "32ad9ce328bb77ed349b40a3be10ee9ea610b8ab",
         "type": "github"
       }
     },
@@ -978,22 +968,6 @@
         "owner": "Gerg-L",
         "repo": "mnw",
         "type": "github"
-      }
-    },
-    "monochrome-icons-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1787323739,
-        "narHash": "sha256-7CN5G8nYZM9qxFMRyWDIlJC0SjN7SnLQ5RUVaP1y0hc=",
-        "ref": "refs/heads/main",
-        "rev": "284b316c0034605dfa5eb8db6db9833e33740f27",
-        "revCount": 56,
-        "type": "git",
-        "url": "https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set"
       }
     },
     "nectarlink": {
@@ -1620,11 +1594,9 @@
     "plasma-manager": {
       "inputs": {
         "home-manager": [
-          "caelestia-kde",
           "home-manager"
         ],
         "nixpkgs": [
-          "caelestia-kde",
           "nixpkgs"
         ]
       },
@@ -1639,24 +1611,8 @@
       "original": {
         "owner": "nix-community",
         "repo": "plasma-manager",
+        "rev": "a19a2a029fa180911bd89c554dca1616e10f4c1d",
         "type": "github"
-      }
-    },
-    "plasma-wallpaper-application-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1761652690,
-        "narHash": "sha256-nZYJoyQ6NMnGJj06SvojPAS+HoMAhB9XsD683iRrztI=",
-        "ref": "refs/tags/v1.2",
-        "rev": "eea391bb50e9e933e0f601dd432684bc0f9176e7",
-        "revCount": 19,
-        "type": "git",
-        "url": "https://invent.kde.org/dos/plasma-wallpaper-application"
-      },
-      "original": {
-        "ref": "refs/tags/v1.2",
-        "type": "git",
-        "url": "https://invent.kde.org/dos/plasma-wallpaper-application"
       }
     },
     "pre-commit-hooks": {
@@ -1748,21 +1704,25 @@
         "type": "github"
       }
     },
-    "quickshell-src": {
-      "flake": false,
+    "quickshell": {
+      "inputs": {
+        "nixpkgs": [
+          "caelestia-shell",
+          "nixpkgs"
+        ]
+      },
       "locked": {
-        "lastModified": 1777871389,
-        "narHash": "sha256-gU+VGpwGJ2vvg0mtYqVvj5u+2LteuHlpokH6JSAtueY=",
-        "ref": "refs/tags/v0.3.0",
-        "rev": "59e9c47b0eb48a9e4bcf9631fa062ee939bd2e83",
-        "revCount": 815,
+        "lastModified": 1792651682,
+        "narHash": "sha256-TiCGqLMpNIy7FERewgfKVluPsLVF96uc6x6xwZnMjdQ=",
+        "ref": "refs/heads/master",
+        "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
+        "revCount": 879,
         "type": "git",
-        "url": "https://git.outfoxxed.me/quickshell/quickshell.git"
+        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
       },
       "original": {
-        "ref": "refs/tags/v0.3.0",
         "type": "git",
-        "url": "https://git.outfoxxed.me/quickshell/quickshell.git"
+        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
       }
     },
     "rime-wanxiang-gram": {
@@ -1781,7 +1741,8 @@
       "inputs": {
         "aagl": "aagl",
         "blank": "blank",
-        "caelestia-kde": "caelestia-kde",
+        "caelestia-dots": "caelestia-dots",
+        "caelestia-shell": "caelestia-shell",
         "chinese-fonts-overlay": "chinese-fonts-overlay",
         "colmena": "colmena",
         "dde-nixos": "dde-nixos",
@@ -1820,6 +1781,7 @@
         "office365": "office365",
         "omp-flake": "omp-flake",
         "paseo": "paseo",
+        "plasma-manager": "plasma-manager",
         "pre-commit-hooks-nix": "pre-commit-hooks-nix",
         "rime-wanxiang-gram": "rime-wanxiang-gram",
         "rust-overlay": "rust-overlay_2",

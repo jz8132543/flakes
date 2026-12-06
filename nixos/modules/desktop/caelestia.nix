@@ -1,29 +1,58 @@
 {
   config,
-  inputs,
   lib,
+  pkgs,
   ...
 }:
 let
-  cfg = config.desktop.caelestia;
+  enabled = config.desktop.defaultSession == "hyprland";
 in
 {
-  imports = [ inputs.caelestia-kde.nixosModules.caelestia ];
+  options.desktop.caelestia.enable = lib.mkEnableOption "the Caelestia Hyprland desktop";
 
-  options.desktop.caelestia.enable = lib.mkEnableOption "the Caelestia KDE Plasma desktop";
-
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf (enabled && config.desktop.caelestia.enable) {
     desktop.inputMethod.framework = "fcitx5";
     i18n.inputMethod.fcitx5.waylandFrontend = true;
-    home-manager.backupFileExtension = "hm-backup";
 
-    assertions = [
-      {
-        assertion = config.services.desktopManager.plasma6.enable;
-        message = "desktop.caelestia.enable requires KDE Plasma 6.";
-      }
+    programs.hyprland = {
+      enable = true;
+      withUWSM = true;
+    };
+    programs.uwsm.enable = true;
+
+    security.polkit.enable = true;
+    services.gnome.gnome-keyring.enable = true;
+    programs.dconf.enable = true;
+
+    environment.systemPackages = with pkgs; [
+      brightnessctl
+      cliphist
+      ddcutil
+      fastfetch
+      fish
+      foot
+      gammastep
+      geoclue2
+      grim
+      hyprpicker
+      jq
+      lm_sensors
+      networkmanagerapplet
+      ripgrep
+      slurp
+      swappy
+      thunar
+      trash-cli
+      wl-clipboard
+      ydotool
+      xdg-user-dirs
     ];
 
-    services.caelestia.workspaceTracker.enable = true;
+    environment.sessionVariables.XDG_CURRENT_DESKTOP = "Hyprland";
+    services.gvfs.enable = true;
+    services.geoclue2.enable = true;
+    services.tumbler.enable = true;
+    programs.thunar.enable = true;
   };
+
 }

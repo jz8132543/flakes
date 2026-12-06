@@ -60,6 +60,17 @@ let
               qwen3.8-flash-next-iq3_xxs:
                 contextWindow: 32768
                 maxTokens: 8192
+          strata-ultra:
+            baseUrl: http://127.0.0.1:${toString config.ports."strata-ultra"}/v1
+            api: openai-completions
+            auth: none
+            discovery:
+              type: openai-models-list
+              timeoutMs: 300000
+            modelOverrides:
+              qwen4-35b-a3b-ultra:
+                contextWindow: 8192
+                maxTokens: 8192
       '';
       modelId = "strata/qwen3.8-flash-next-iq3_xxs";
       ompConfig = pkgs.writeText "omp-strata-config.yml" ''
@@ -202,7 +213,7 @@ let
         '';
       };
 
-      home-manager.users.tippy.home.file.".omp/agent/models.yml".source = ompModels;
+      home-manager.users.tippy.home.file.".omp/agent/models.yml".source = lib.mkDefault ompModels;
       home-manager.users.tippy.home.file.".omp/agent/config.yml".source = ompConfig;
       services.paseo.settings.agents.providers.omp.additionalModels = [
         {
@@ -228,6 +239,7 @@ in
     nixosModules.services.ai-local.settings
     nixosModules.services.ai-local."llama-suite".llama-cpp
     nixosModules.services.ai-local."llama-suite".llama-swap
+    nixosModules.services.ai-local."llama-suite".strata-ultra
     strataConfig
   ];
 }

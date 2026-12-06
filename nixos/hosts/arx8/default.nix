@@ -40,6 +40,8 @@ in
   optimize.brutal.target = "!cn";
 
   desktop.caelestia.enable = true;
+  desktop.defaultSession = "hyprland";
+  desktop.loginManager = "greetd";
   home-manager.users.tippy = {
     programs.fluxdown.autostart = false;
   };
@@ -55,11 +57,18 @@ in
     context = "32768";
     parallel = 1;
     vision = "no";
-    lowRam = "mmap";
     source = "huggingface";
+    lowRam = "mmap";
     downloadProxy = "http://127.0.0.1:7890";
     port = config.ports.strata;
     dataDir = "/mnt/games/AI/strata";
+  };
+
+  services.local-llm.settings.strataUltra = {
+    enable = true;
+    dataDir = "/mnt/games/AI/strata-ultra";
+    context = 8192;
+    proxy = "http://127.0.0.1:7890";
   };
 
   environment.desktop.dpi = 144;

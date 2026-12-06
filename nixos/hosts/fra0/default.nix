@@ -186,15 +186,17 @@
         regions = [ "EU" ];
       }
       {
-        name = "fra0-kxy";
+        name = "fra0-cu";
         server = "cu";
         port = 50561;
+        xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
       {
         name = "fra0-fra1";
         server = "fra1";
         port = 8554;
+        xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
       {
@@ -205,9 +207,10 @@
         regions = [ "EU" ];
       }
       {
-        name = "fra1-kxy";
+        name = "fra1-cu";
         server = "cu";
         port = 50562;
+        xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
       {
@@ -218,9 +221,10 @@
         regions = [ "JP" ];
       }
       {
-        name = "tyo0-kxy";
+        name = "tyo0-cu";
         server = "cu";
         port = 50563;
+        xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
       {
@@ -239,6 +243,7 @@
         name = "sjc2-cu";
         server = "cu";
         port = 50564;
+        xPaddingObfsMode = false;
         regions = [ "US" ];
         smartFactor = 2.0;
       }
@@ -264,9 +269,10 @@
         type = "fallback"; # 默认即 url-test，可省略
         nodes = [
           "sjc2-sjc1"
-          "fra1-kxy"
-          "fra1"
+          "sjc2-cu"
+          "fra1-cu"
           "sjc2"
+          "fra1"
         ]; # 手动放入机器
         groups = [ "ALL" ]; # 手动放入 US 群组
         # expandGroups = true; # 将 US 展开为具体的 sjc0 机器，在组内进行测速选优

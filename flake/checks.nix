@@ -84,7 +84,7 @@ let
       let
         results = lib.genAttrs [ "arx8" "surface" ] (
           name:
-          lib.genAttrs [ "umbriel" "gnome" ] (
+          lib.genAttrs [ "umbriel" "gnome" "hyprland" ] (
             session:
             let
               host = config.flake.nixosConfigurations.${name}.extendModules {

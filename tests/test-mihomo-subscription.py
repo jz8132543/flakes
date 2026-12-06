@@ -12,12 +12,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "nixos/modules/desktop/mihomo-subscription.sh"
 
 # These executables never invoke curl, Mihomo, or systemctl outside the fixture.
-FAKE_COMMAND = r'''
+FAKE_COMMAND = r"""
 import hashlib
 import json
 import os
@@ -78,7 +77,7 @@ if code:
     print(error)
     print(error, file=sys.stderr)
 sys.exit(code)
-'''
+"""
 
 
 class SubscriptionTest(unittest.TestCase):
@@ -90,12 +89,19 @@ class SubscriptionTest(unittest.TestCase):
         self.credentials = self.root / "credentials"
         self.runtime = self.root / "runtime"
         self.target_directory = self.root / "target"
-        for directory in (self.bin, self.credentials, self.runtime, self.target_directory):
+        for directory in (
+            self.bin,
+            self.credentials,
+            self.runtime,
+            self.target_directory,
+        ):
             directory.mkdir(mode=0o700)
         self.target = self.target_directory / "config.yaml"
         self.staged = self.runtime / "subscription.yaml"
         self.token = "FAKE-subscription-token-do-not-log"
-        self.url = f"https://subscription.example.test/full?token={self.token}&format=clash"
+        self.url = (
+            f"https://subscription.example.test/full?token={self.token}&format=clash"
+        )
         self.write_private(self.credentials / "url", (self.url + "\n").encode(), 0o400)
         self.download = (
             b"# full private subscription\n"
@@ -107,7 +113,9 @@ class SubscriptionTest(unittest.TestCase):
         self.write_private(self.root / "download.yaml", self.download)
         for name in ("curl", "mihomo", "mihomo-smart", "systemctl"):
             self.write_private(
-                self.bin / name, (f"#!{sys.executable}\n" + FAKE_COMMAND).encode(), 0o700
+                self.bin / name,
+                (f"#!{sys.executable}\n" + FAKE_COMMAND).encode(),
+                0o700,
             )
         self.bash = shutil.which("bash")
         self.assertIsNotNone(self.bash, "bash must be available to run the updater")
@@ -136,7 +144,11 @@ class SubscriptionTest(unittest.TestCase):
         if action in ("install", "bootstrap"):
             command.append(str(self.target))
         result = subprocess.run(
-            command, env=self.env | environment, capture_output=True, text=True, timeout=15
+            command,
+            env=self.env | environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
         )
         # The token must never reach process arguments or command records.
         self.assertNotIn(self.token, str(command))
@@ -168,7 +180,11 @@ class SubscriptionTest(unittest.TestCase):
         )
         # No leftover download temporaries.
         self.assertEqual(
-            [p.name for p in self.runtime.iterdir() if p.name.startswith(".subscription.")],
+            [
+                p.name
+                for p in self.runtime.iterdir()
+                if p.name.startswith(".subscription.")
+            ],
             [],
         )
         self.assertFalse(any(r["command"] == "systemctl" for r in self.records()))
@@ -186,14 +202,14 @@ class SubscriptionTest(unittest.TestCase):
 
     def test_download_failure_keeps_target_and_staged_file(self):
         self.write_private(self.target, b"previous subscription\n")
-        self.assertEqual(
-            self.run_updater("fetch", CURL_EXIT="22").returncode, 1
-        )
+        self.assertEqual(self.run_updater("fetch", CURL_EXIT="22").returncode, 1)
         # Nothing is staged, so install has nothing to replace the target with.
         self.assertFalse(self.staged.exists())
         self.assertEqual(self.target.read_bytes(), b"previous subscription\n")
         self.assertFalse(any(r["command"] == "systemctl" for r in self.records()))
-        self.assertIn("download failed", self.run_updater("fetch", CURL_EXIT="22").stderr)
+        self.assertIn(
+            "download failed", self.run_updater("fetch", CURL_EXIT="22").stderr
+        )
 
     def test_invalid_subscription_is_not_staged(self):
         result = self.run_updater("fetch", MIHOMO_EXIT="1")
@@ -230,7 +246,9 @@ class SubscriptionTest(unittest.TestCase):
             with self.subTest(curl_exit=code):
                 self.run_updater("fetch", CURL_EXIT=code)
                 self.assertFalse(self.staged.exists())
-                self.assertFalse(any(r["command"] == "systemctl" for r in self.records()))
+                self.assertFalse(
+                    any(r["command"] == "systemctl" for r in self.records())
+                )
 
     def test_identical_download_does_not_restart(self):
         self.assertEqual(self.run_updater("fetch").returncode, 0)
@@ -247,7 +265,9 @@ class SubscriptionTest(unittest.TestCase):
     def test_restart_failure_restores_previous_bytes_and_permissions(self):
         self.write_private(self.target, b"previous subscription\n", 0o600)
         self.assertEqual(self.run_updater("fetch").returncode, 0)
-        self.assertEqual(self.run_updater("install", SYSTEMCTL_FAIL_COUNT="1").returncode, 1)
+        self.assertEqual(
+            self.run_updater("install", SYSTEMCTL_FAIL_COUNT="1").returncode, 1
+        )
         # The previous bytes and permissions are restored; the inode may change
         # because restore is an atomic rename from the backup copy.
         self.assertEqual(self.target.read_bytes(), b"previous subscription\n")
@@ -292,7 +312,9 @@ class SubscriptionTest(unittest.TestCase):
             "",
         ):
             with self.subTest(url=url):
-                self.write_private(self.credentials / "url", (url + "\n").encode(), 0o400)
+                self.write_private(
+                    self.credentials / "url", (url + "\n").encode(), 0o400
+                )
                 result = self.run_updater("fetch")
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("Invalid", result.stderr)
@@ -324,7 +346,9 @@ class SubscriptionTest(unittest.TestCase):
         self.write_private(self.target, b"previous subscription\n")
         self.assertEqual(self.run_updater("fetch").returncode, 0)
         result = self.run_updater(
-            "install", SYSTEMCTL_FAIL_COUNT="1", COMMAND_ERROR=f"restart failed for {self.url}"
+            "install",
+            SYSTEMCTL_FAIL_COUNT="1",
+            COMMAND_ERROR=f"restart failed for {self.url}",
         )
         self.assertEqual(result.returncode, 1)
         self.assertNotIn(self.token, result.stderr)
@@ -354,7 +378,9 @@ class PublishedSubscriptionTest(unittest.TestCase):
         )
 
     def test_published_vless_nodes_use_matching_xhttp_and_reality_settings(self):
-        document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        document = yaml.safe_load(
+            Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
+        )
         self.assertEqual(document["log-level"], "silent")
         self.assertNotIn("sniffing", document["sniffer"])
         self.assertEqual(
@@ -372,17 +398,22 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertEqual(proxy["xhttp-opts"]["path"], "/speedtest")
                 self.assertEqual(proxy["xhttp-opts"]["mode"], "stream-one")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-bytes"], "100-1000")
-                self.assertTrue(proxy["xhttp-opts"]["x-padding-obfs-mode"])
+                self.assertFalse(proxy["xhttp-opts"]["x-padding-obfs-mode"])
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-placement"], "header")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-header"], "X-Padding")
                 self.assertEqual(proxy["xhttp-opts"]["x-padding-method"], "repeat-x")
-                self.assertEqual(proxy["xhttp-opts"]["reuse-settings"], {
-                    "max-connections": "3-4",
-                    "h-max-request-times": "1800-3000",
-                    "h-max-reusable-secs": "1800-3000",
-                    "h-keep-alive-period": 30,
-                })
-                self.assertEqual(proxy["xhttp-opts"]["uplink-chunk-size"], "524288-1048576")
+                self.assertEqual(
+                    proxy["xhttp-opts"]["reuse-settings"],
+                    {
+                        "max-connections": "3-4",
+                        "h-max-request-times": "1800-3000",
+                        "h-max-reusable-secs": "1800-3000",
+                        "h-keep-alive-period": 30,
+                    },
+                )
+                self.assertEqual(
+                    proxy["xhttp-opts"]["uplink-chunk-size"], "524288-1048576"
+                )
                 self.assertEqual(
                     proxy["xhttp-opts"]["sc-max-each-post-bytes"], "524288-1048576"
                 )
@@ -398,7 +429,9 @@ class PublishedSubscriptionTest(unittest.TestCase):
         )
 
     def test_vless_uris_match_published_mihomo_nodes(self):
-        document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        document = yaml.safe_load(
+            Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
+        )
         proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
         uris = Path(os.environ["PUBLISHED_VLESS_URIS"]).read_text().splitlines()
         self.assertEqual(len(uris), len(proxies))
@@ -426,12 +459,15 @@ class PublishedSubscriptionTest(unittest.TestCase):
                         "xPaddingMethod": proxy["xhttp-opts"]["x-padding-method"],
                     },
                 )
+                self.assertFalse(json.loads(query["extra"][0])["xPaddingObfsMode"])
 
     def test_native_mihomo_parses_its_published_configuration(self):
         import subprocess
         import tempfile
 
-        document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
+        document = yaml.safe_load(
+            Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "mihomo.yaml"
@@ -549,9 +585,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertTrue(smart["profile"]["store-fake-ip"])
         self.assertNotIn("sniffing", smart["sniffer"])
         self.assertEqual(smart["sniffer"]["sniff"], main["sniffer"]["sniff"])
-        self.assertEqual(
-            smart["sniffer"]["skip-domain"], ["*.dora.im", "*.ts", "*.et"]
-        )
+        self.assertEqual(smart["sniffer"]["skip-domain"], ["*.dora.im", "*.ts", "*.et"])
         self.assertTrue(smart["geo-auto-update"])
         self.assertTrue(smart["lgbm-auto-update"])
         with tempfile.TemporaryDirectory() as directory:
@@ -577,7 +611,14 @@ class PublishedSubscriptionTest(unittest.TestCase):
             (root / "GeoSite.dat").symlink_to(os.environ["MIHOMO_GEOSITE"])
             (root / "Country.mmdb").symlink_to(os.environ["MIHOMO_MMDB"])
             result = subprocess.run(
-                [os.environ["MIHOMO_SMART_BIN"], "-t", "-d", str(root), "-f", str(source)],
+                [
+                    os.environ["MIHOMO_SMART_BIN"],
+                    "-t",
+                    "-d",
+                    str(root),
+                    "-f",
+                    str(source),
+                ],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -623,7 +664,10 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertEqual(meow["sniffer"]["skip-domain"], main["sniffer"]["skip-domain"])
         self.assertEqual(
             meow["dns"]["nameserver"],
-            [server.replace("#PROXY", "?proxy=PROXY") for server in main["dns"]["nameserver"]],
+            [
+                server.replace("#PROXY", "?proxy=PROXY")
+                for server in main["dns"]["nameserver"]
+            ],
         )
         self.assertTrue(
             all("#PROXY" not in server for server in meow["dns"]["nameserver"])

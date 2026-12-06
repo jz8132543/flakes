@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
-FIXTURES = json.loads(sys.argv[1])
+FIXTURES = json.loads(pathlib.Path(sys.argv[1]).read_text())
 SOURCES = [
     "172.20.232.0/26",
     "fd53:90fd:4bb6::/48",
@@ -97,6 +97,24 @@ for name, fixture in FIXTURES.items():
     else:
         assert fixture["binaryLockService"] is None
         assert "sing-box-binary-lock.service" not in fixture["requiredUnits"]
+    if core == "shoes" and args.get("shoesLockExecutable", True):
+        lock_service = fixture["shoesBinaryLockService"]
+        assert lock_service["ExecStart"].endswith("/bin/shoes-binary-lock")
+        assert lock_service["Type"] == "forking"
+        assert lock_service["PIDFile"] == "/run/shoes-binary-lock/vmtouch.pid"
+        assert lock_service["LimitMEMLOCK"] == "33M"
+        assert lock_service["MemoryMax"] == "40M"
+        assert "CAP_IPC_LOCK" in lock_service["CapabilityBoundingSet"]
+        assert "CAP_IPC_LOCK" in lock_service["AmbientCapabilities"]
+        assert "shoes-binary-lock.service" in fixture["requiredUnits"]
+        assert "shoes-binary-lock.service" in fixture["afterUnits"]
+        executable_size = os.stat(fixture["package"]).st_size
+        assert executable_size == 32697824, executable_size
+        min_lock_mib = (executable_size + 1048576 - 1) // 1048576 + 1
+        assert int(lock_service["LimitMEMLOCK"].removesuffix("M")) == min_lock_mib
+    else:
+        assert fixture["shoesBinaryLockService"] is None
+        assert "shoes-binary-lock.service" not in fixture["requiredUnits"]
     assert fixture["templatePath"].startswith("/run/secrets/rendered/")
     credential_name = "config.yaml" if core == "shoes" else "config.json"
     assert fixture["service"]["LoadCredential"] == f"{credential_name}:{fixture['templatePath']}"
@@ -138,6 +156,10 @@ for name, fixture in FIXTURES.items():
         in fixture["traefik"]["routers"]["xray"]["rule"]
     )
     if core == "shoes":
+        config_text = json.dumps(config).lower()
+        assert "geoip" not in config_text
+        assert "geosite" not in config_text
+        assert "rule_set" not in config_text
         assert config[0] == {"global_settings": {"max_connections": 1024}}
         assert len(config) == (3 if args.get("socks", True) else 2)
         listener = config[1]

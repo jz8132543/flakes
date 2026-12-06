@@ -83,6 +83,10 @@ let
     shoes = {
       core = "shoes";
     };
+    shoesNoBinaryLock = {
+      core = "shoes";
+      shoesLockExecutable = false;
+    };
     xrayProxy = {
       core = "xray";
       needProxy = true;
@@ -187,6 +191,11 @@ let
           null
         else
           cfg.services.sing-box.package;
+      packageExecutable =
+        if core == "shoes" then
+          lib.head (lib.splitString " " service.serviceConfig.ExecStart)
+        else
+          lib.getExe package;
       moduleAssertions =
         ((import ../nixos/modules/services/xray.nix args) {
           config = cfg;
@@ -204,14 +213,12 @@ let
       secretModes = lib.mapAttrs (_: secret: secret.mode) cfg.sops.secrets;
       service = service.serviceConfig;
       requiredUnits = service.requires or [ ];
+      afterUnits = service.after or [ ];
       binaryLockService = cfg.systemd.services."sing-box-binary-lock".serviceConfig or null;
+      shoesBinaryLockService = cfg.systemd.services."shoes-binary-lock".serviceConfig or null;
       environment = service.environment or { };
       serviceNames = builtins.attrNames cfg.systemd.services;
-      package =
-        if core == "shoes" then
-          lib.head (lib.splitString " " service.serviceConfig.ExecStart)
-        else
-          lib.getExe package;
+      package = packageExecutable;
       buildTags = if package == null then [ ] else package.tags or [ ];
       goAMD64 = if package == null then null else package.GOAMD64 or null;
       xrayEnabled = cfg.services.xray.enable;
@@ -237,10 +244,10 @@ pkgs.runCommand "xray-config-test"
       pkgs.mihomo
       pkgs.sing-box
     ];
-    inherit fixtures;
+    fixturesFile = pkgs.writeText "xray-config-fixtures.json" fixtures;
     extended = lib.getExe extendedPackage;
   }
   ''
-    python3 ${./xray-config-test.py} "$fixtures"
+    python3 ${./xray-config-test.py} "$fixturesFile"
     touch "$out"
   ''
