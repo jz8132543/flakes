@@ -712,9 +712,11 @@ in
     # 1. Nix registry textfile exporter for node_exporter
     environment.etc."node-exporter-textfiles/nix-registry.prom".text = nixRegistryPromText;
 
-    # 2. Setup /run/prometheus-node-exporter directory and symlink nix-registry.prom
+    # 2. Setup textfile metric paths. Keep the root-owned directory read-only
+    # to node-exporter; grant the probe a dedicated writable subdirectory.
     systemd.tmpfiles.rules = [
       "d /run/prometheus-node-exporter 0755 root root -"
+      "d /run/prometheus-node-exporter/network-quality 0750 node-exporter node-exporter -"
       "L+ /run/prometheus-node-exporter/nix-registry.prom - - - - ${pkgs.writeText "nix-registry.prom" nixRegistryPromText}"
     ];
 
@@ -786,14 +788,19 @@ in
       description = "Probe Shanxi carrier TCP connectivity for node_exporter";
       serviceConfig = {
         Type = "oneshot";
+        User = "node-exporter";
+        Group = "node-exporter";
         ExecStart = "${pkgs.python3}/bin/python ${networkProbeScript}";
+        Environment = [
+          "NETWORK_QUALITY_OUTPUT=/run/prometheus-node-exporter/network-quality/network-quality.prom"
+        ];
         StateDirectory = "network-quality-probe";
         ProtectSystem = "strict";
         ProtectHome = true;
         CapabilityBoundingSet = [ "CAP_NET_RAW" ];
         AmbientCapabilities = [ "CAP_NET_RAW" ];
         PrivateTmp = true;
-        ReadWritePaths = [ "/run/prometheus-node-exporter" ];
+        ReadWritePaths = [ "/run/prometheus-node-exporter/network-quality" ];
         NoNewPrivileges = true;
       };
     };

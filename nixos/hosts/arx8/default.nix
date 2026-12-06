@@ -1,6 +1,5 @@
 {
   config,
-  lib,
   nixosModules,
   pkgs,
   ...
@@ -33,11 +32,19 @@ in
       nixosModules.optimize.brutal
       nixosModules.services.traefik
       nixosModules.optimize.dev
+      nixosModules.services.ziwei-doushu
       # nixosModules.services.microsocks
     ]
     ++ nixosModules.services."ai-local".all;
 
   optimize.brutal.target = "!cn";
+
+  desktop.caelestia.enable = true;
+  desktop.defaultSession = "hyprland";
+  desktop.loginManager = "greetd";
+  home-manager.users.tippy = {
+    programs.fluxdown.autostart = false;
+  };
 
   services.duet.enable = true;
   services.local-llm.workbench.enable = true;
@@ -50,11 +57,18 @@ in
     context = "32768";
     parallel = 1;
     vision = "no";
-    lowRam = "mmap";
     source = "huggingface";
+    lowRam = "mmap";
     downloadProxy = "http://127.0.0.1:7890";
     port = config.ports.strata;
     dataDir = "/mnt/games/AI/strata";
+  };
+
+  services.local-llm.settings.strataUltra = {
+    enable = true;
+    dataDir = "/mnt/games/AI/strata-ultra";
+    context = 8192;
+    proxy = "http://127.0.0.1:7890";
   };
 
   environment.desktop.dpi = 144;
@@ -85,125 +99,6 @@ in
       terminal-font: "DejaVu Sans Regular ${toString grubFontSize}"
     '';
   };
-  home-manager.users.tippy.programs.umbriel.settings.general.xwayland_native_resolution = true;
-  services.displayManager.noctalia-greeter.settings.output = {
-    scales = "eDP-1:1.5";
-    use_synced_settings = false;
-  };
-  home-manager.users.tippy.programs.umbriel.settings.output."eDP-1" = {
-    # Measured from this host's active display; other outputs retain auto detection.
-    mode = "2560x1600@240";
-    scale = 1.5;
-    hdr = "on";
-    workspaces = 4;
-  };
-  # Keep the SDR background available until the HDR client commits its first frame.
-  home-manager.users.tippy.programs.noctalia.settings.wallpaper.enabled =
-    lib.mkIf config.desktop.umbriel.enable true;
-  home-manager.users.tippy.systemd.user.services.hdr-wallpaper =
-    lib.mkIf config.desktop.umbriel.enable
-      {
-        Unit = {
-          Description = "Static BT.2020/PQ HDR wallpaper";
-          After = [
-            "umbriel.service"
-            "umbriel-session.target"
-            "noctalia.service"
-          ];
-          Wants = [ "noctalia.service" ];
-          PartOf = [ "umbriel-session.target" ];
-        };
-        Service = {
-          Type = "notify";
-          NotifyAccess = "main";
-          TimeoutStartSec = 30;
-          ExecStart = "${pkgs.hdr-wallpaper}/bin/hdr-wallpaper eDP-1 ${pkgs.wallpaper.hdr}/wallpaper-hdr.png";
-          ExecStartPost = "${config.programs.noctalia.package}/bin/noctalia msg config-set wallpaper.enabled false";
-          ExecStopPost = "-${config.programs.noctalia.package}/bin/noctalia msg config-set wallpaper.enabled true";
-          Restart = "on-failure";
-          RestartSec = 5;
-        };
-        Install.WantedBy = [ "umbriel-session.target" ];
-      };
-  home-manager.users.tippy.programs.noctalia.settings.lockscreen_widgets =
-    let
-      placement = {
-        placement_width = 1706.0;
-        placement_height = 1066.0;
-      };
-    in
-    {
-      widget_order = [
-        "lock-cpu"
-        "lock-network"
-        "lock-ram"
-        "lock-clock"
-        "lock-calendar"
-        "lockscreen-login-box@eDP-1"
-      ];
-      widget.lock-cpu = placement // {
-        cx = 317.0;
-        cy = 289.0;
-        box_width = 336.0;
-        box_height = 220.0;
-      };
-      widget.lock-network = placement // {
-        cx = 317.0;
-        cy = 533.0;
-        box_width = 336.0;
-        box_height = 220.0;
-      };
-      widget.lock-ram = placement // {
-        cx = 317.0;
-        cy = 777.0;
-        box_width = 336.0;
-        box_height = 220.0;
-      };
-      widget.lock-clock = placement // {
-        cx = 853.0;
-        cy = 533.0;
-        box_width = 672.0;
-        box_height = 708.0;
-        settings.background_opacity = 0.38;
-      };
-      widget.lock-calendar = placement // {
-        cx = 1389.0;
-        cy = 533.0;
-        box_width = 336.0;
-        box_height = 708.0;
-      };
-      widget."lockscreen-login-box@eDP-1" = placement // {
-        type = "login_box";
-        output = "eDP-1";
-        cx = 853.0;
-        cy = 815.0;
-        box_width = 608.0;
-        box_height = 80.0;
-        settings = {
-          layout = "compact";
-          show_session_buttons = false;
-          show_media = false;
-          show_media_controls = false;
-          show_weather = false;
-          show_login_button = false;
-          show_password_reveal = false;
-          show_unlock_hint = false;
-          show_caps_lock = false;
-          show_keyboard_layout = false;
-          center_password_text = true;
-          background_color = "surface_container";
-          background_opacity = 0.0;
-          background_radius = 24.0;
-          input_opacity = 0.25;
-          input_radius = 16.0;
-        };
-      };
-    };
-  # Noctalia uses nonblocking swaps; forced NVIDIA vblank stalls its Wayland event loop.
-  systemd.user.services.noctalia = lib.mkIf config.desktop.noctalia.enable {
-    environment.__GL_SYNC_TO_VBLANK = "0";
-  };
-
   services.mihomo.routing.proxyPublicSsh = true;
   mihomoKernel = "mihomo-smart";
   services.mihomo.subscription = {

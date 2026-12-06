@@ -63,6 +63,19 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    plasma-manager = {
+      url = "github:nix-community/plasma-manager/a19a2a029fa180911bd89c554dca1616e10f4c1d";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
+    caelestia-shell = {
+      url = "git+ssh://git@github.com/caelestia-dots/shell?rev=b67a32cb6b74ad29223f79c2fbf76fd30089064d";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    caelestia-dots = {
+      url = "github:caelestia-dots/caelestia/66125ba4c71072fe1a290f40c9656b7917b7a8c9";
+      flake = false;
+    };
     lix = {
       url = "github:lix-project/lix";
       inputs.nixpkgs.follows = "nixpkgs";

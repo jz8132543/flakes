@@ -32,9 +32,6 @@ let
       };
 in
 lib.mkIf (imFramework == "fcitx5") {
-  home.packages = with pkgs; [
-    qt6Packages.fcitx5-configtool
-  ];
 
   home.global-persistence.directories = [
     {
@@ -189,17 +186,11 @@ lib.mkIf (imFramework == "fcitx5") {
     force = true;
   };
 
-  # Use NixOS level input method configuration
-  home.sessionVariables = lib.mkMerge [
-    {
-      SDL_IM_MODULE = "fcitx";
-      XMODIFIERS = "@im=fcitx";
-      XIM = "fcitx";
-    }
-    {
-      # Native GTK uses the compositor's text-input path; Qt uses the addon.
-      # Terminal ASCII behavior is retained by the existing Rime/app policies.
-      QT_IM_MODULE = "fcitx";
-    }
-  ];
+  home.sessionVariables.XMODIFIERS = "@im=fcitx";
+
+  xdg.dataFile."applications/org.fcitx.Fcitx5.desktop" = {
+    source = "${osConfig.i18n.inputMethod.package}/share/applications/org.fcitx.Fcitx5.desktop";
+    force = true;
+  };
+
 }

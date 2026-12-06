@@ -502,10 +502,14 @@ let
 
     sniffer = {
       enable = true;
-      sniffing = [
-        "tls"
-        "http"
-      ];
+      sniff = {
+        TLS = {
+          ports = [ 443 ];
+        };
+        HTTP = {
+          ports = [ 80 ];
+        };
+      };
       skip-domain = [
         "*.${domain}"
         "*.ts"

@@ -137,6 +137,7 @@
       ollama-ui = 11435;
       llama-cpp = 11436;
       strata = 11437;
+      strata-ultra = 11438;
       reader = 4396;
       office = 13444;
       nextcloud-talk-hpb = 13445;
@@ -155,6 +156,7 @@
       prowlarr = 9696;
       bazarr = 6767;
       paseo = 6768;
+      ziwei-doushu = 6780;
       jellyseerr = 5055;
       qbittorrent = 8080;
       autobrr = 7474;

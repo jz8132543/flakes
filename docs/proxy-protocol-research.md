@@ -591,10 +591,10 @@ API Token 需要账号级 **Workers Scripts Edit** 权限，且账号范围需�
 - meow 对顶层 `udp` 发出忽略警告；该字段只在 named `listeners` 的特定类型下有意义。
 - TUN 的 `auto-redirect`、`auto-detect-interface`、`route-exclude-address` 和 `exclude-uid` 被 meow 明确警告后忽略。另有当前生成的 `exclude-interface`、`inet4_route_address`、`inet6_route_address` 不属于 meow 当前识别的字段。
 - DNS 的 `ipv6`、`prefer-ipv4` 和 GeoData 的 `mode`/`loader` 不被识别；`geox-url.geoip` 没有 meow 对应的 geoip.dat 消费者。
-- Mihomo `sniffer.sniffing: [tls, http]` 不能满足 meow 的格式；meow 要求 `sniffer.sniff.TLS/HTTP.ports`，否则开启 sniffer 会让配置测试失败。
+- Mihomo Smart 会对旧字段 `sniffing: [tls, http]` 发出弃用警告；当前 Mihomo 与 Mihomo Smart 均使用新字段 `sniffer.sniff.TLS/HTTP.ports`。meow 也要求该新格式。订阅生成器现从共同配置源生成新格式，因此 Mihomo、Smart 与 meow 三份订阅在嗅探部分保持一致。
 - Mihomo DNS nameserver 中使用 `#PROXY` 表示代理策略，与 meow 对加密 DNS `#` 后缀的 SNI 解释不同，meow 会警告并提示使用其 `?proxy=` 形式。meow 专用输出会把该语法转换为 `?proxy=PROXY`。GeoSite policy 的可用性还依赖 meow 找到相应数据库。
 
-因此服务端保留原有 `mihomo.yaml` 与 Smart 专用 `mihomo-smart.yaml`，另外生成并单独发布 `meow.yaml`。兼容部分以 `mihomoConfig` 为单一来源：代理节点、策略组及顺序、路由规则及顺序、监听端口、代理协议字段（包括 VLESS REALITY/XHTTP）、DNS upstream 地址与域名策略保持一致。只对 meow 明确不兼容/不支持的字段作转换：移除上述 TUN 排除/重定向键及 DNS/GeoData 未支持键；把 `#PROXY` DNS 路由标记改为 `?proxy=PROXY`；将 Mihomo `sniffing` 形式映射为 meow 的 `sniff.TLS/HTTP.ports`。不得把成功解析误当作 TUN 路由语义等价。特别是当前 Mihomo 的 UID/interface 排除和自动重定向策略未被 meow 等价承接，所以本次试验不授权切换运行内核或部署。
+因此服务端保留原有 `mihomo.yaml` 与 Smart 专用 `mihomo-smart.yaml`，另外生成并单独发布 `meow.yaml`。兼容部分以 `mihomoConfig` 为单一来源：代理节点、策略组及顺序、路由规则及顺序、监听端口、代理协议字段（包括 VLESS REALITY/XHTTP）、sniffer 新格式及 DNS upstream 地址与域名策略保持一致。只对 meow 明确不兼容/不支持的字段作转换：移除上述 TUN 排除/重定向键及 DNS/GeoData 未支持键；把 `#PROXY` DNS 路由标记改为 `?proxy=PROXY`。不得把成功解析误当作 TUN 路由语义等价。特别是当前 Mihomo 的 UID/interface 排除和自动重定向策略未被 meow 等价承接，所以本次试验不授权切换运行内核或部署。
 
 订阅回归检查分别使用真实二进制验证原生 Mihomo 的 `mihomo.yaml`、Mihomo Smart 的 `mihomo-smart.yaml` 和 meow 的 `meow.yaml`，均先在临时副本中替换 SOPS 占位凭据，再执行各自的配置测试命令。V2Ray 订阅是 `vless://` 分享 URI 文本，不是 Xray 服务端 JSON 配置；测试将 URI scheme、host、port、REALITY 与生成节点字段对照。Xray 服务端配置及 Mihomo → Xray/Extended 协议互通由独立的 `proxy-xhttp-test` 验证。应明确区分这几类检查，不将 URI 结构对照称为 Xray 内核解析。
 
