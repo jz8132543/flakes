@@ -85,7 +85,7 @@ let
     "nix.formatterPath" = "nixfmt";
 
     "window.restoreWindows" = "all";
-    "window.menuBarVisibility" = "toggle";
+    "window.menuBarVisibility" = "visible";
     "window.titleBarStyle" = "custom";
 
     "security.workspace.trust.enabled" = false;

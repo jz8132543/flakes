@@ -429,6 +429,13 @@ class PublishedSubscriptionTest(unittest.TestCase):
             "https://www.gstatic.com/generate_204",
         )
 
+    def test_weather_location_precedes_general_proxy_rules(self):
+        for key in ("PUBLISHED_MIHOMO_CONFIG", "PUBLISHED_MIHOMO_SMART_CONFIG", "PUBLISHED_MEOW_CONFIG"):
+            rules = yaml.safe_load(Path(os.environ[key]).read_text())["rules"]
+            for domain in ("api.beacondb.net", "ipwho.is", "api.open-meteo.com", "tilecache.rainviewer.com"):
+                with self.subTest(subscription=key, domain=domain):
+                    self.assertLess(rules.index(f"DOMAIN,{domain},DIRECT"), rules.index("GEOSITE,geolocation-!cn,PROXY"))
+
     def test_vless_uris_match_published_mihomo_nodes(self):
         document = yaml.safe_load(
             Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()

@@ -19,7 +19,6 @@ let
     {
       nativeClient = cfg.programs.ssh.package.drvPath;
       nativeServer = cfg.services.openssh.package.drvPath;
-      udpServer = cfg.programs.ssh.transport.package.drvPath;
       clientConfig = toString cfg.environment.etc."ssh/ssh_config".source;
       serverConfig = toString cfg.environment.etc."ssh/sshd_config".source;
       homeConfig = if home == null then null else toString home.home.file.".ssh/config".source;

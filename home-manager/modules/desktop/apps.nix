@@ -1,4 +1,5 @@
 {
+  inputs,
   lib,
   pkgs,
   osConfig,
@@ -160,59 +161,62 @@ in
     ./claude-code.nix
   ];
 
-  home.packages = with pkgs; [
-    shellScriptRunner
-    # Prefer the WPS-specific .wps type and register the missing OFD extension.
-    (pkgs.writeTextDir "share/mime/packages/wps-office-extra.xml" ''
-      <?xml version="1.0" encoding="UTF-8"?>
-      <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-        <mime-type type="application/wps-office.wps">
-          <comment>WPS Writer document</comment>
-          <sub-class-of type="application/vnd.ms-works"/>
-          <glob pattern="*.wps" weight="80"/>
-        </mime-type>
-        <mime-type type="application/wps-office.ofd">
-          <comment>Open Fixed-layout Document</comment>
-          <sub-class-of type="application/zip"/>
-          <glob pattern="*.ofd"/>
-        </mime-type>
-      </mime-info>
-    '')
-    telegram-desktop
-    ffmpeg
-    thunderbird
-    kdePackages.okular
-    # nur.repos.fym998.wpsoffice-cn-fcitx
-    # nur.repos.xddxdd.baidupcs-go
-    # nur.repos.xddxdd.wechat-uos
-    remmina
-    element-desktop
-    nheko
-    linux-wifi-hotspot
-    distrobox
-    man-pages
-    man-pages-posix
-    # APPS
-    # logseq (obsidian and zotero managed in their respective dedicated modules)
-    onlyoffice-desktopeditors
-    typst
-    tinymist
-    teamspeak6-client
-    mumble
-    jellyfin-desktop
-    wechat
-    antigravity-ide-fhs
-    codex
-    code-cursor
-    nur.repos.lonerOrz.trae
-    nur.repos.MCSeekeri.workbuddy
+  home.packages =
+    with pkgs;
+    [
+      shellScriptRunner
+      # Prefer the WPS-specific .wps type and register the missing OFD extension.
+      (pkgs.writeTextDir "share/mime/packages/wps-office-extra.xml" ''
+        <?xml version="1.0" encoding="UTF-8"?>
+        <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+          <mime-type type="application/wps-office.wps">
+            <comment>WPS Writer document</comment>
+            <sub-class-of type="application/vnd.ms-works"/>
+            <glob pattern="*.wps" weight="80"/>
+          </mime-type>
+          <mime-type type="application/wps-office.ofd">
+            <comment>Open Fixed-layout Document</comment>
+            <sub-class-of type="application/zip"/>
+            <glob pattern="*.ofd"/>
+          </mime-type>
+        </mime-info>
+      '')
+      telegram-desktop
+      inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.twilight
+      ffmpeg
+      thunderbird
+      kdePackages.okular
+      # nur.repos.fym998.wpsoffice-cn-fcitx
+      # nur.repos.xddxdd.baidupcs-go
+      # nur.repos.xddxdd.wechat-uos
+      remmina
+      element-desktop
+      linux-wifi-hotspot
+      distrobox
+      man-pages
+      man-pages-posix
+      # APPS
+      # logseq (obsidian and zotero managed in their respective dedicated modules)
+      onlyoffice-desktopeditors
+      typst
+      tinymist
+      teamspeak6-client
+      mumble
+      jellyfin-desktop
+      wechat
+      antigravity-ide-fhs
+      codex
+      code-cursor
+      nur.repos.lonerOrz.trae
+      nur.repos.MCSeekeri.workbuddy
 
-    gnome-connections
-    # CD/DVD Burning is configured system-wide via programs.k3b.
-    # kdePackages.k3b
-    # vcdimager
-    feishu
-  ];
+      gnome-connections
+      # CD/DVD Burning is configured system-wide via programs.k3b.
+      # kdePackages.k3b
+      # vcdimager
+      feishu
+    ]
+    ++ lib.optionals (osConfig.networking.hostName == "arx8") [ pkgs.cmcc-jtydn ];
   programs = {
     fluxdown.enable = true;
     # TODO
@@ -363,7 +367,7 @@ in
     antigravity-ide = {
       name = "Antigravity IDE";
       genericName = "Text Editor";
-      exec = "antigravity-ide --password-store=basic --remote-debugging-port=9000 %F";
+      exec = "antigravity-ide --password-store=kwallet6 --remote-debugging-port=9000 %F";
       icon = "antigravity-ide";
       terminal = false;
       categories = [
@@ -421,6 +425,9 @@ in
   };
   home.global-persistence = {
     directories = [
+      ".config/CMCC-JTYDN"
+      ".config/rustdesk"
+      ".local/share/cmcc-jtydn"
       ".local/share/TelegramDesktop"
       ".thunderbird"
       ".config/weixin"
@@ -436,6 +443,7 @@ in
       "Zotero"
       ".zotero"
       ".local/share/keyrings"
+      ".local/share/kwalletd"
       # google ai editor (antigravity)
       ".config/Antigravity"
       ".config/Antigravity IDE"

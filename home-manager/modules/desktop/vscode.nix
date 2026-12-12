@@ -1,34 +1,27 @@
 {
   lib,
   pkgs,
-  config,
   ...
 }:
-let
-  transport = config.programs.ssh.transport;
-  sshAdapter = pkgs.writeScriptBin "vscode-ssh-auto" (
-    "#!${pkgs.python3}/bin/python3\n"
-    +
-      builtins.replaceStrings
-        [ "@openssh@" "@tssh@" ]
-        [ "${pkgs.openssh}/bin/ssh" "${transport.clientPackage}/bin/tssh" ]
-        (builtins.readFile ./vscode-ssh-adapter.py)
-  );
-in
 {
   programs.vscode = {
     enable = true;
     # Chromium does not recognize Umbriel; keep credentials in GNOME Keyring.
     package = pkgs.vscode.override {
+      # Electron exports the X11 window's menu to the Plasma AppMenu registrar.
+      # commandLineArgs = "--password-store=gnome-libsecret" + lib.optionalString plasma " --ozone-platform=x11";
       commandLineArgs = "--password-store=gnome-libsecret";
     };
     profiles.default.extensions = with pkgs.vscode-extensions; [
       # TODO nix flake show broken due to IFD
       # ms-vscode.cpptools
     ];
-    profiles.default.userSettings."remote.SSH.path" = lib.mkIf (
-      transport.effectiveEnabled && transport.vscodeValidated
-    ) "${sshAdapter}/bin/vscode-ssh-auto";
+    profiles.default.userSettings = {
+      "window.menuBarVisibility" = "visible";
+      "window.titleBarStyle" = "custom";
+    };
+    profiles.default.enableUpdateCheck = false;
+    profiles.default.enableExtensionUpdateCheck = false;
   };
 
   home.activation.patchVSCodeServer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

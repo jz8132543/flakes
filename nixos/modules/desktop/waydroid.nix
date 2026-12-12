@@ -43,7 +43,7 @@ in
     };
     autostart = lib.mkOption {
       type = lib.types.bool;
-      default = true;
+      default = false;
       description = "Start the background Android session after logging into a Wayland desktop.";
     };
     imageType = lib.mkOption {

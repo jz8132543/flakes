@@ -16,7 +16,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
     };
+    nur-packages = {
+      url = "github:laishulu/nur-packages";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nixos-hardware.url = "github:nixos/nixos-hardware";
+    macos-kvm-nix.url = "github:aspauldingcode/macOS-kvm-nix";
+    # Keep the release's own nixpkgs so the kernel matches the signed binary cache.
+    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
     linux-surface = {
       url = "github:linux-surface/linux-surface";
       flake = false;
@@ -63,18 +70,24 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    plasma-manager = {
-      url = "github:nix-community/plasma-manager/a19a2a029fa180911bd89c554dca1616e10f4c1d";
+    zotero-pkg = {
+      url = "github:retorquere/zotero-pkg";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    zen-browser = {
+      url = "github:0xc000022070/zen-browser-flake/3fbf7eed3c215aba7a64e37d4e75a28538d080b8";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };
-    caelestia-shell = {
-      url = "git+ssh://git@github.com/caelestia-dots/shell?rev=b67a32cb6b74ad29223f79c2fbf76fd30089064d";
+    plasma-manager = {
+      url = "github:nix-community/plasma-manager";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
     };
-    caelestia-dots = {
-      url = "github:caelestia-dots/caelestia/66125ba4c71072fe1a290f40c9656b7917b7a8c9";
-      flake = false;
+    better-blur-dx = {
+      url = "github:xarblu/kwin-effects-better-blur-dx/v2.6.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.utils.follows = "flake-utils";
     };
     lix = {
       url = "github:lix-project/lix";
@@ -163,8 +176,11 @@
       url = "github:getpaseo/paseo";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    magpie = {
+      url = "github:yetone/magpie-releases";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     jailed-agents.url = "github:andersonjoseph/jailed-agents";
-    omp-flake.url = "github:cernoh/omp-flake";
     grimmory-flake = {
       url = "github:dnaq/booklore-flake";
       inputs.nixpkgs.follows = "nixpkgs";

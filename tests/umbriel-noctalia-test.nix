@@ -214,7 +214,6 @@ let
         noPlasmaEnabled =
           !cfg.services.desktopManager.plasma6.enable
           && !(home.programs ? plasma)
-          && !(home.xdg.configFile ? "autostart/plasma-manager-autostart.desktop")
           && !(home.xdg.configFile ? "plasma-workspace/env/mactahoe-paths.sh");
         gnomeRetired =
           !cfg.desktop.gnome.enable
@@ -335,7 +334,8 @@ let
           && cfg.i18n.inputMethod.type == "fcitx5"
           && cfg.i18n.inputMethod.fcitx5.waylandFrontend
           && cfg.environment.variables.XMODIFIERS == "@im=fcitx"
-          && home.home.sessionVariables.QT_IM_MODULE == "fcitx"
+          && !(home.home.sessionVariables ? GTK_IM_MODULE)
+          && !(home.home.sessionVariables ? QT_IM_MODULE)
           && lib.hasInfix "Font=Sans 10" home.xdg.configFile."fcitx5/conf/classicui.conf".text
           && lib.hasInfix "EnableFractionalScale=True" home.xdg.configFile."fcitx5/conf/classicui.conf".text
           && !(home.xdg.configFile ? "ibus/rime")
@@ -1436,7 +1436,9 @@ let
                 && !(variantHome.systemd.user.services ? "org.freedesktop.IBus.session.GNOME")
               else
                 variant.i18n.inputMethod.fcitx5.waylandFrontend
-                && variantHome.home.sessionVariables.QT_IM_MODULE == "fcitx"
+                && variant.environment.variables.XMODIFIERS == "@im=fcitx"
+                && !(variant.environment.variables ? GTK_IM_MODULE)
+                && !(variant.environment.variables ? QT_IM_MODULE)
                 && variantHome.xdg.dataFile."fcitx5/rime".recursive
                 && variantHome.systemd.user.services ? "vocotype-fcitx5-backend"
                 && lib.any (

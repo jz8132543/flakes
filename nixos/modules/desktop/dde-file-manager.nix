@@ -17,14 +17,6 @@ let
               'int code = fileUrl.path().endsWith(".sh", Qt::CaseInsensitive) ? 1 : DialogManagerInstance->showRunExcutableScriptDialog(fileUrl);'
         '';
       });
-      dtkwidget = prev.dtkwidget.overrideAttrs (old: {
-        postPatch = (old.postPatch or "") + ''
-          # Qt 6.12 does not export the private QFont shared-pointer destructor.
-          substituteInPlace src/widgets/dstyleoption.cpp \
-            --replace-fail 'const auto fontD = D_PRIVATE_MEMBER(font, QFont_d_tag{});' \
-              'const auto &fontD = D_PRIVATE_MEMBER(font, QFont_d_tag{});'
-        '';
-      });
     }
   );
 

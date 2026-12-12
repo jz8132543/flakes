@@ -5,6 +5,8 @@ in
 {
   imports = [ inputs.aagl.nixosModules.default ];
 
+  aagl.enableNixpkgsReleaseBranchCheck = false;
+
   # 启用原神专属启动器 (An Anime Game Launcher)
   programs.anime-game-launcher = {
     enable = true;

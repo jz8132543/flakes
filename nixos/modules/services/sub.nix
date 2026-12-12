@@ -375,9 +375,12 @@ let
       "DOMAIN-SUFFIX,dora.im,DIRECT"
       "DOMAIN-SUFFIX,kxy.ovh,DIRECT"
 
-      # Noctalia IP geolocation and weather: use the local public IP, not the proxy exit.
+      # Location lookups must see the local public IP, not the proxy exit.
       "DOMAIN,api.noctalia.dev,DIRECT"
+      "DOMAIN,api.beacondb.net,DIRECT"
+      "DOMAIN,ipwho.is,DIRECT"
       "DOMAIN,api.open-meteo.com,DIRECT"
+      "DOMAIN,tilecache.rainviewer.com,DIRECT"
       "DOMAIN,invite.linuxdo.org,DIRECT"
 
       # 拦截广告

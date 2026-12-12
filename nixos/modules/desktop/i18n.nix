@@ -44,6 +44,11 @@ in
   config = {
     time.timeZone = "Asia/Shanghai";
 
+    environment.variables = lib.mkIf (cfg.framework == "fcitx5") {
+      SDL_IM_MODULE = "fcitx";
+      XMODIFIERS = "@im=fcitx";
+    };
+
     environment.systemPackages = lib.mkIf (cfg.framework == "fcitx5") [
       config.i18n.inputMethod.package
     ];
@@ -62,6 +67,7 @@ in
     }
     // lib.optionalAttrs (cfg.framework == "fcitx5") {
       fcitx5 = {
+        waylandFrontend = true;
         addons = with pkgs; [
           fcitx5-gtk
           qt6Packages.fcitx5-qt

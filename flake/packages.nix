@@ -88,6 +88,7 @@
         mactahoe-wallpaper = mactahoe.wallpaper;
         wallpaper-hdr = pkgs.wallpaper.hdr;
         mactahoe-gdm = mactahoe.gdmTheme;
+        cmcc-jtydn = inputs.nur-packages.packages.${system}.cmcc-jtydn;
         inherit (localPackages)
           corplink-rs
           fluxdown
@@ -98,8 +99,6 @@
           komari-agent
           komari-theme-enhanced
           ssh-race
-          trzsz-ssh-auto
-          tsshd
           ziwei-doushu
           ;
       }

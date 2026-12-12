@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   osConfig,
@@ -8,59 +9,25 @@
 let
   profileDir = ".zotero/zotero/default";
   domain = osConfig.networking.domain;
-  # 统一 WebDAV 存储 Base URL：各组件独立划分子目录
-  baseUrl = "https://alist.${domain}/dav/onedrive";
-  papersDir = "${config.home.homeDirectory}/Storage/Papers";
   # 统一收拢到 ~/Storage 下：本地真实 SSD 目录，存放 SQLite 核心数据库
   zoteroDataDir = "${config.home.homeDirectory}/Storage/zotero";
 
-  # 途径 B 封装：命令行一键配置与验证工具
-  zoteroConfigDav = pkgs.writeShellApplication {
-    name = "zotero-config-dav";
-    runtimeInputs = with pkgs; [
-      coreutils
-      curl
-    ];
-    text = ''
-      PASSWORD_FILE="${config.sops.secrets."password".path}"
-      if [ ! -f "$PASSWORD_FILE" ]; then
-        echo "Error: Password file not found at $PASSWORD_FILE" >&2
-        exit 1
-      fi
-      PASSWORD="$(cat "$PASSWORD_FILE")"
-      DAV_URL="${baseUrl}/zotero"
-      DAV_USER="dav"
-      PROFILE_DIR="$HOME/${profileDir}"
-
-      mkdir -p "$PROFILE_DIR"
-
-      echo "==> [Zotero CLI] Configuring WebDAV settings..."
-      echo "    Endpoint: $DAV_URL"
-      echo "    User:     $DAV_USER"
-
-      # 1. 验证服务端连通性
-      echo "==> [Zotero CLI] Verifying WebDAV connection with AList..."
-      HTTP_CODE="$(curl -s -k -o /dev/null -w "%{http_code}" -u "$DAV_USER:$PASSWORD" -X PROPFIND -H "Depth: 1" "$DAV_URL/")"
-      if [ "$HTTP_CODE" = "207" ] || [ "$HTTP_CODE" = "200" ]; then
-        echo "==> [SUCCESS] Zotero WebDAV connection verified successfully (HTTP $HTTP_CODE)!"
-      else
-        echo "==> [WARNING] WebDAV returned HTTP $HTTP_CODE. Please verify network or storage."
-      fi
-
-      echo "==> Configuration complete."
-    '';
-  };
 in
 {
   sops.secrets = {
-    "password" = { };
+    "koofr/email" = { };
+    "koofr/password" = { };
     "openai_api_key" = { };
   };
 
-  # Zotero follows the locked nixpkgs revision; plugins are updated explicitly.
+  # Track upstream beta packaging; update with `nix flake update zotero-pkg`.
   home.packages = [
-    # pkgs.zotero # disabled due to build issue
-    zoteroConfigDav
+    inputs.zotero-pkg.packages.${pkgs.stdenv.hostPlatform.system}.zotero-beta
+  ];
+
+  home.global-persistence.directories = [
+    ".zotero"
+    "Storage/zotero"
   ];
 
   # 1. Zotero Profile 指向默认 profile
@@ -76,15 +43,7 @@ in
     Default=1
   '';
 
-  # 2. 声明式注入 Zotero 插件至 profile extensions 目录（零手动点击安装，开箱即用）
-  home.file = {
-    "${profileDir}/extensions/better-bibtex@iris-advies.com.xpi".source =
-      "${pkgs.zoteroPlugins.better-bibtex}/zotero-better-bibtex.xpi";
-    "${profileDir}/extensions/zoterogpt@polygon.org.xpi".source =
-      "${pkgs.zoteroPlugins.zotero-gpt}/zotero-gpt.xpi";
-  };
-
-  # 3. Zotero 全局首选项（通过 SOPS 模板动态注入 API Key 与 WebDAV 密码，每次启动自动生效）
+  # Preferences contain the GPT API key; WebDAV credentials use Zotero's keystore.
   sops.templates."zotero-user-prefs" = {
     content = ''
       // ── 界面语言：纯正简体中文 ──
@@ -107,22 +66,27 @@ in
       user_pref("extensions.zotero.useDataDir", true);
       user_pref("extensions.zotero.dataDir", "${zoteroDataDir}");
 
-      // ── 核心设计：链接附件基准目录（论文在物理上只在挂载目录 ${papersDir} 存一份纯 PDF）──
-      user_pref("extensions.zotero.baseAttachmentPath", "${papersDir}");
+      // Do not configure linked attachments against a FUSE mount. Existing linked
+      // attachments remain application-owned and require explicit migration.
 
       // ── 核心端点重定向：直连自建 Altero 数据同步服务（末尾斜杠严格保留）──
       user_pref("extensions.zotero.api.url", "https://zotero.${domain}/");
       user_pref("extensions.zotero.streaming.url", "wss://zotero.${domain}/stream");
 
-      // ── 附件物理单副本：关闭 Zotero 内置冗余上传，全量交由 ~/Storage/Papers 按需流式挂载 ──
-      user_pref("extensions.zotero.sync.storage.enabled", false);
+      // Stored personal-library attachments use Koofr directly, independently of FUSE.
+      // Existing linked attachments remain linked and are not migrated automatically.
+      user_pref("extensions.zotero.sync.storage.enabled", true);
+      user_pref("extensions.zotero.sync.storage.protocol", "webdav");
+      user_pref("extensions.zotero.sync.storage.scheme", "https");
+      user_pref("extensions.zotero.sync.storage.url", "app.koofr.net/dav/Koofr");
+      user_pref("extensions.zotero.sync.storage.downloadMode.personal", "on-demand");
       user_pref("extensions.zotero.sync.auto", true);
 
       // ── 插件自动化配置（免弹窗信任与自启动）──
       user_pref("extensions.autoDisableScopes", 0);
       user_pref("extensions.enabledScopes", 15);
-      user_pref("extensions.update.enabled", false);
-      user_pref("extensions.update.autoUpdateDefault", false);
+      user_pref("extensions.update.enabled", true);
+      user_pref("extensions.update.autoUpdateDefault", true);
 
       // ── Better BibTeX 自动化首选项 ──
       user_pref("extensions.zotero.translators.better-bibtex.citekeyFormat", "[auth:lower][year][veryshorttitle:lower]");
@@ -136,41 +100,63 @@ in
       user_pref("extensions.zotero.zoterogpt.api.protocol", "openai-chat");
       user_pref("extensions.zotero.zoterogpt.prompt.system", "You are a large language model serving Zotero plugin called Awesome GPT. You can directly output markdown language. Output language is Simplified Chinese.");
     '';
-    path = "${profileDir}/user.js";
+    path = "${config.home.homeDirectory}/${profileDir}/user.js";
   };
 
-  # 4. Zotero WebDAV 凭据（自动写入 Mozilla logins.json）
-  sops.templates."zotero-logins" = {
-    content = builtins.toJSON {
-      nextId = 2;
-      logins = [
-        {
-          id = 1;
-          hostname = "chrome://zotero";
-          httpRealm = "Zotero Storage Server";
-          formSubmitURL = null;
-          usernameField = "";
-          passwordField = "";
-          encryptedUsername = "";
-          encryptedPassword = "";
-          guid = "{b20c9103-a717-428e-b880-0f8724ae11ad}";
-          encType = 0;
-          timeCreated = 1726000000000;
-          timeLastUsed = 1726000000000;
-          timePasswordChanged = 1726000000000;
-          timesUsed = 1;
-          username = "dav";
-          password = config.sops.placeholder."password";
-        }
-      ];
-      potentiallyVulnerablePasswords = [ ];
-      dismissedBreachAlerts = [ ];
-    };
-    path = "${profileDir}/logins.json";
-  };
+  # Run this once in Zotero's Tools > Developer > Run JavaScript (async).
+  # No password preference/CLI exists upstream. Let Zotero own its OS keystore;
+  # never overwrite logins.json/key4.db or put credentials in generated JS.
+  xdg.dataFile."zotero/koofr-credentials.js".text = ''
+    if (Zotero.Sync.Runner.syncInProgress) {
+      throw new Error("Wait for synchronization to finish before importing credentials.");
+    }
+    const wasAutomatic = Zotero.Prefs.get("sync.auto");
+    Zotero.Prefs.set("sync.auto", false);
+    try {
+      const username = (await Zotero.File.getContentsAsync(${
+        builtins.toJSON config.sops.secrets."koofr/email".path
+      })).replace(/[\r\n]+$/, "");
+      const password = (await Zotero.File.getContentsAsync(${
+        builtins.toJSON config.sops.secrets."koofr/password".path
+      })).replace(/[\r\n]+$/, "");
+      if (!username || !password || /[\r\n\0]/.test(username + password)) {
+        throw new Error("Missing or invalid Koofr credentials.");
+      }
+      Zotero.Prefs.set("sync.storage.username", username);
+      const controller = Zotero.Sync.Runner.getStorageController("webdav");
+      controller.clearCachedCredentials();
+      await controller.setPassword(password);
+      controller.verified = false;
+      return "Credentials imported. Reopen Sync settings and verify the server.";
+    } finally {
+      Zotero.Prefs.set("sync.auto", wasAutomatic);
+    }
+  '';
 
   home.activation.initZoteroProfile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     ${pkgs.coreutils}/bin/mkdir -p "$HOME/${profileDir}/extensions"
     ${pkgs.coreutils}/bin/mkdir -p "${zoteroDataDir}"
   '';
+
+  # Seed writable plugins only when absent, after HM removes its old store links.
+  # Zotero owns subsequent updates; rebuilds must not downgrade updated plugins.
+  home.activation.seedZoteroPlugins = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+    lib.concatMapStringsSep "\n"
+      (plugin: ''
+        target=${lib.escapeShellArg "${config.home.homeDirectory}/${profileDir}/extensions/${plugin.id}.xpi"}
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          run ${pkgs.coreutils}/bin/install -m 0600 ${lib.escapeShellArg plugin.source} "$target"
+        fi
+      '')
+      [
+        {
+          id = "better-bibtex@iris-advies.com";
+          source = "${pkgs.zoteroPlugins.better-bibtex}/zotero-better-bibtex.xpi";
+        }
+        {
+          id = "zoterogpt@polygon.org";
+          source = "${pkgs.zoteroPlugins.zotero-gpt}/zotero-gpt.xpi";
+        }
+      ]
+  );
 }

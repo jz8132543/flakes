@@ -45,7 +45,6 @@ in
         "--cpus=${cfg.container.cpus}"
       ]
       ++ lib.optional (!cfg.network.enable) "--add-host=${config.services.new-api.domain}:host-gateway";
-      labels."io.containers.autoupdate" = "disabled";
       log-driver = "journald";
     };
     systemd.services.podman-openhands = {

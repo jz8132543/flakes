@@ -19,6 +19,7 @@ in
   imports = [
     (import nixosModules.services.office { })
     ./secrets.nix
+    ./koofr.nix
   ];
 
   options.services.nextcloud-cluster.core = {

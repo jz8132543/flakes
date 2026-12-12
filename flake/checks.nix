@@ -19,6 +19,13 @@ let
     lib.mapAttrsToList getHostToplevel config.flake.nixosConfigurations
   );
   fra0Pkgs = config.flake.nixosConfigurations.fra0.pkgs;
+  koofrTest = {
+    "x86_64-linux"."koofr-test" = import ../tests/koofr-test.nix {
+      inherit inputs;
+      configurations = config.flake.nixosConfigurations;
+      pkgs = config.flake.nixosConfigurations.arx8.pkgs;
+    };
+  };
   rustdeskClusterTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."rustdesk-cluster-test" =
       import ../tests/rustdesk-cluster-test.nix
@@ -84,7 +91,7 @@ let
       let
         results = lib.genAttrs [ "arx8" "surface" ] (
           name:
-          lib.genAttrs [ "umbriel" "gnome" "hyprland" ] (
+          lib.genAttrs [ "umbriel" "gnome" ] (
             session:
             let
               host = config.flake.nixosConfigurations.${name}.extendModules {
@@ -129,6 +136,30 @@ let
       hostPackages = config.flake.nixosConfigurations.arx8.config.environment.systemPackages;
     };
   };
+  arx8KernelTest."x86_64-linux"."arx8-kernel-test" =
+    let
+      host = config.flake.nixosConfigurations.arx8;
+      kernel = host.config.boot.kernelPackages.kernel;
+      upstream = inputs.nix-cachyos-kernel.packages.x86_64-linux.linux-cachyos-bore-lto-zen4;
+    in
+    assert lib.assertMsg (
+      kernel.drvPath == upstream.drvPath
+    ) "arx8 must use the cacheable upstream BORE LTO Zen 4 kernel";
+    assert host.config.hardware.nvidia.open;
+    host.pkgs.runCommand "arx8-kernel-test"
+      {
+        nativeBuildInputs = [ host.pkgs.kmod ];
+        moduleTree = host.config.system.modulesTree;
+        release = kernel.modDirVersion;
+      }
+      ''
+        for module in nvidia nvidia_drm nvidia_modeset nvidia_uvm legion_laptop brutal v4l2loopback; do
+          vermagic=$(modinfo -b "$moduleTree" -k "$release" -F vermagic "$module")
+          test "''${vermagic%% *}" = "$release"
+        done
+        test "$(modinfo -b "$moduleTree" -k "$release" -F license nvidia)" = "Dual MIT/GPL"
+        touch "$out"
+      '';
   gpuStorageConfigTest = {
     "x86_64-linux"."gpu-storage-config-test" =
       fra0Pkgs.runCommand "gpu-storage-config-test"
@@ -443,79 +474,6 @@ let
         ''
     );
   };
-  tsshTest = {
-    "${fra0Pkgs.stdenv.hostPlatform.system}"."tssh-auto-test" = import ../tests/tssh-auto-test.nix {
-      pkgs = fra0Pkgs;
-    };
-  };
-  tsshPolicyTest = {
-    "${fra0Pkgs.stdenv.hostPlatform.system}"."tssh-policy-test" =
-      let
-        results = lib.mapAttrs (
-          name: host:
-          let
-            cfg = host.config;
-            transport = cfg.programs.ssh.transport;
-            enabled = !(builtins.elem name transport.excludedHosts);
-            marker = cfg.services.openssh.settings.VersionAddendum or null;
-            packages = map toString cfg.environment.systemPackages;
-            home = cfg.home-manager.users.tippy;
-            tsshSettings = home.xdg.configFile."tssh/tssh.conf" or { enable = false; };
-            tsshProfile = home.xdg.configFile."tssh/ssh_config" or { enable = false; };
-          in
-          {
-            inherit (transport) excludedHosts;
-            valid =
-              transport.enable
-              && transport.effectiveEnabled == enabled
-              && cfg.programs.ssh.package.pname == "openssh"
-              && cfg.services.openssh.package.pname == "openssh"
-              && !cfg.services.logind.settings.Login.KillUserProcesses
-              && (
-                !(cfg.environment.minimal or false)
-                || (
-                  cfg.systemd.services.systemd-logind.reloadIfChanged
-                  &&
-                    builtins.elem cfg.environment.etc."systemd/logind.conf".source
-                      cfg.systemd.services.systemd-logind.restartTriggers
-                )
-              )
-              && builtins.elem 22 cfg.services.openssh.ports
-              && builtins.elem cfg.ports.ssh cfg.services.openssh.ports
-              && (marker == "tsshd-kcp-auto-v1") == enabled
-              && builtins.elem (toString transport.package) packages == enabled
-              && builtins.elem transport.udpPortRange cfg.networking.firewall.allowedUDPPortRanges == enabled
-              && (
-                if enabled then
-                  lib.hasInfix "FuzzyHostSelection = no" tsshSettings.text
-                  && lib.hasInfix "ConfigPath = ${home.xdg.configHome}/tssh/ssh_config" tsshSettings.text
-                  && lib.hasInfix "UserKnownHostsFile none" tsshProfile.text
-                  && lib.hasInfix "CanonicalizeHostname no" tsshProfile.text
-                  && home.programs.ssh.settings."*".data.userKnownHostsFile == "/dev/null"
-                else
-                  !tsshSettings.enable && !tsshProfile.enable
-              );
-          }
-        ) config.flake.nixosConfigurations;
-      in
-      assert lib.assertMsg (lib.all (result: result.valid) (
-        builtins.attrValues results
-      )) "SSH transport policy does not preserve OpenSSH or the host exception list";
-      fra0Pkgs.runCommand "tssh-policy-test" { result = builtins.toJSON results; } ''
-        printf '%s\n' "$result" > "$out"
-      '';
-  };
-  tsshAdapterTest = {
-    "${fra0Pkgs.stdenv.hostPlatform.system}"."tssh-adapter-test" =
-      fra0Pkgs.runCommand "tssh-adapter-test" { nativeBuildInputs = [ fra0Pkgs.python3 ]; }
-        ''
-          mkdir -p tests home-manager/modules/desktop
-          cp ${../tests/test-vscode-ssh-adapter.py} tests/test-vscode-ssh-adapter.py
-          cp ${../home-manager/modules/desktop/vscode-ssh-adapter.py} home-manager/modules/desktop/vscode-ssh-adapter.py
-          python3 -B tests/test-vscode-ssh-adapter.py
-          touch "$out"
-        '';
-  };
   hostIndependenceTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."host-independence-test" =
       let
@@ -671,7 +629,7 @@ let
       in
       assert cfg.services.new-api.enable && !(cfg.services.ai.litellm.enable or false);
       assert !(builtins.hasAttr "litellm" cfg.virtualisation.oci-containers.containers);
-      assert cfg.services.new-api.domain == "api.dora.im";
+      assert cfg.services.new-api.domain == "metapi.dora.im";
       assert host.options.services.new-api.chatCompletionsToResponses.default == { };
       assert policy.enable && policy.allChannels;
       assert policy.channelIds == [ ] && policy.channelTypes == [ ];
@@ -785,6 +743,88 @@ let
         python3 -B tests/test-workbuddy2api-hub.py -v
         touch "$out"
       '';
+  };
+  magpieTest = {
+    "${fra0Pkgs.stdenv.hostPlatform.system}"."magpie-gateway-test" =
+      let
+        cfg = config.flake.nixosConfigurations.fra0.config;
+        gateway = cfg.services.magpie;
+        service = cfg.systemd.services.magpie;
+        contextDefaults = cfg.systemd.services.magpie-context-defaults;
+        containers = cfg.virtualisation.oci-containers.containers;
+        proxy = cfg.services.traefik.proxies.magpie;
+      in
+      assert lib.assertMsg
+        (
+          gateway.enable
+          && gateway.domain == "api.dora.im"
+          && gateway.passwordSecretKey == "password"
+          && gateway.defaultModelContextWindow == 1048576
+          && !(containers ? magpie)
+          && !(containers ? metapi)
+          && !(cfg.ports ? metapi)
+          && !(cfg.systemd.services ? podman-magpie)
+          && !(cfg.systemd.services ? podman-metapi)
+          && service.serviceConfig.User == "magpie"
+          && service.serviceConfig.StandardOutput == "null"
+          && service.environment.MAGPIE_PUBLIC_URL == "https://${gateway.domain}"
+          && service.environment.MAGPIE_WEB_URL == "https://${gateway.domain}"
+          && service.environment.MAGPIE_ADDR == "127.0.0.1:3425"
+          && lib.hasPrefix "password:" service.serviceConfig.LoadCredential
+          && contextDefaults.serviceConfig.Type == "oneshot"
+          && builtins.elem "magpie.service" contextDefaults.after
+          && builtins.elem "magpie.service" contextDefaults.partOf
+          && proxy.rule == "Host(`${gateway.domain}`)"
+          && proxy.target == "http://${gateway.web.bind}:${toString gateway.web.port}"
+          && builtins.elem "https://${gateway.domain}/manifest.json" cfg.services.cluster-monitoring.server.publicEndpoints
+          && builtins.elem "https://metapi.dora.im/" cfg.services.cluster-monitoring.server.publicEndpoints
+          && builtins.elem gateway.dataDir cfg.environment.global-persistence.directories
+          && builtins.elem gateway.dataDir cfg.services.restic.backups.borgbase.paths
+        )
+        "Magpie must serve api.dora.im natively via magpie-cli with doubled SOPS password, loopback binding, and persistent data";
+      fra0Pkgs.runCommand "magpie-gateway-test"
+        {
+          startScript = service.serviceConfig.ExecStart;
+        }
+        ''
+          test -x "$startScript"
+          grep -q -- '--web=127.0.0.1:${toString gateway.web.port}' "$startScript"
+
+          # Verify start script doubles SOPS password (>=16 chars), rejects empty/short/invalid-charset values without echoing secrets.
+          workdir="$(mktemp -d)"
+          mkdir -p "$workdir/creds" "$workdir/bin"
+          cat > "$workdir/bin/mock-magpie" <<'EOF'
+          #!/bin/sh
+          if [ "$1" = "lan" ]; then exit 0; fi
+          printf 'MAGPIE_WEB_KEY=%s\n' "$MAGPIE_WEB_KEY" > "$MOCK_OUT"
+          EOF
+          chmod +x "$workdir/bin/mock-magpie"
+
+          sed "s|${lib.getExe gateway.package}|$workdir/bin/mock-magpie|g" "$startScript" > "$workdir/start.sh"
+          chmod +x "$workdir/start.sh"
+
+          export CREDENTIALS_DIRECTORY="$workdir/creds"
+          export MOCK_OUT="$workdir/out"
+
+          : > "$CREDENTIALS_DIRECTORY/password"
+          if "$workdir/start.sh" 2>"$workdir/err"; then exit 1; fi
+          grep -q "is empty" "$workdir/err"
+
+          printf 'short7\n' > "$CREDENTIALS_DIRECTORY/password"
+          if "$workdir/start.sh" 2>"$workdir/err"; then exit 1; fi
+          grep -q "at least 16 characters" "$workdir/err"
+          ! grep -q "short7" "$workdir/err"
+
+          printf 'bad!char!123\n' > "$CREDENTIALS_DIRECTORY/password"
+          if "$workdir/start.sh" 2>"$workdir/err"; then exit 1; fi
+          grep -q "at least 16 characters" "$workdir/err"
+          ! grep -q "bad!char" "$workdir/err"
+
+          printf 'pass1234\r\n' > "$CREDENTIALS_DIRECTORY/password"
+          "$workdir/start.sh"
+          test "$(cat "$MOCK_OUT")" = "MAGPIE_WEB_KEY=pass1234pass1234"
+          touch "$out"
+        '';
   };
   dn42ModuleTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."dn42-module-test" =
@@ -901,6 +941,10 @@ let
       in
       assert lib.elem false cu.services.smartdns.settings.dualstack-ip-selection;
       assert lib.elem false arx8.services.smartdns.settings.dualstack-ip-selection;
+      assert cu.services.tailscalePeerRelay.enable && cu.services.tailscalePeerRelay.port == 50565;
+      assert lib.hasInfix "udp dport { 3478, 41641, 41642, 50565 }"
+        arx8.networking.nftables.tables.overlay-underlay-isolation.content;
+      assert lib.hasInfix "tailscale set --relay-server-port=50565" script;
       assert service.serviceConfig.Restart == "always";
       assert lib.hasInfix "while true" script;
       assert lib.hasInfix "NeedsLogin|NoState" script;
@@ -938,17 +982,23 @@ let
         hm = cfg.home-manager.users.tippy;
         packages = map lib.getName cfg.environment.systemPackages;
         homePackages = map lib.getName hm.home.packages;
+        pkgs = config.flake.nixosConfigurations.arx8.pkgs;
         hermes = hm.services.hermes-agent;
         paseo = cfg.services.paseo;
         paseoService = cfg.systemd.services.paseo;
         paseoProviders = paseo.settings.agents.providers;
         strata = cfg.systemd.services.strata;
         strataRunConfig = cfg.systemd.services.strata.preStart;
-        ompModels = hm.home.file.".omp/agent/models.yml".source;
+        piSettings = builtins.fromJSON (
+          builtins.unsafeDiscardStringContext hm.home.file.".pi/agent/settings.json".text
+        );
+        piLlamaSwapExtension = builtins.elemAt piSettings.extensions 1;
+        piLlamaSwapExtensionText = builtins.readFile ../home-manager/modules/tippy/config.nix;
+        piAuthSeed = builtins.unsafeDiscardStringContext hm.home.activation.seedPiNewApiCredential.data;
       in
       assert cfg.services.local-llm.workbench.enable;
-      assert lib.elem "omp" packages;
-      assert lib.elem ".omp" cfg.environment.global-persistence.user.directories;
+      assert !(lib.elem "omp" packages);
+      assert lib.elem "pi" packages;
       assert !(lib.elem "cc-switch" homePackages);
       assert hermes.enable && hermes.gateway.enable;
       assert hermes.settings.providers.new-api.api == "https://api.dora.im/v1";
@@ -963,38 +1013,82 @@ let
       assert paseo.relay.enable && paseo.relay.mode == "hosted" && paseo.inheritUserEnvironment;
       assert paseo.settings.daemon.listen == "0.0.0.0:${toString cfg.ports.paseo}";
       assert paseo.settings.features.webUi.enabled;
-      assert paseoProviders.omp.enabled && paseoProviders.omp.command == [ "omp" ];
       assert lib.all (provider: !paseoProviders.${provider}.enabled) [
         "claude"
         "codex"
         "copilot"
         "opencode"
-        "pi"
       ];
+      assert paseoProviders.pi.enabled;
+      assert !(lib.elem "pi-coding-agent" packages);
+      assert lib.elem ".pi" hm.home.global-persistence.directories;
+      assert builtins.length piSettings.extensions == 2;
+      assert lib.hasInfix "registerProvider(\"strata\"" piLlamaSwapExtensionText;
+      assert lib.hasInfix "async refreshModels({ signal })" piLlamaSwapExtensionText;
+      assert lib.hasInfix "{ signal }," piLlamaSwapExtensionText;
+      assert lib.hasInfix "127.0.0.1:" piLlamaSwapExtensionText;
+      assert lib.hasInfix "/v1/models" piLlamaSwapExtensionText;
+      assert cfg.services.llama-swap.port == 8080;
+      assert lib.hasInfix "https://api.dora.im"
+        hm.home.file.".pi/agent/extension-settings/provider-newapi.json".text;
+      assert lib.hasInfix "!cat /run/pi/new-api-key" piAuthSeed;
+      assert lib.hasInfix ".\"new-api\" //=" piAuthSeed;
+      assert lib.hasInfix "install -d -m 700" piAuthSeed;
+      assert lib.hasInfix "chmod 600" piAuthSeed;
+      assert !(paseoProviders.pi ? additionalModels);
       assert paseoService.serviceConfig.User == "tippy";
       assert lib.elem "multi-user.target" paseoService.wantedBy;
       assert lib.elem "home-manager-tippy.service" paseoService.requires;
       assert lib.elem "home-manager-tippy.service" paseoService.after;
-      assert lib.elem "home-tippy-.omp.mount" paseoService.requires;
+      assert lib.elem "home-tippy-.pi.mount" paseoService.requires;
       assert lib.elem "/var/lib/paseo" paseoService.unitConfig.RequiresMountsFor;
       assert lib.elem cfg.ports.paseo cfg.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
-      assert lib.elem "multi-user.target" strata.wantedBy;
-      assert lib.elem "strata-model-prepare.service" strata.requires;
       assert
-        builtins.match ".*lazy_load.*idle_unload_s.*600.*host.*0.0.0.0.*allowed_hosts.*arx8.ts.*" strataRunConfig
-        != null;
-      assert builtins.match ".*run-iq3_xxs.sh.*" strata.script != null;
-      assert lib.hasInfix "openai-models-list" (builtins.readFile ompModels);
-      assert lib.hasInfix "http://127.0.0.1:${toString cfg.ports.strata}/v1" (
-        builtins.readFile ompModels
-      );
-      assert lib.hasInfix "contextWindow: 32768" (builtins.readFile ompModels);
-      assert lib.hasInfix "maxTokens: 8192" (builtins.readFile ompModels);
-      assert lib.any (
-        model: model.id == "strata/qwen3.8-flash-next-iq3_xxs" && model.isDefault
-      ) paseoProviders.omp.additionalModels;
+        !cfg.services.local-llm.settings.strata.enable
+        || (
+          lib.elem "multi-user.target" strata.wantedBy
+          && lib.elem "strata-model-prepare.service" strata.requires
+          &&
+            builtins.match ".*lazy_load.*idle_unload_s.*600.*host.*0.0.0.0.*allowed_hosts.*arx8.ts.*" strataRunConfig
+            != null
+          && builtins.match ".*run-iq3_xxs.sh.*" strata.script != null
+        );
+      assert (cfg.services.local-llm.settings.strata.enable || !(lib.elem "strata-runtime" packages));
+      assert (!cfg.services.local-llm.settings.strataUltra.enable || lib.elem "strata-terminal" packages);
+      assert cfg.nix.settings.connect-timeout == 2;
+      assert cfg.nix.settings.download-attempts >= 8;
+      assert cfg.nix.settings.http-connections <= 8;
+      assert cfg.nix.settings.max-substitution-jobs <= 16;
+      assert !cfg.nix.settings.fallback;
+      assert !(lib.elem "https://cache.nixos.org" cfg.nix.settings.substituters);
+      assert lib.elem "https://cache.nixos.org/" cfg.nix.settings.substituters;
+      assert lib.elem "https://cache.lix.systems?priority=80" cfg.nix.settings.substituters;
+      assert lib.elem "https://cache.nixos-cuda.org" cfg.nix.settings.extra-substituters;
+      assert lib.elem "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M="
+        cfg.nix.settings.extra-trusted-public-keys;
+      assert lib.elem "https://cache.lantian.pub/lantian" cfg.nix.settings.extra-substituters;
+      assert lib.elem "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
+        cfg.nix.settings.extra-trusted-public-keys;
+      assert lib.hasInfix "--port ${toString cfg.ports.strata-ultra}"
+        cfg.systemd.services.strata-ultra.script;
       assert !(lib.elem cfg.ports.paseo cfg.networking.firewall.allowedTCPPorts);
-      config.flake.nixosConfigurations.arx8.pkgs.runCommand "ai-agent-config-test" { } "touch $out";
+      pkgs.runCommand "ai-agent-config-test"
+        {
+          nativeBuildInputs = [
+            pkgs.jq
+          ];
+        }
+        ''
+          extension=$(jq -er '.extensions[0]' ${hm.home.file.".pi/agent/settings.json".source})
+          test -f "$extension"
+          jq -e '.name == "pi-provider-newapi"' "$(dirname "$extension")/package.json" >/dev/null
+
+          grep -q 'registerProvider("strata"' ${piLlamaSwapExtension}
+          grep -q 'async refreshModels({ signal })' ${piLlamaSwapExtension}
+          grep -q 'http://127.0.0.1:${toString cfg.services.llama-swap.port}/v1/models' \
+            ${piLlamaSwapExtension}
+          touch "$out"
+        '';
   };
   tcpBrutalRoutingTest = {
     "${fra0Pkgs.stdenv.hostPlatform.system}"."tcp-brutal-routing-test" =
@@ -1082,10 +1176,64 @@ let
           '';
         };
   };
+  komariAgentStartupTest = {
+    "x86_64-linux"."komari-agent-startup-test" =
+      let
+        pkgs = config.flake.nixosConfigurations.arx8.pkgs;
+        fakeAgent = pkgs.writeShellScriptBin "komari-agent" ''
+          set -euo pipefail
+          config="$(dirname "$0")/auto-discovery.json"
+          if [[ -f "$config" ]]; then
+            test "$(<"$config")" = test-registration
+          else
+            printf '%s\n' test-registration > "$config"
+          fi
+        '';
+        module = import ../nixos/modules/base/komari-agent.nix {
+          inherit lib;
+          pkgs = pkgs // {
+            komari-agent = fakeAgent;
+          };
+          config = {
+            services.komariAgent = {
+              enable = true;
+              endpoint = "http://unused.invalid";
+              reportInterval = 15;
+            };
+            sops.secrets."komari/agent-auto-discovery-key".path = "/unused";
+          };
+        };
+        start = module.config.content.systemd.services.komari-agent.serviceConfig.ExecStart;
+      in
+      pkgs.runCommand "komari-agent-startup-test" { } ''
+        export RUNTIME_DIRECTORY="$TMPDIR/runtime"
+        export STATE_DIRECTORY="$TMPDIR/state"
+        export CREDENTIALS_DIRECTORY="$TMPDIR/credentials"
+        mkdir -m700 "$RUNTIME_DIRECTORY" "$STATE_DIRECTORY" "$CREDENTIALS_DIRECTORY"
+        printf '%s\n' test-key > "$CREDENTIALS_DIRECTORY/agent-auto-discovery-key"
+        umask 0077
+        ${start}
+        test -L "$RUNTIME_DIRECTORY/auto-discovery.json"
+        test -s "$STATE_DIRECTORY/auto-discovery.json"
+        test "$(stat -c %a "$STATE_DIRECTORY/auto-discovery.json")" = 600
+        before="$(stat -c '%i:%Y:%Z' "$STATE_DIRECTORY/auto-discovery.json")"
+        rm -r "$RUNTIME_DIRECTORY"
+        mkdir -m700 "$RUNTIME_DIRECTORY"
+        ${start}
+        test "$before" = "$(stat -c '%i:%Y:%Z' "$STATE_DIRECTORY/auto-discovery.json")"
+        : > "$CREDENTIALS_DIRECTORY/agent-auto-discovery-key"
+        if ${start}; then
+          echo 'Empty credentials must fail startup' >&2
+          exit 1
+        fi
+        touch "$out"
+      '';
+  };
 in
 {
   flake.checks = lib.foldr lib.recursiveUpdate { } [
     hostToplevels
+    koofrTest
     livekitSuiteTest
     rustdeskClusterTest
     desktopEvaluationTest
@@ -1093,6 +1241,7 @@ in
     fluxdownConfigTest
     homepageConfigTest
     bitwigPackageTest
+    arx8KernelTest
     gpuStorageConfigTest
     waydroidConfigTest
     umbrielNoctaliaTest
@@ -1106,14 +1255,12 @@ in
     mactahoeFirefoxTest
     mactahoeStartupAssetsTest
     rimeStateTest
-    tsshTest
-    tsshPolicyTest
-    tsshAdapterTest
     hostIndependenceTest
     grafanaRuntimeHostsTest
     aiAuthenticationTest
     newApiResponsesPolicyTest
     workbuddyTest
+    magpieTest
     dn42ModuleTest
     dn42SdwanTest
     tailscaleRecoveryTest
@@ -1121,5 +1268,6 @@ in
     aiAgentConfigTest
     tcpBrutalRoutingTest
     antiBalloonUserspaceTest
+    komariAgentStartupTest
   ];
 }

@@ -24,6 +24,7 @@
     wpsoffice-cn
     dvdplusrwtools
     peazip
+    rustdesk
     # mihomo-party
   ];
   environment.shellAliases = {
@@ -34,6 +35,7 @@
     config.ports.qrcp
   ];
 
+  services.todesk.enable = true;
   programs.chromium = {
     enable = true;
     extensions = [

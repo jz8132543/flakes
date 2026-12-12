@@ -4,96 +4,8 @@
   pkgs,
   ...
 }:
-let
-  transport = config.programs.ssh.transport;
-  requested = transport.enable && !(lib.elem transport.sourceHost transport.excludedHosts);
-  compatible = (transport.package.autoTransportVersion or 0) == 1;
-in
 {
   options.programs.ssh = {
-    # Home Manager reuses this option set, including the standalone defaults.
-    transport = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Enable the common automatic terminal SSH transport policy.";
-      };
-      excludedHosts = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "cu" ];
-        description = "Source/server host names excluded from automatic SSH transport.";
-      };
-      sourceHost = lib.mkOption {
-        type = lib.types.str;
-        default = config.networking.hostName;
-        defaultText = "config.networking.hostName (empty for standalone Home Manager)";
-        description = "Local host name used by the source/server exception policy.";
-      };
-      terminalValidated = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Activate the default interactive terminal entry only after its required transport tests pass.";
-      };
-      vscodeValidated = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Activate the VS Code adapter only after actual VS Code runtime compatibility tests pass.";
-      };
-      effectiveEnabled = lib.mkOption {
-        type = lib.types.bool;
-        readOnly = true;
-        description = "Whether the compatible transport capability is enabled on this source/server.";
-      };
-      udpPortRange = lib.mkOption {
-        type = lib.types.submodule {
-          options = {
-            from = lib.mkOption {
-              type = lib.types.port;
-              default = 61001;
-            };
-            to = lib.mkOption {
-              type = lib.types.port;
-              default = 61999;
-            };
-          };
-        };
-        default = { };
-        description = "Inclusive on-demand tsshd UDP port pool shared with clients and routing.";
-      };
-      package = lib.mkOption {
-        type = lib.types.package;
-        default = pkgs.tsshd;
-        defaultText = "pkgs.tsshd";
-        description = "Compatible on-demand tsshd server package.";
-      };
-      clientPackage = lib.mkOption {
-        type = lib.types.package;
-        default = pkgs.trzsz-ssh-auto;
-        defaultText = "pkgs.trzsz-ssh-auto";
-        description = "Transactional auto transport client, without replacing OpenSSH.";
-      };
-      setupTimeout = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 10;
-        description = "UDP establishment budget in seconds per hop.";
-      };
-      aliveTimeout = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 86400;
-        description = "Committed connection lifetime after loss of contact, in seconds.";
-      };
-      mtu = lib.mkOption {
-        type = lib.types.ints.between 576 1500;
-        default = 1350;
-        description = "Conservative UDP transport MTU.";
-      };
-      heartbeatTimeout = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 8;
-        description = "UDP heartbeat timeout in seconds.";
-      };
-    };
-
     enableJumpRouting = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -164,22 +76,6 @@ in
   };
 
   config = {
-    assertions = [
-      {
-        assertion = transport.udpPortRange.from <= transport.udpPortRange.to;
-        message = "programs.ssh.transport.udpPortRange must be an ordered inclusive range.";
-      }
-      {
-        assertion = !requested || compatible;
-        message = "Automatic SSH transport requires a tsshd package with autoTransportVersion = 1.";
-      }
-    ];
-    programs.ssh.transport.effectiveEnabled = requested && compatible;
-    environment.systemPackages = lib.mkIf transport.effectiveEnabled [ transport.package ];
-    networking.firewall.allowedUDPPortRanges = lib.mkIf transport.effectiveEnabled [
-      transport.udpPortRange
-    ];
-
     services.openssh = {
       enable = true;
       settings = {
@@ -192,7 +88,6 @@ in
         HostKeyAlgorithms = "^ssh-mldsa44-ed25519";
         PubkeyAcceptedAlgorithms = "^ssh-mldsa44-ed25519";
         IPQoS = "lowdelay throughput";
-        VersionAddendum = lib.mkIf transport.effectiveEnabled "tsshd-kcp-auto-v1";
       };
       ports = [
         config.ports.ssh

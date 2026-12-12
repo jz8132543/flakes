@@ -48,8 +48,6 @@
     mode = "0440";
     group = config.users.groups.users.name;
   };
-  xdg.portal.config.common.default = "*";
-
   # Nix clients authenticate GitHub API requests through access-tokens in nix.conf;
   # exporting GITHUB_TOKEN (even to nix-daemon) does not configure Nix's fetchers.
   # Keep the token in a runtime SOPS template instead of embedding it in the Nix store.

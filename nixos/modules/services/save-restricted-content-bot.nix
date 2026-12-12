@@ -57,7 +57,7 @@ in
     # ── MongoDB (使用预编译容器镜像替代源码编译) ──────────────────────────────────────────
     # 避免在低配服务器上从源码编译 MongoDB 导致内存溢出 (OOM)
     virtualisation.oci-containers.containers.mongodb = {
-      image = "docker.io/library/mongo:7.0";
+      image = "docker.io/library/mongo:latest";
       extraOptions = [ "--network=host" ];
       volumes = [ "mongodb_data:/data/db" ];
     };

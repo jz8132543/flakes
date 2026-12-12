@@ -203,6 +203,30 @@ let
   '';
 in
 {
+  imports = [ ./koofr/restic.nix ];
+
+  # Independent second destination; only this existing backup profile bridges
+  # the selections. The Koofr transport itself does not import BorgBase or FUSE.
+  services.restic.backups.koofr = {
+    inherit (config.services.restic.backups.borgbase)
+      paths
+      exclude
+      dynamicFilesFrom
+      command
+      backupPrepareCommand
+      backupCleanupCommand
+      extraBackupArgs
+      ;
+    timerConfig = {
+      OnCalendar = "05:00:00";
+      RandomizedDelaySec = "1h";
+      Persistent = true;
+    };
+  };
+  systemd.services.restic-backups-koofr = lib.mkIf (config.services.restic.backups ? koofr) {
+    after = config.systemd.services.restic-backups-borgbase.after;
+  };
+
   services.restic.backups.borgbase = {
     initialize = true;
     timerConfig = lib.mkDefault {

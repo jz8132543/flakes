@@ -43,6 +43,13 @@ int main(int argc, char **argv) {
   printf("nihao candidate: %s\n", context.menu.candidates[0].text);
   api->free_context(&context);
   api->destroy_session(session);
+  // Fcitx also runs full redeployment and periodic user-data synchronization.
+  api->start_maintenance(True);
+  api->join_maintenance_thread();
+  assert(!deployment_failed);
+  assert(api->sync_user_data());
+  api->join_maintenance_thread();
+  assert(!deployment_failed);
   api->finalize();
   return 0;
 }

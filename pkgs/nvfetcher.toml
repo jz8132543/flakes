@@ -57,17 +57,6 @@ src.include_regex = 'v\d+\.\d+\.\d+'
 fetch.github = "zhboner/realm"
 cargo_lock = ["Cargo.lock"]
 
-# nvfetcher does not update Go vendorHash or the local transport patches.
-[tsshd]
-src.manual = "aadccecc014bff097e8b50e2af76a4449a0f561a"
-fetch.github = "trzsz/tsshd"
-passthru = { packageVersion = "0.1.10" }
-
-[trzsz-ssh-auto]
-src.manual = "7dc4f01a9bc29b7775852bf6531745df2d1a0151"
-fetch.github = "trzsz/trzsz-ssh"
-passthru = { packageVersion = "0.1.27" }
-
 [apple-pingfang]
 src.git = "https://github.com/ZWolken/PingFang.git"
 src.branch = "main"

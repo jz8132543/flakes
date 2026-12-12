@@ -25,6 +25,9 @@
     ];
 
   optimize.brutal.target = "!cn";
+  services.tailscalePeerRelay = {
+    port = config.ports.tailscale-peer-relay-cu;
+  };
   services.livekitSuite = {
     redis.enable = false;
     web.enable = false;
@@ -53,10 +56,10 @@
   boot.loader.grub.devices = lib.mkForce [ "nodev" ];
 
   # Public TCP/UDP 50560-50569 mapping plan:
-  # 50560: SSH management; 50561-50565: kernel-relay forwards to regional
+  # 50560: SSH management; 50561-50564: kernel-relay forwards to regional
   # services; 50566: RustDesk hbbr (public relay -> local TCP 21117);
   # 50567: EasyTier bootstrap (WS/QUIC); 50568: DN42 NAT-T;
-  # 50569: alternate HTTPS.
+  # 50569: alternate HTTPS; UDP 50565: Tailscale peer relay.
   # Keep each provider-mapped port assigned to exactly one service.
   services.kernel-relay = {
     enable = true;
@@ -134,9 +137,10 @@
   };
 
   # Provider-mapped 50560-50569 TCP/UDP allocation:
-  # 50560 SSH management, 50561-50565 regional kernel-relay forwards,
+  # 50560 SSH management, 50561-50564 regional kernel-relay forwards,
   # 50566 RustDesk hbbr (nft redirects to local 21117), 50567 EasyTier
-  # bootstrap, 50568 DN42 NAT-T, and 50569 alternate HTTPS. Keep these
+  # bootstrap, 50568 DN42 NAT-T, 50569 alternate HTTPS, and UDP 50565
+  # Tailscale peer relay. Keep these
   # assignments unique; RustDesk clients use cu.dora.im:50566 (IPv4 capable).
   networking.firewall.allowedTCPPorts = lib.range 50560 50569;
   networking.firewall.allowedUDPPorts = lib.range 50560 50569;

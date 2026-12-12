@@ -80,7 +80,8 @@ in
       sandbox = true;
       keep-outputs = true;
       keep-derivations = true;
-      fallback = true;
+      # Avoid falling back to local source builds when a cached substitute fails transiently.
+      fallback = false;
       allowed-users = [ "@users" ];
       trusted-users = [
         "root"

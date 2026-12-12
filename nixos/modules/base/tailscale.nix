@@ -7,9 +7,25 @@
 }:
 let
   interfaceName = "tailscale0";
+  relayCfg = config.services.tailscalePeerRelay;
 in
 {
   imports = [ nixosModules.services.restic ];
+  options.services.tailscalePeerRelay = {
+    enable = lib.mkEnableOption "Tailscale peer relay server" // {
+      default = true;
+    };
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 41642;
+      description = "UDP port used by the Tailscale peer relay server.";
+    };
+    relayPorts = lib.mkOption {
+      type = lib.types.listOf lib.types.port;
+      default = [ ];
+      description = "UDP ports used by remote Tailscale peer relay servers in this tailnet.";
+    };
+  };
   config = lib.mkMerge [
     {
       services.tailscale = {
@@ -34,7 +50,8 @@ in
           trustedInterfaces = [ "tailscale0" ];
           allowedUDPPorts = [
             config.services.tailscale.port
-          ];
+          ]
+          ++ lib.optional relayCfg.enable relayCfg.port;
         };
       };
 
@@ -66,6 +83,7 @@ in
         script = ''
           login_server=https://ts.${config.networking.domain}
           preauth_key=${config.sops.secrets.tailscale_preauth_key.path}
+          relay_configured=0
 
           # Keep reconciling after initial login too: Headscale can remove a
           # node while tailscaled itself remains active in NeedsLogin.
@@ -80,10 +98,23 @@ in
             status=$(printf '%s' "$status_json" | jq -r '.BackendState // "Unknown"' 2>/dev/null || echo Unknown)
 
             case "$status" in
-              Running|Starting|Stopped)
+              Running)
+                ${lib.optionalString relayCfg.enable ''
+                  if [ "$relay_configured" -eq 0 ]; then
+                    if tailscale set --relay-server-port=${toString relayCfg.port}; then
+                      relay_configured=1
+                    else
+                      echo "Failed to configure peer relay port ${toString relayCfg.port}"
+                    fi
+                  fi
+                ''}
+                sleep 60
+                ;;
+              Starting|Stopped)
                 sleep 60
                 ;;
               NeedsLogin|NoState)
+                relay_configured=0
                 echo "Tailscale not authenticated (state: $status), logging in..."
                 exit_code=0
                 timeout 2m tailscale up \

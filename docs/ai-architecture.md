@@ -24,6 +24,7 @@
 nixos/modules/services/ai/
 ├── gateway/
 │   ├── new-api.nix             # New-API 聚合底座与模型矩阵 (nixosModules.services.ai.gateway.new-api)
+│   ├── magpie.nix              # Magpie 套餐池化与统一 Agent 网关 (nixosModules.services.ai.gateway.magpie)
 │   └── cpa.nix                 # CPA 代理与逆向通道 (nixosModules.services.ai.gateway.cpa)
 ├── mcp/
 │   ├── common.nix              # ContextForge 基础选项与持久化
@@ -131,20 +132,21 @@ nixos/modules/services/ai/
 
 支持用户名和密码登录的入口统一使用**用户名：`i`**、**密码：SOPS `password`**。OpenHands 的后端会话密钥、模型提供商 API Key 与网页登录密码是不同凭据，不应混用：
 
-| 组件名称           | 核心作用                                     | 宿主机/内部端口                | 对外公网域名                                     | 默认用户名 / 标识       | 默认密码 / 访问令牌             | 认证方式                                      |
-| ------------------ | -------------------------------------------- | ------------------------------ | ------------------------------------------------ | ----------------------- | ------------------------------- | --------------------------------------------- |
-| **AstrBot**        | QQ 机器人调度中枢、插件/多模态管理           | `6185`                         | `bot.dora.im`                                    | **`i`**                 | **SOPS `password`**             | PBKDF2-SHA256 哈希登录                        |
-| **NapCatQQ**       | 无头 NTQQ 协议端 (OneBot v11)                | `6099` (WebUI)<br>`6098` (WS)  | `napcat.dora.im`                                 | -                       | **SOPS `password`**             | WebUI Token (SHA256 校验)                     |
-| **New-API**        | 统一模型路由、配额与密钥网关                 | `3280`                         | `api.dora.im`                                    | **`i`**                 | **SOPS `password`**             | Bcrypt 哈希 / Keycloak SSO                    |
-| **ContextForge**   | IBM 开源 MCP 聚合虚拟网关                    | `5002` (API)<br>`5003` (UI)    | `mcp.dora.im`                                    | **`i`** (`i@dora.im`)   | **SOPS `password`** + 复合规则  | Basic Auth / Keycloak SSO                     |
-| **CPA**            | CLI-Proxy-API 逆向与商业 API 代理            | `8317`                         | `cpa.dora.im`                                    | -                       | **SOPS `password`**             | Management Secret Key                         |
-| **OpenHands**      | 通用自主 Agent、浏览器、MCP 与 Skills 工作台 | `127.0.0.1:3290` → 容器 `8000` | `openhands.dora.im`；`chat.dora.im` 旧入口重定向 | Keycloak `users` Realm  | SOPS OIDC / 后端 / 模型独立密钥 | Traefik → oauth2-proxy OIDC + Session API Key |
-| **Persona Engine** | 人设编译器、记忆中枢与出站清洗               | `5006`                         | 无 (纯内网回环，不暴露公网)                      | **`i`** (`defaultUser`) | 免密 / 内网受信调用             | RESTful API                                   |
-| **Degoog MCP**     | 隐私搜索与网页正文提取桥接服务               | `5005`                         | 本地回环                                         | -                       | -                               | FastMCP SSE / OpenAPI                         |
-| **Life-OS MCP**    | 个人生活基建 (Memos/考公/影音/监控)          | `5007`                         | 本地回环                                         | -                       | -                               | FastMCP SSE                                   |
-| **Keycloak**       | 集中身份认证与 OIDC 单点登录                 | `3260`                         | `sso.dora.im`                                    | **`i`** (`i@dora.im`)   | **SOPS `password`**             | LDAP / PostgreSQL 统一凭据                    |
-| **PostgreSQL**     | New-API、Keycloak 等基础数据库               | `5432`                         | 本地回环                                         | `postgres`              | 系统凭据 / Peer 认证            | 本地 Socket / Peer                            |
-| **Redis**          | 各服务独立缓存与任务队列                     | `6379`                         | 本地回环                                         | -                       | -                               | 本地回环免密                                  |
+| 组件名称           | 核心作用                                     | 宿主机/内部端口                                  | 对外公网域名                                     | 默认用户名 / 标识       | 默认密码 / 访问令牌                             | 认证方式                                      |
+| ------------------ | -------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ | ----------------------- | ----------------------------------------------- | --------------------------------------------- |
+| **AstrBot**        | QQ 机器人调度中枢、插件/多模态管理           | `6185`                                           | `bot.dora.im`                                    | **`i`**                 | **SOPS `password`**                             | PBKDF2-SHA256 哈希登录                        |
+| **NapCatQQ**       | 无头 NTQQ 协议端 (OneBot v11)                | `6099` (WebUI)<br>`6098` (WS)                    | `napcat.dora.im`                                 | -                       | **SOPS `password`**                             | WebUI Token (SHA256 校验)                     |
+| **New-API**        | 统一模型路由、配额与密钥网关 (备用/内网)     | `3280`                                           | `metapi.dora.im`                                 | **`i`**                 | **SOPS `password`**                             | Bcrypt 哈希 / Keycloak SSO                    |
+| **Magpie**         | 套餐池化、多协议互转与统一 Agent 模型网关    | `127.0.0.1:4000` (Web)<br>`127.0.0.1:3425` (API) | `api.dora.im`                                    | -                       | **SOPS `password` 重复两次** (`MAGPIE_WEB_KEY`) | 面板密钥 Cookie + 独立 Gateway Key            |
+| **ContextForge**   | IBM 开源 MCP 聚合虚拟网关                    | `5002` (API)<br>`5003` (UI)                      | `mcp.dora.im`                                    | **`i`** (`i@dora.im`)   | **SOPS `password`** + 复合规则                  | Basic Auth / Keycloak SSO                     |
+| **CPA**            | CLI-Proxy-API 逆向与商业 API 代理            | `8317`                                           | `cpa.dora.im`                                    | -                       | **SOPS `password`**                             | Management Secret Key                         |
+| **OpenHands**      | 通用自主 Agent、浏览器、MCP 与 Skills 工作台 | `127.0.0.1:3290` → 容器 `8000`                   | `openhands.dora.im`；`chat.dora.im` 旧入口重定向 | Keycloak `users` Realm  | SOPS OIDC / 后端 / 模型独立密钥                 | Traefik → oauth2-proxy OIDC + Session API Key |
+| **Persona Engine** | 人设编译器、记忆中枢与出站清洗               | `5006`                                           | 无 (纯内网回环，不暴露公网)                      | **`i`** (`defaultUser`) | 免密 / 内网受信调用                             | RESTful API                                   |
+| **Degoog MCP**     | 隐私搜索与网页正文提取桥接服务               | `5005`                                           | 本地回环                                         | -                       | -                                               | FastMCP SSE / OpenAPI                         |
+| **Life-OS MCP**    | 个人生活基建 (Memos/考公/影音/监控)          | `5007`                                           | 本地回环                                         | -                       | -                                               | FastMCP SSE                                   |
+| **Keycloak**       | 集中身份认证与 OIDC 单点登录                 | `3260`                                           | `sso.dora.im`                                    | **`i`** (`i@dora.im`)   | **SOPS `password`**                             | LDAP / PostgreSQL 统一凭据                    |
+| **PostgreSQL**     | New-API、Keycloak 等基础数据库               | `5432`                                           | 本地回环                                         | `postgres`              | 系统凭据 / Peer 认证                            | 本地 Socket / Peer                            |
+| **Redis**          | 各服务独立缓存与任务队列                     | `6379`                                           | 本地回环                                         | -                       | -                                               | 本地回环免密                                  |
 
 ---
 
@@ -813,25 +815,22 @@ OpenHands Web/API 入口由独立 oauth2-proxy 作为 Keycloak OIDC 反向代理
 
 ---
 
-### 7.7 Docker 镜像版本策略：动态 `:latest` 与 OpenHands 固定版本
+### 7.7 Docker 镜像版本策略：跟随上游最新版
 
-现有 New-API、CPA、ContextForge、NapCat、AstrBot 采用 `:latest` 策略；OpenHands 是例外，固定镜像 digest：
+容器镜像默认使用上游可移动标签（通常为 `:latest`），由 Podman 自动更新任务定期检查并更新。不要固定版本标签或 digest；构建基础镜像同样使用滚动标签。
 
-| 组件服务         | 镜像声明                                  | 标签策略    | 为什么使用 `:latest`                                                                                   |
-| ---------------- | ----------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
-| **NapCatQQ**     | `docker.io/mlikiowa/napcat-docker:latest` | `:latest`   | **腾讯 NTQQ 协议对抗刚需**：旧版本客户端极易被腾讯服务器强制风控或提示版本过低禁止登录，必须紧跟最新版 |
-| **AstrBot**      | `docker.io/soulter/astrbot:latest`        | `:latest`   | 快速获取新模型适配、协议自愈与插件生态修复                                                             |
-| **New-API**      | `docker.io/calciumion/new-api:latest`     | `:latest`   | 紧跟各大模型商（Claude 3.7 / Step-5 / Qwen2.5 / DeepSeek）的最新 API 协议与渠道兼容                    |
-| **CPA**          | `docker.io/eceasy/cli-proxy-api:latest`   | `:latest`   | 紧跟逆向代理上游认证与凭据算法更新                                                                     |
-| **ContextForge** | `ghcr.io/ibm/mcp-context-forge:latest`    | `:latest`   | 保持对 MCP 规范最新提案的兼容                                                                          |
-| **OpenHands**    | `ghcr.io/openhands/agent-canvas@sha256:…` | 固定 digest | 公网编程代理涉及执行权限与持久凭据，升级前验证认证、API 兼容和客户端行为，完整版本见第九节             |
+| 组件服务         | 镜像声明                                  | 标签策略  | 为什么使用 `:latest`                                                                                   |
+| ---------------- | ----------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| **NapCatQQ**     | `docker.io/mlikiowa/napcat-docker:latest` | `:latest` | **腾讯 NTQQ 协议对抗刚需**：旧版本客户端极易被腾讯服务器强制风控或提示版本过低禁止登录，必须紧跟最新版 |
+| **AstrBot**      | `docker.io/soulter/astrbot:latest`        | `:latest` | 快速获取新模型适配、协议自愈与插件生态修复                                                             |
+| **New-API**      | `docker.io/calciumion/new-api:latest`     | `:latest` | 紧跟各大模型商（Claude 3.7 / Step-5 / Qwen2.5 / DeepSeek）的最新 API 协议与渠道兼容                    |
+| **CPA**          | `docker.io/eceasy/cli-proxy-api:latest`   | `:latest` | 紧跟逆向代理上游认证与凭据算法更新                                                                     |
+| **ContextForge** | `ghcr.io/ibm/mcp-context-forge:latest`    | `:latest` | 保持对 MCP 规范最新提案的兼容                                                                          |
+| **OpenHands**    | `ghcr.io/openhands/agent-canvas:latest`   | `:latest` | 跟随上游最新版                                                                                         |
 
-#### 深度辨析：为什么很多运维/配置模板倾向于“固定版本”？
+#### 滚动更新说明
 
-1. **NixOS 声明式与可复现性（Reproducibility）哲学**：
-   Nix 的核心设计理念是“无论何时构建，产物 100% 确定相同”。使用固定 Tag（如 `v4.18.37`）或哈希，可以保证相同的 Git Commit 在半年后重新 build 出完全一样的行为；而 `:latest` 是个动态指针，不同时间拉取到的内容会发生变化。
-2. **防范上游“破坏性改动”（Breaking Changes）**：
-   部分快速演进的开源软件在次版本升级中可能会调整数据库字段或弃用配置项。固定版本可以让系统“在已知验证过的安全集里平稳运行”，升级动作转由人工测试后主动推进。
+镜像标签是上游可移动引用，不保证相同配置在不同时刻得到相同内容。更新可能包含破坏性变更；容器持久化数据应按各服务的备份策略保护。
 
 #### 为什么在此 AI / QQ 机器人场景下，使用 `:latest` 更有优势？
 
@@ -840,7 +839,7 @@ OpenHands Web/API 入口由独立 oauth2-proxy 作为 Keycloak OIDC 反向代理
 2. **免去手动改 Nix 代码升级的繁琐**：
    无需每次发布新版都手动去编辑 Nix 文件修改版本号字符串。
 3. **日常一键升级操作**：
-   若想将所有 AI 容器升级到当天的最新构建，只需在终端执行：
+   可手动立即拉取并重启容器，例如：
    ```bash
    sudo podman pull docker.io/mlikiowa/napcat-docker:latest && sudo systemctl restart podman-napcat.service
    sudo podman pull docker.io/soulter/astrbot:latest && sudo systemctl restart podman-astrbot.service
@@ -890,19 +889,19 @@ OpenHands 工作台配置了 New-API 模型网关、可插拔 MCP 和领域无�
 
 ### 9.1 服务版本、模块与流量拓扑
 
-| 项目                | 配置                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
-| WebUI               | `https://openhands.dora.im`，根路径进入 `/canvas/`；`chat.dora.im` 重定向到主域                          |
-| Canvas / 桌面客户端 | `1.34.0`                                                                                                 |
-| Agent Server / SDK  | `1.58.1`                                                                                                 |
-| Automation Server   | `1.26.0`                                                                                                 |
-| 官方容器            | `ghcr.io/openhands/agent-canvas@sha256:f96a67b825fae3e8a0587516e48216a68913eb3aaf7f069ec2a68dfe643bbdce` |
-| 容器引擎            | Podman，通过 NixOS `virtualisation.oci-containers` 管理官方 Docker 镜像                                  |
-| 宿主监听            | Agent Canvas `127.0.0.1:3290`；Keycloak OIDC proxy `127.0.0.1:3291`                                      |
-| 服务模块            | `nixos/modules/services/ai/openhands/`                                                                   |
-| 首次初始化          | `nixos/modules/services/ai/openhands/bootstrap.nix` 与 `bootstrap.py`                                    |
-| 桌面模块            | `home-manager/modules/desktop/openhands.nix`                                                             |
-| 桌面包和启动层      | `pkgs/openhands-desktop/`                                                                                |
+| 项目                | 配置                                                                            |
+| ------------------- | ------------------------------------------------------------------------------- |
+| WebUI               | `https://openhands.dora.im`，根路径进入 `/canvas/`；`chat.dora.im` 重定向到主域 |
+| Canvas / 桌面客户端 | `1.34.0`                                                                        |
+| Agent Server / SDK  | `1.58.1`                                                                        |
+| Automation Server   | `1.26.0`                                                                        |
+| 官方容器            | `ghcr.io/openhands/agent-canvas:latest`                                         |
+| 容器引擎            | Podman，通过 NixOS `virtualisation.oci-containers` 管理官方 Docker 镜像         |
+| 宿主监听            | Agent Canvas `127.0.0.1:3290`；Keycloak OIDC proxy `127.0.0.1:3291`             |
+| 服务模块            | `nixos/modules/services/ai/openhands/`                                          |
+| 首次初始化          | `nixos/modules/services/ai/openhands/bootstrap.nix` 与 `bootstrap.py`           |
+| 桌面模块            | `home-manager/modules/desktop/openhands.nix`                                    |
+| 桌面包和启动层      | `pkgs/openhands-desktop/`                                                       |
 
 ```mermaid
 flowchart LR
@@ -1055,6 +1054,39 @@ nix eval --raw .#nixosConfigurations.fra0.config.services.ai.openhands.domain
 - [父子代理、人工门禁与浏览器 QA 示例](https://github.com/rajistics-demo/sdlc-automation-github-demo)
 
 ## 十、迁移部署与端到端验收
+
+### 10.0 arx8 Pi 编码 Agent：双动态模型源
+
+`arx8` 的 Paseo 工作台使用声明式 Nix 包装的 Pi Coding Agent，替代 OMP。Paseo 以 `tippy` 运行，并等待 Home Manager 安装完成且 `.pi` 持久化挂载可用后启动。Pi CLI 本身通过 `jailed-agents.makeJailedPi` 的 Bubblewrap 沙箱启动，项目工作目录可写；Nix daemon、开发工具和语言服务器按需提供。Paseo 的 WebUI/relay 与 Pi agent 运行是两个边界：前者是工作台服务，后者作为受限子进程执行。
+
+Pi 通过两个独立 provider 使用模型，provider ID 和 API URL 不代表静态模型清单：
+
+| Pi provider | 模型发现                                                                                                                                                                                          | 请求端点                                                                                                                               | 凭据                                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strata`    | Pi 扩展调用 llama-swap `GET http://127.0.0.1:8080/v1/models`，按当前响应生成模型清单；不写入静态模型 ID，也不把发现结果持久化                                                                     | `http://127.0.0.1:8080/v1`，由 llama-swap 按请求中的模型 ID 路由到本地模型。端点列出的是 llama-swap 当前公开的模型，不保证其权重已加载 | `sk-local`，与本机服务现有访问方式一致                                                                                                                                                   |
+| `new-api`   | `pi-provider-newapi` 在 Pi 模型目录刷新时，通过 Pi credential store 认证 `GET https://api.dora.im/v1/models` 动态拉取模型。New-API ratio 信息仅用于可选成本元数据；发现失败时插件保留上次成功缓存 | `https://api.dora.im/v1`                                                                                                               | SOPS `openai_api_key` 在宿主机运行时注入 `/run/pi/new-api-key`；Home Manager 首次激活只将 `!cat /run/pi/new-api-key` 命令引用写入 `.pi/agent/auth.json`，文件权限为 `0600`，不写入密钥值 |
+
+启动 Pi 后可用 `/model` 查看两个来源各自实际发现的模型。New-API 使用 Pi credential store 中的 SOPS 运行时命令引用，Pi provider 扩展按认证上下文解析 key 后请求模型目录；禁止把密钥粘贴进 Nix 文件、项目配置或命令行参数。未设置 `defaultProvider`/`defaultModel`，避免将启动行为锁死在单个本地模型或远程模型；Pi 使用其自身默认选择，并可在 `/model` 手动切换。
+
+本地发现扩展以 `fetch` 的 AbortSignal 支持取消；非成功 HTTP 状态或非预期响应会使刷新明确失败，不返回伪造的模型条目。扩展自身代码位于 Nix store，但它在 Pi 进程中运行，因此拥有 Pi 沙箱内的权限；不可把项目信任提示当作扩展隔离机制。沙箱网络开启以允许模型 API 连接，且 Pi 访问 `/nix/var/nix/daemon-socket`，应仅在可信用户和工作目录下运行。
+
+部署后动态模型验收（不输出或回显密钥）：
+
+```bash
+# 宿主机确认本地动态模型目录；应由 llama-swap 配置决定，不预设 ID。
+curl --fail --silent --show-error http://127.0.0.1:8080/v1/models | jq -e '.data | type == "array"'
+
+# 以 tippy 用户启动 Pi 后运行 /model，查看各来源动态发现的 provider/model。
+sudo -u tippy /run/current-system/sw/bin/pi
+
+# 检查 unit 状态和监听端口，不打印环境文件或 secret 内容。
+systemctl is-active paseo llama-swap strata-ultra
+ss -lnt '( sport = :8080 )'
+```
+
+确认 `/model` 中出现 `strata/<llama-swap 返回的 ID>` 与 `new-api/<New-API 返回的 ID>`。分别选取一个已发现模型，执行受控的短文本 completion；本地请求应在 llama-swap 日志中被路由，New-API 请求应在网关日志中可见。随后测试 `/model` 刷新和短暂上游不可用时的行为：本地目录反映当前路由器响应，New-API 保留插件上次成功目录。模型服务并非都能承诺无中断；部署后应逐项记录，而不能仅以 Pi 进程启动成功作为模型验收。
+
+截至本文本次更新，代码中的 provider 与配置已声明，尚未证明目标主机已部署或真实请求成功。部署记录必须按下文安全审查边界更新，不得把静态检查或系统构建写成运行时验收。
 
 ### 10.1 SOPS 密钥维护
 
