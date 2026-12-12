@@ -8,9 +8,10 @@ let
   cfg = config.services.komariAgent;
   keyFile = config.sops.secrets."komari/agent-auto-discovery-key".path;
   startAgent = pkgs.writeShellScript "komari-agent-start" ''
-    agent="$STATE_DIRECTORY/agent"
+    agent="$RUNTIME_DIRECTORY/komari-agent"
     ${pkgs.coreutils}/bin/install -m700 ${pkgs.komari-agent}/bin/komari-agent "$agent.new"
     ${pkgs.coreutils}/bin/mv -f "$agent.new" "$agent"
+    ${pkgs.coreutils}/bin/ln -sfn "$STATE_DIRECTORY/auto-discovery.json" "$RUNTIME_DIRECTORY/auto-discovery.json"
 
     key="$(<"$CREDENTIALS_DIRECTORY/agent-auto-discovery-key")"
     if [[ -z "$key" ]]; then
@@ -61,6 +62,8 @@ in
         DynamicUser = true;
         StateDirectory = "komari-agent";
         StateDirectoryMode = "0700";
+        RuntimeDirectory = "komari-agent";
+        RuntimeDirectoryMode = "0700";
         WorkingDirectory = "/var/lib/komari-agent";
         LoadCredential = "agent-auto-discovery-key:${keyFile}";
         ExecStart = startAgent;
