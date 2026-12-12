@@ -117,10 +117,6 @@ class SshStatusTests(unittest.TestCase):
                 self.assertIn("alias:2222 TCP 0.4ms", output)
                 self.assertIn("[2001:db8::1]:2222", calls)
 
-    def test_tssh_probe_is_not_reported_as_tunnel_rtt(self):
-        output, _ = self.run_status(SSH_PROGRAM="tssh")
-        self.assertIn("alias TCP probe 0.4ms", output)
-
     def test_local_pane_does_not_probe(self):
         output, calls = self.run_status(ACTIVE_SSH="")
         self.assertNotIn("TCP", output)

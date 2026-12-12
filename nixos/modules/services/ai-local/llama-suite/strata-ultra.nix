@@ -47,12 +47,12 @@ let
     "jsonl"
   ];
   configFile = "${installDir}/strata-${modelName}.json";
+  engineDir = "${xdgData}/strata/components/shapes/q4_lite/engine/0.1.75.1-linux-x86_64-cuda-cuda13";
   proxyEnv = lib.optionalAttrs (cfg.proxy != null) {
     HTTPS_PROXY = cfg.proxy;
     HTTP_PROXY = cfg.proxy;
     ALL_PROXY = cfg.proxy;
   };
-  modelId = "strata/${modelName}";
 in
 {
   imports = [ nixosModules.services.ai-local.settings ];
@@ -142,6 +142,12 @@ in
         XDG_CONFIG_HOME = xdgConfig;
         XDG_STATE_HOME = xdgState;
         STRATA_INSTALL_DIR = installDir;
+        LD_LIBRARY_PATH =
+          lib.makeLibraryPath [
+            pkgs.stdenv.cc.cc.lib
+            config.hardware.nvidia.package
+          ]
+          + ":/run/opengl-driver/lib:${engineDir}";
       };
       script = ''
         test -s ${lib.escapeShellArg configFile}
@@ -150,12 +156,12 @@ in
     };
 
     services.open-webui.environment = {
-      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.ports.strata}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
-      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local;sk-local";
+      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
+      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local";
     };
     systemd.services.open-webui.environment = {
-      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.ports.strata}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
-      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local;sk-local";
+      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
+      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local";
     };
 
     services.traefik.proxies.strata-ultra = {
@@ -170,14 +176,6 @@ in
         href = "http://${config.networking.hostName}.ts:${toString cfg.port}";
       };
     };
-
-    services.paseo.settings.agents.providers.omp.additionalModels = [
-      {
-        id = modelId;
-        label = "Qwen4 35B A3B Ultra (Strata)";
-        isDefault = true;
-      }
-    ];
 
     systemd.tmpfiles.rules = [ "d ${modelDir} 0750 tippy users -" ];
   };

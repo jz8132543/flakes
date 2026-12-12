@@ -143,7 +143,7 @@ in
   nix.gc.automatic = lib.mkForce false;
   environment.systemPackages = with pkgs; [
     lenovo-legion
-    nvtopPackages.full # 监控显卡状态
+    nvtop # 监控显卡状态
     libva-utils
   ];
 }

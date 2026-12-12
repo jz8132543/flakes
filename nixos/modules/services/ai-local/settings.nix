@@ -1,4 +1,8 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  ...
+}:
 {
   options.services.local-llm.settings = {
     modelRoot = lib.mkOption {

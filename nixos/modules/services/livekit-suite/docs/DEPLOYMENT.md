@@ -127,7 +127,7 @@ agenix 或独立文件部署同样可用 `secretFile = "/run/agenix/livekit-mast
 | TCP 6390            | Redis                        | fra0 loopback + fra0.ts 的私网地址 |
 | TCP 17990           | 网页/配置/令牌 HTTP 后端     | 仅 127.0.0.1                       |
 
-现有 MatrixRTC 的 7880/7881/50000-60000、既有 Coturn 3479/5349、DERP 3478 和 SSH transport 的 61001-61999 不变；套件不调整 Linux sysctl/qdisc。5350 是通用直连 TLS 模式的监听端口，本仓库采用 Traefik TLS 终止，因此不会向客户端广告或开放它。
+现有 MatrixRTC 的 7880/7881/50000-60000、既有 Coturn 3479/5349 和 DERP 3478 不变；套件不调整 Linux sysctl/qdisc。5350 是通用直连 TLS 模式的监听端口，本仓库采用 Traefik TLS 终止，因此不会向客户端广告或开放它。
 
 TURN TLS 使用各自 metadata 中的 TURN host/SNI。sjc0 复用 `sjc0.dora.im`，端口 5352 独立 TLS，不与 443 HTTPS/HTTP3 冲突；Fra0 仍用 `livekit-turn.dora.im:443` 的 SNI 复用。Traefik TURN 专用 TLS options 不强制 HTTP ALPN。cu 443/TLS 的 IPv6 可达性必须实测；若运营商封锁，需要同时修改其实际公开入口与元数据广告端口，不能只改 DNS。当前配置不假设能新增 cu IPv4 端口映射。
 

@@ -20,6 +20,9 @@ class RimeStateTest(unittest.TestCase):
             self.assertTrue((self.data / "share/rime-data" / name).is_file())
         self.assertFalse(list((self.data / "share/rime-build/build").glob("*.yaml")))
         self.assertTrue((self.data / "share/rime-data/build/wanxiang.schema.yaml").is_file())
+        if os.environ.get("FCITX_CONFIG"):
+            self.assertFalse(list((self.data / "share/rime-build/build").glob("*.bin")))
+            self.assertTrue((self.data / "share/rime-data/build/wanxiang.prism.bin").is_file())
 
     def test_first_login_creates_writable_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -63,6 +66,14 @@ class RimeStateTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertNotIn("failed to save config", result.stderr)
+                # Runtime redeployment must not replace files still owned by HM.
+                if not os.environ.get("FCITX_CONFIG"):
+                    continue
+                for path in source.rglob("*"):
+                    if path.is_file():
+                        target = rime / path.relative_to(source)
+                        self.assertTrue(target.is_symlink(), str(target))
+                        self.assertEqual(target.resolve(), path.resolve())
 
     def test_compiled_cache_is_refreshed_without_touching_learning(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -82,6 +93,25 @@ class RimeStateTest(unittest.TestCase):
                 self.assertEqual(schema.read_bytes(), source.read_bytes())
                 self.assertEqual((learned / "data").read_text(), "learned state\n")
                 schema.write_text("stale generated cache\n")
+
+    @unittest.skipUnless(os.environ.get("FCITX_CONFIG"), "Fcitx cache migration")
+    def test_binary_caches_become_writable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            build = home / self.subdir / "build"
+            build.mkdir(parents=True)
+            source = self.data / "share/rime-data/build"
+            names = ("wanxiang.prism.bin", "wanxiang.table.bin", "wanxiang.reverse.bin")
+            for name in names:
+                (build / name).symlink_to(source / name)
+            for _ in range(2):
+                self.initialize(home)
+                for name in names:
+                    cache = build / name
+                    self.assertFalse(cache.is_symlink())
+                    self.assertTrue(cache.stat().st_mode & 0o200)
+                    self.assertEqual(cache.read_bytes(), (source / name).read_bytes())
+                    cache.write_bytes(b"stale cache\n")
 
     @unittest.skipUnless(os.environ.get("FCITX_CONFIG"), "Fcitx-specific migration")
     def test_legacy_store_links_become_writable(self):

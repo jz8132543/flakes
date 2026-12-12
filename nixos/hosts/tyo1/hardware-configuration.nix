@@ -33,11 +33,14 @@
       networkConfig.DHCP = "yes";
       address = [
         "216.23.85.218/24"
-        "2a13:edc0:24:1d5::a/64"
+        "2a12:4041:7:1dd::a/48"
       ];
       routes = [
         { Gateway = "216.23.85.1"; }
-        { Gateway = "2a13:edc0:24::1"; }
+        {
+          Gateway = "2a12:4041:7::1";
+          GatewayOnLink = true;
+        }
       ];
     };
   };

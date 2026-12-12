@@ -101,7 +101,6 @@ locals {
     metapi          = { on = "fra0", proxy = false }
     ctyun           = { on = "fra0", proxy = false }
     home            = { on = "fra0", proxy = false }
-    ha              = { on = "fra0", proxy = false }
     link            = { on = "fra0", proxy = false }
     et              = { on = "fra0", proxy = false }
     hydra           = { on = "fra0", proxy = false }

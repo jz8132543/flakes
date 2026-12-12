@@ -93,6 +93,7 @@
       vlmcsd = 40044;
       qrcp = 3270;
       tailscale = 41641;
+      tailscale-peer-relay-cu = 50565;
       wireguard = 51820;
       rustdesk-signal = 21116;
       rustdesk-relay = 21117;
@@ -187,7 +188,7 @@
       cpa = 8317;
       workbuddy2api-hub = 8788;
       degoog = 8888;
-      metapi = 4000;
+      magpie = 4000;
       # Monitoring stack
       victoriametrics = 8428;
       vmalert = 8881;

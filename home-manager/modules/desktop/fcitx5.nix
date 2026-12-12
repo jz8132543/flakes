@@ -64,7 +64,10 @@ lib.mkIf (imFramework == "fcitx5") {
       fi
     done
     run mkdir -p "$rime_dir/build"
-    for source in ${rimeUserData}/share/rime-data/build/*.yaml; do
+    # Persistent directories mask HM links, so seed missing packaged assets in place.
+    run cp -rn ${rimeUserData}/share/rime-build/. "$rime_dir/"
+    # Replace only packaged caches, never runtime user databases in build/.
+    for source in ${rimeUserData}/share/rime-data/build/*.{yaml,bin}; do
       run cp --remove-destination "$source" "$rime_dir/build/$(basename "$source")"
       run chmod u+w "$rime_dir/build/$(basename "$source")"
     done
@@ -186,7 +189,10 @@ lib.mkIf (imFramework == "fcitx5") {
     force = true;
   };
 
-  home.sessionVariables.XMODIFIERS = "@im=fcitx";
+  home.sessionVariables = {
+    SDL_IM_MODULE = "fcitx";
+    XMODIFIERS = "@im=fcitx";
+  };
 
   xdg.dataFile."applications/org.fcitx.Fcitx5.desktop" = {
     source = "${osConfig.i18n.inputMethod.package}/share/applications/org.fcitx.Fcitx5.desktop";

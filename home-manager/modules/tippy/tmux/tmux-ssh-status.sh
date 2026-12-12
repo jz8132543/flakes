@@ -14,7 +14,7 @@ find_ssh_pid() {
 
         cmdline=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | head -n 1)
         exe=${cmdline##*/}
-        if [ "$exe" = "ssh" ] || [ "$exe" = "tssh" ]; then
+        if [ "$exe" = "ssh" ]; then
                 printf '%s\n' "$pid"
                 return 0
         fi
@@ -61,13 +61,6 @@ extract_ssh_target() {
                         [ -n "$destination" ] && SSH_CONFIG_ARGS+=("$destination")
                         break
                         ;;
-                --auto-transport | --reliable-io | --tcp | --udp | --kcp | --quic | --debug | --attach | --reconnect | --relay | --client)
-                        ;;
-                --dns | --tsshd-path | --tsshd-port)
-                        ((i += 1))
-                        ;;
-                --dns=* | --tsshd-path=* | --tsshd-port=*)
-                        ;;
                 --*)
                         return 1
                         ;;
@@ -82,15 +75,8 @@ extract_ssh_target() {
                                         fi
                                         [ -n "$value" ] || return 1
                                         case "$flag" in
-                                        -F | -i | -J | -l | -p)
+                                        -F | -i | -J | -l | -o | -p)
                                                 SSH_CONFIG_ARGS+=("$flag" "$value")
-                                                ;;
-                                        -o)
-                                                # tssh extension options are not accepted by the OpenSSH parser.
-                                                case "${value,,}" in
-                                                autotransport* | reliableio* | udp* | tsshd* | reconnect*) ;;
-                                                *) SSH_CONFIG_ARGS+=("$flag" "$value") ;;
-                                                esac
                                                 ;;
                                         esac
                                         break
@@ -204,11 +190,7 @@ if [ -n "$ssh_pid" ]; then
         if ($1 < 1) printf "%.1fms", $1
         else printf "%dms", int($1 + 0.5)
       }')
-                        if [ "${SSH_ARGS[0]##*/}" = "tssh" ]; then
-                                display_text="$display_text TCP probe ${latency_fmt}"
-                        else
-                                display_text="$display_text TCP ${latency_fmt}"
-                        fi
+                        display_text="$display_text TCP ${latency_fmt}"
                 else
                         display_text="$display_text TCP --"
                 fi

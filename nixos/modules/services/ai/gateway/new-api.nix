@@ -8,9 +8,9 @@
 let
   cfg = config.services.new-api;
 
-  # Match GPT anywhere in the requested name, including provider namespaces and aliases.
+  # Match canonical GPT model names, optionally under the OpenAI namespace.
   responsesPatterns = [
-    "(?i)gpt"
+    "(?i)^(openai/)?gpt[-][a-zA-Z0-9._=-]+([-:@][a-zA-Z0-9._=-]+)*$"
   ]
   ++ map (family: "^(openai/)?${family}([-:@][a-zA-Z0-9._=-]+)*$") [
     "o[0-9]+(-mini)?-(pro|deep-research)"
@@ -206,9 +206,12 @@ in
               default = responsesPatterns;
               description = ''
                 Go regular expressions selecting models for Responses conversion.
-                Defaults match every name containing gpt, case-insensitively, and
-                retain the non-GPT compatibility families. This is an explicit
-                protocol choice, not an inference of exclusive endpoint support.
+                Defaults match canonical gpt-* names, optionally under the
+                openai/ namespace, case-insensitively, and retain the non-GPT
+                compatibility families. Custom provider prefixes and aliases do
+                not inherit Responses conversion from a gpt substring. This is
+                an explicit protocol choice, not an inference of exclusive
+                endpoint support.
                 Override or extend the defaults for known upstream contracts;
                 these predicates do not advertise or authorize models.
               '';

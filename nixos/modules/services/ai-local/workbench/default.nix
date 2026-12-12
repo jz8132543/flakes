@@ -8,11 +8,32 @@
 let
   cfg = config.services.local-llm.workbench;
   system = pkgs.stdenv.hostPlatform.system;
-  jailedOmp = inputs.jailed-agents.lib.${system}.makeJailedOmp {
-    pkg = inputs.omp-flake.packages.${system}.default;
+  agents = inputs.jailed-agents.lib.${system};
+  jailKey = "/run/pi/new-api-key";
+  jailedPi = agents.makeJailedPi {
+    name = "pi";
+    pkg = pkgs.pi-coding-agent;
+    extraJailOptions = [
+      (agents.internals.jail.combinators.try-ro-bind config.sops.templates."pi/new-api-key".path jailKey)
+    ];
     extraPkgs = with pkgs; [
+      bashInteractive
+      cargo
+      coreutils
+      diffutils
+      direnv
       git
+      go
+      gopls
+      nil
+      nodejs
+      procps
       python3
+      pyright
+      ripgrep
+      rust-analyzer
+      rustc
+      typescript-language-server
       uv
       nix
       nixfmt
@@ -21,11 +42,16 @@ let
       nixd
       pandoc
       typst
+      zig
+      zls
     ];
     enableNix = true;
   };
-  omp = pkgs.writeShellScriptBin "omp" ''
-    exec ${jailedOmp}/bin/jailed-omp "$@"
+  pi = pkgs.writeShellScriptBin "pi" ''
+    if [[ . -ef / || . -ef ~ ]]; then
+      cd /var/empty || exit 1
+    fi
+    exec ${jailedPi}/bin/pi "$@"
   '';
   paseoPackage = inputs.paseo.packages.${system}.default.overrideAttrs (old: {
     preBuild = (old.preBuild or "") + ''
@@ -34,12 +60,22 @@ let
   });
 in
 {
-  imports = [ inputs.paseo.nixosModules.default ];
+  imports = [
+    ../settings.nix
+    inputs.paseo.nixosModules.default
+  ];
 
   options.services.local-llm.workbench.enable = lib.mkEnableOption "general local AI agents";
 
   config = lib.mkIf cfg.enable {
     sops.secrets."openai_api_key" = { };
+
+    sops.templates."pi/new-api-key" = {
+      owner = "tippy";
+      group = "users";
+      mode = "0400";
+      content = config.sops.placeholder."openai_api_key";
+    };
 
     sops.templates."hermes-provider.env" = {
       owner = "tippy";
@@ -50,11 +86,7 @@ in
       '';
     };
 
-    environment.systemPackages = [
-      omp
-    ];
-
-    environment.global-persistence.user.directories = [ ".omp" ];
+    environment.systemPackages = [ pi ];
 
     # Tailscale is the only firewall interface allowed to reach this listener.
     services.paseo = {
@@ -76,11 +108,7 @@ in
           codex.enabled = false;
           copilot.enabled = false;
           opencode.enabled = false;
-          pi.enabled = false;
-          omp = {
-            enabled = true;
-            command = [ "omp" ];
-          };
+          pi.enabled = true;
         };
       };
     };
@@ -88,11 +116,11 @@ in
     systemd.services.paseo = {
       after = [
         "home-manager-tippy.service"
-        "home-tippy-.omp.mount"
+        "home-tippy-.pi.mount"
       ];
       requires = [
         "home-manager-tippy.service"
-        "home-tippy-.omp.mount"
+        "home-tippy-.pi.mount"
       ];
       unitConfig.RequiresMountsFor = [ "/var/lib/paseo" ];
     };

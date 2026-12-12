@@ -98,7 +98,7 @@ pkgs.stdenv.mkDerivation {
     PYEOF
 
         cat > "$out/Dockerfile" <<'EOF'
-    FROM docker.io/library/python:3.10-slim
+    FROM docker.io/library/python:slim
 
     # Install system dependencies
     RUN apt-get update && apt-get install -y \

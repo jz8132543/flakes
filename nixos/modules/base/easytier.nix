@@ -106,10 +106,14 @@ let
   overlayRoutingTable = "8991";
   overlayRoutingPriority = "8990";
   tailscaleInterface = "tailscale0";
-  tailscaleTransportUdpPorts = lib.optionals config.services.tailscale.enable [
-    3478
-    config.services.tailscale.port
-  ];
+  tailscaleTransportUdpPorts = lib.optionals config.services.tailscale.enable (
+    [
+      3478
+      config.services.tailscale.port
+      config.services.tailscalePeerRelay.port
+    ]
+    ++ config.services.tailscalePeerRelay.relayPorts
+  );
   easytierTransportUdpPorts = [ cfg.protocols.quic.port ];
   easytierTransportTcpPorts = [
     cfg.protocols.wss.port

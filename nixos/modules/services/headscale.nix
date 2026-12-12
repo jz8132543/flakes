@@ -24,6 +24,7 @@ let
       src = [ "group:s" ];
       dst = [
         "group:s:*"
+        "group:u:*"
         "tag:laptop:*"
       ];
     }
@@ -62,7 +63,7 @@ let
       proto = "tcp";
     }
   ];
-  aclPolicy = {
+  defaultPolicy = {
     tagOwners = {
       "tag:laptop" = [ "group:s" ];
     };
@@ -71,8 +72,27 @@ let
       "group:u" = [ networkUsers.personal ];
     };
     inherit acls;
+    grants = [
+      {
+        src = [ "*" ];
+        dst = [ "*" ];
+        app."tailscale.com/cap/relay" = [ ];
+      }
+    ];
+    tests = [
+      {
+        src = "s@";
+        accept = [ "100.64.0.17:21118" ];
+      }
+      {
+        src = "u@";
+        deny = [ "100.64.0.1:21118" ];
+      }
+    ];
   };
-  aclPolicyFile = (pkgs.formats.json { }).generate "headscale-acl.json" aclPolicy;
+  policyFile =
+    (pkgs.formats.json { }).generate "headscale-policy.hujson"
+      config.services.headscale.policy;
   headscaleConfig = {
     disable_check_updates = true;
     unix_socket = "/run/headscale/headscale.sock";
@@ -141,7 +161,7 @@ let
     };
     policy = {
       mode = "file";
-      path = "/run/credentials/headscale.service/acl.json";
+      path = policyFile;
     };
     tls_letsencrypt_cache_dir = "/var/lib/headscale/.cache";
     tls_letsencrypt_challenge_type = "HTTP-01";
@@ -153,7 +173,16 @@ let
 in
 with lib.strings;
 {
-  imports = [ nixosModules.services.derp ];
+  imports = [
+    nixosModules.services.derp
+    {
+      options.services.headscale.policy = lib.mkOption {
+        type = lib.types.attrsOf lib.types.unspecified;
+        default = defaultPolicy;
+        description = "Headscale HuJSON policy, declared as NixOS options.";
+      };
+    }
+  ];
   systemd.services.derper.serviceConfig.Environment =
     lib.mkForce "HOSTNAME=ts.${config.networking.domain}";
   services = {
@@ -211,7 +240,7 @@ with lib.strings;
           #   stunonly = false;
           # };
         };
-        policy.path = "/run/credentials/headscale.service/acl.json";
+        policy.path = policyFile;
       };
     };
   };
@@ -233,12 +262,10 @@ with lib.strings;
     # ];
     LoadCredential = [
       "map.yaml:/etc/headscale/map.yaml"
-      "acl.json:/etc/headscale/acl.json"
     ];
   };
-  systemd.services.headscale.restartTriggers = [ aclPolicyFile ];
+  systemd.services.headscale.restartTriggers = [ policyFile ];
   environment.etc."headscale/config.yaml".source = lib.mkForce headscaleConfigFile;
-  environment.etc."headscale/acl.json".source = aclPolicyFile;
   systemd.services.headscale.script = lib.mkForce ''
     exec ${lib.getExe config.services.headscale.package} serve --config ${headscaleConfigFile}
   '';
@@ -248,7 +275,6 @@ with lib.strings;
   ];
   services.restic.backups.borgbase.paths = [
     "/etc/headscale/map.yaml"
-    "/etc/headscale/acl.json"
     "/var/lib/headscale"
   ];
   environment.global-persistence = {

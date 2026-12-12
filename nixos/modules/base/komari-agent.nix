@@ -8,10 +8,13 @@ let
   cfg = config.services.komariAgent;
   keyFile = config.sops.secrets."komari/agent-auto-discovery-key".path;
   startAgent = pkgs.writeShellScript "komari-agent-start" ''
-    agent="$RUNTIME_DIRECTORY/komari-agent"
-    ${pkgs.coreutils}/bin/install -m700 ${pkgs.komari-agent}/bin/komari-agent "$agent.new"
-    ${pkgs.coreutils}/bin/mv -f "$agent.new" "$agent"
-    ${pkgs.coreutils}/bin/ln -sfn "$STATE_DIRECTORY/auto-discovery.json" "$RUNTIME_DIRECTORY/auto-discovery.json"
+    set -euo pipefail
+
+    # Upstream stores auto-discovery state beside its executable.
+    runtimeAgent="$RUNTIME_DIRECTORY/agent"
+    persistentConfig="$STATE_DIRECTORY/auto-discovery.json"
+    ${pkgs.coreutils}/bin/install -m700 ${lib.getExe pkgs.komari-agent} "$runtimeAgent"
+    ${pkgs.coreutils}/bin/ln -sfn "$persistentConfig" "$RUNTIME_DIRECTORY/auto-discovery.json"
 
     key="$(<"$CREDENTIALS_DIRECTORY/agent-auto-discovery-key")"
     if [[ -z "$key" ]]; then
@@ -20,7 +23,7 @@ let
     fi
     export AGENT_AUTO_DISCOVERY_KEY="$key"
     unset key
-    exec "$agent" \
+    exec "$runtimeAgent" \
       --endpoint ${lib.escapeShellArg cfg.endpoint} \
       --interval ${toString cfg.reportInterval} \
       --info-report-interval 15 \

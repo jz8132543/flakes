@@ -45,7 +45,7 @@ in
           if [ -z "''${DISPLAY:-}" ]; then
             exit 0
           fi
-          exec ${pkgs.xorg.xrdb}/bin/xrdb -merge ${config.xresources.path}
+          exec ${pkgs.xrdb}/bin/xrdb -merge ${config.xresources.path}
         '';
         RemainAfterExit = true;
       };

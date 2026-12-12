@@ -47,36 +47,6 @@ let
         HTTP_PROXY = cfg.downloadProxy;
         ALL_PROXY = cfg.downloadProxy;
       };
-      ompModels = pkgs.writeText "omp-strata-models.yml" ''
-        providers:
-          strata:
-            baseUrl: http://127.0.0.1:${toString cfg.port}/v1
-            api: openai-completions
-            auth: none
-            discovery:
-              type: openai-models-list
-              timeoutMs: 300000
-            modelOverrides:
-              qwen3.8-flash-next-iq3_xxs:
-                contextWindow: 32768
-                maxTokens: 8192
-          strata-ultra:
-            baseUrl: http://127.0.0.1:${toString config.ports."strata-ultra"}/v1
-            api: openai-completions
-            auth: none
-            discovery:
-              type: openai-models-list
-              timeoutMs: 300000
-            modelOverrides:
-              qwen4-35b-a3b-ultra:
-                contextWindow: 8192
-                maxTokens: 8192
-      '';
-      modelId = "strata/qwen3.8-flash-next-iq3_xxs";
-      ompConfig = pkgs.writeText "omp-strata-config.yml" ''
-        modelRoles:
-          default: ${modelId}
-      '';
     in
     {
       services.traefik.proxies.strata = lib.mkIf cfg.enable {
@@ -213,29 +183,13 @@ let
         '';
       };
 
-      home-manager.users.tippy.home.file.".omp/agent/models.yml".source = lib.mkDefault ompModels;
-      home-manager.users.tippy.home.file.".omp/agent/config.yml".source = ompConfig;
-      services.paseo.settings.agents.providers.omp.additionalModels = [
-        {
-          id = modelId;
-          label = "Qwen3.8 Flash Next IQ3_XXS (Strata)";
-          isDefault = true;
-        }
-      ];
-
-      environment.systemPackages = [ strata ];
-      systemd.tmpfiles.rules = [ "d ${modelDir} 0750 tippy users -" ];
+      environment.systemPackages = lib.mkIf cfg.enable [ strata ];
+      systemd.tmpfiles.rules = lib.mkIf cfg.enable [ "d ${modelDir} 0750 tippy users -" ];
     };
 in
 {
-  nix.settings = {
-    extra-substituters = [ "https://cache.lantian.pub/lantian" ];
-    extra-trusted-public-keys = [
-      "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
-    ];
-  };
-
   imports = [
+    nixosModules.caches.lantian
     nixosModules.services.ai-local.settings
     nixosModules.services.ai-local."llama-suite".llama-cpp
     nixosModules.services.ai-local."llama-suite".llama-swap

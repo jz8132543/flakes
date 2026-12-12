@@ -7,13 +7,6 @@ let
         extra.port = 62022;
         https.port = 443;
       };
-      transport = {
-        effectiveEnabled = true;
-        udpPortRange = {
-          from = 61001;
-          to = 61999;
-        };
-      };
     };
     networking.domain = "example.test";
     ports.ssh = 1022;
@@ -86,6 +79,7 @@ let
     arx8Enabled =
       (import ../nixos/hosts/arx8/default.nix {
         config = { };
+        inputs = { };
         nixosModules = { };
         pkgs = { };
       }).services.mihomo.routing.proxyPublicSsh;
@@ -131,27 +125,8 @@ let
       ]
       && lib.hasInfix "meta skuid 998 counter meta mark set meta mark | 0x1" (nft enabled)
       && lib.hasInfix "tcp dport { 500, 4500 } counter meta mark set meta mark | 0x1" (nft enabled);
-    udpPoolUnchanged =
-      lib.all
-        (
-          family:
-          lib.all
-            (
-              direction:
-              lib.hasInfix "ip -${family} rule add ipproto udp ${direction} 61001-61999 lookup main priority 8996" (
-                script enabled
-              )
-              && lib.hasInfix "udp ${direction} 61001-61999 counter meta mark set meta mark | 0x1" (nft enabled)
-            )
-            [
-              "sport"
-              "dport"
-            ]
-        )
-        [
-          "4"
-          "6"
-        ];
+    noTsshdUdpBypass =
+      !lib.hasInfix "61001-61999" (script enabled) && !lib.hasInfix "61001-61999" (nft enabled);
     privateBeforeProxy = lib.all (guard: lib.all (p: before guard (proxyRule p)) sshPorts) [
       "IP-CIDR,172.20.0.0/14,DIRECT,no-resolve"
       "IP-CIDR,172.31.0.0/16,DIRECT,no-resolve"

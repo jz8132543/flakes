@@ -12,9 +12,11 @@ let
       shared = cfg.fileSystems.${target};
       persistence = cfg.environment.persistence.main;
       entries = home.xdg.desktopEntries;
-      session = home.systemd.user.services.waydroid-session;
+      autostarted = (host.extendModules { modules = [ { desktop.waydroid.autostart = true; } ]; }).config;
+      session = autostarted.home-manager.users.tippy.systemd.user.services.waydroid-session;
       disabled = (host.extendModules { modules = [ { desktop.waydroid.enable = false; } ]; }).config;
     in
+    assert !(home.systemd.user.services ? waydroid-session);
     assert cfg.virtualisation.waydroid.enable;
     assert cfg.hardware.graphics.enable && cfg.hardware.graphics.enable32Bit;
     assert cfg.services.pipewire.pulse.enable;

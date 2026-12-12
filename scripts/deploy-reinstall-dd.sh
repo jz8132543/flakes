@@ -646,18 +646,29 @@ ensure_reinstall_script() {
 run_alpine_hold() {
         local attempt=0
         local rc=0
+        local remote_script="/tmp/reinstall-deploy-$$.sh"
 
         ensure_reinstall_script
+
+        log "Ensuring bash is installed before invoking reinstall.sh"
+        run_ssh "${SSH_OPTS[@]}" "$TARGET_HOST" \
+                "command -v bash >/dev/null 2>&1 || apk add bash" ||
+                die "Stage 1 failed: unable to install bash on target"
+
+        log "Uploading reinstall.sh to target"
+        cat "$REINSTALL_SCRIPT" | run_ssh "${SSH_OPTS[@]}" "$TARGET_HOST" \
+                "cat > $(quote_for_sh "$remote_script") && chmod 0700 $(quote_for_sh "$remote_script")" ||
+                die "Stage 1 failed: unable to upload reinstall.sh"
 
         log "Stage 1: rebooting target into Alpine Live OS (--hold 1, key login enabled)"
         while true; do
                 if run_ssh "${SSH_OPTS[@]}" "$TARGET_HOST" \
-                        "bash -s -- alpine --hold 1 --ssh-port '$REINSTALL_SSH_PORT' --ssh-key $(quote_for_sh "$PUBLIC_KEY_TEXT") ${PASSWORD:+--password $(quote_for_sh "$PASSWORD")}" \
-                        <"$REINSTALL_SCRIPT"; then
+                        "bash $(quote_for_sh "$remote_script") alpine --hold 1 --username root --ssh-port '$REINSTALL_SSH_PORT' --ssh-key $(quote_for_sh "$PUBLIC_KEY_TEXT") ${PASSWORD:+--password $(quote_for_sh "$PASSWORD")}"; then
                         break
+                else
+                        rc=$?
                 fi
 
-                rc=$?
                 if ! is_retryable_ssh_rc "$rc"; then
                         die "Stage 1 failed: cannot execute reinstall.sh on target (rc=$rc)"
                 fi

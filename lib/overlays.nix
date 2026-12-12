@@ -7,6 +7,7 @@
   inputs.sops-nix.overlays.default
   inputs.rust-overlay.overlays.default
   inputs.chinese-fonts-overlay.overlays.default
+  inputs.nur-packages.overlays.default
   (
     _final: prev:
     {

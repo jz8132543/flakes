@@ -20,8 +20,8 @@ in
 
     image = lib.mkOption {
       type = lib.types.str;
-      default = "ghcr.io/muyicn/ctyun-dashboard@sha256:9e7754442659e7b7cec98a53f0c3729437e3764e9a081f5b2820a3621703daf0";
-      description = "Container image, pinned to upstream revision 827a07d.";
+      default = "ghcr.io/muyicn/ctyun-dashboard:latest";
+      description = "Container image tag to pull.";
     };
 
     domain = lib.mkOption {
@@ -56,8 +56,6 @@ in
       inherit (cfg) image;
       autoStart = true;
       ports = [ "127.0.0.1:${toString cfg.port}:8571" ];
-      # Digest-pinned images must not participate in registry auto-updates.
-      labels."io.containers.autoupdate" = "";
       environment = {
         TZ = config.time.timeZone;
         PORT = "8571";

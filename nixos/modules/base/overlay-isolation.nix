@@ -18,10 +18,14 @@ let
   tailscaleInterface = "tailscale0";
   easytierInterface = easytierCfg.devName;
 
-  tailscaleTransportUdpPorts = lib.optionals tailscaleEnabled [
-    3478
-    config.services.tailscale.port
-  ];
+  tailscaleTransportUdpPorts = lib.optionals tailscaleEnabled (
+    [
+      3478
+      config.services.tailscale.port
+      config.services.tailscalePeerRelay.port
+    ]
+    ++ config.services.tailscalePeerRelay.relayPorts
+  );
   easytierTransportUdpPorts = lib.optionals easytierEnabled [ easytierCfg.protocols.quic.port ];
   easytierTransportTcpPorts = lib.optionals easytierEnabled [
     easytierCfg.protocols.wss.port

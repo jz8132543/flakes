@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   nixosModules,
   pkgs,
   ...
@@ -28,30 +29,44 @@ in
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
+      ./cachyos.nix
       nixosModules.optimize.network-desktop
       nixosModules.optimize.brutal
       nixosModules.services.traefik
       nixosModules.optimize.dev
       nixosModules.services.ziwei-doushu
+      inputs.macos-kvm-nix.nixosModules.default
       # nixosModules.services.microsocks
     ]
     ++ nixosModules.services."ai-local".all;
 
   optimize.brutal.target = "!cn";
 
-  desktop.caelestia.enable = true;
-  desktop.defaultSession = "hyprland";
-  desktop.loginManager = "greetd";
-  home-manager.users.tippy = {
-    programs.fluxdown.autostart = false;
-  };
+  desktop.defaultSession = "plasma";
+  desktop.loginManager = "sddm";
+  desktop.inputMethod.framework = "fcitx5";
 
   services.duet.enable = true;
+  macos-kvm = {
+    enable = true;
+    user = "tippy";
+    accountName = "tippy";
+    accountPasswordFile = config.sops.secrets."password".path;
+    primeOffload = true;
+  };
+
+  sops.secrets."password" = {
+    sopsFile = config.sops-file.get "common.yaml";
+    owner = "tippy";
+    mode = "0400";
+  };
+
+  services.tailscalePeerRelay.relayPorts = [ config.ports.tailscale-peer-relay-cu ];
   services.local-llm.workbench.enable = true;
   services.paseo.enable = true;
 
   services.local-llm.settings.strata = {
-    enable = true;
+    enable = false;
     family = "qwen";
     model = "IQ3_XXS";
     context = "32768";
@@ -116,9 +131,6 @@ in
   programs.winpodx.activation.method = "mas";
   # XWayland exposes twice GNOME's logical size on this HiDPI display.
   programs.winpodx.dpi = 200;
-
-  # 保持与当前运行环境一致的稳定 7.2 内核，避免 7.3 上游未签名外部模块 cer 报错
-  boot.kernelPackages = pkgs.linuxPackages;
 
   # environment.isCN = true;
   environment.systemPackages = with pkgs; [

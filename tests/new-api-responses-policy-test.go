@@ -153,27 +153,31 @@ func main() {
 	for _, model := range []string{"gpt-7.2-codex-max", "gpt-7.2-pro", "o7-mini-deep-research", "o7-pro"} {
 		require(match(model) && match("openai/"+model+"@high"), "future family name did not match: %s", model)
 	}
-	// Global policy deliberately selects all GPT names, not just Responses-only families.
+	// Canonical GPT model names select Responses; custom provider namespaces do not.
 	gptNames := []string{
 		"gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5.5", "gpt-6-astra", "gpt-6-luna", "gpt-6-cyber",
-		"gpt-6.1-sol", "gpt-oss-120b", "custom-local:gpt-6.1-sol", "provider/GPT-6.1-SOL",
-		"gpt-rosalind-research", "gpt-5.5-cyber-preview", "gpt-daybreak-green-latest",
-		"gpt-5.6-cybernetic", "gpt-5-codexlike", "GPT", "alias-gPt-backend", "mygptmodel",
-		"azure/gpt-5-pro", "other/openai/gpt-5-pro", "xgpt-5-pro", "gpt-5-pro/extra", "gpt-5-pro:",
-		"gpt-5-pro@", "gpt-5-pro ", "gpt-5-pro\n", "GPT-5-PRO", "gpt-5-codex+high",
-		"gpt-6.1-solstice", "gpt-6.2-sol", "other/gpt-6.1-sol", "gpt-6.1-sol/extra", "gpt-6.1-sol@",
+		"gpt-6.1-sol", "gpt-oss-120b", "openai/GPT-6.1-SOL", "gpt-rosalind-research",
+		"gpt-5.5-cyber-preview", "gpt-daybreak-green-latest", "gpt-5.6-cybernetic",
+		"gpt-5-codexlike", "gpt-5-pro:free", "gpt-5-pro@high", "gpt-6.2-sol",
 	}
 	for _, model := range gptNames {
-		require(match(model) && match("openai/"+model), "global GPT name did not match: %q", model)
+		require(match(model), "canonical GPT name did not match: %q", model)
+		if !strings.HasPrefix(strings.ToLower(model), "openai/") {
+			require(match("openai/"+model), "OpenAI namespace did not match: %q", model)
+		}
 	}
 	negative := []string{
 		"", "o3", "o4-mini", "claude-opus-4-6", "gemini-3-pro", "deepseek-chat",
 		"o3-proxy", "codexish", "computer-use-previewish", "other/codex-mini-latest", "g-p-t",
+		"custom-local:gpt-6.1-sol", "provider/GPT-6.1-SOL", "azure/gpt-5-pro",
+		"other/openai/gpt-5-pro", "xgpt-5-pro", "gpt-5-pro/extra", "gpt-5-pro:",
+		"gpt-5-pro@", "gpt-5-pro ", "gpt-5-pro\n", "gpt-5-codex+high", "alias-gPt-backend", "mygptmodel",
+		"other/gpt-6.1-sol", "gpt-6.1-sol/extra", "gpt-6.1-sol@",
 	}
 	for _, model := range negative {
 		require(!match(model) && !match("openai/"+model), "unexpected match: %q", model)
 	}
 	_, err = compile([]string{"*gpt*"})
 	require(err != nil, "glob syntax must not be accepted as a Go regexp")
-	fmt.Println("Responses policy: globally enabled GPT matching, retained non-GPT families, disabled/unmanaged states and PostgreSQL persistence passed")
+	fmt.Println("Responses policy: canonical GPT matching, retained non-GPT families, disabled/unmanaged states and PostgreSQL persistence passed")
 }

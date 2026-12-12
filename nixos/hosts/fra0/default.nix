@@ -29,7 +29,6 @@
       # nixosModules.services.minio
       nixosModules.services.ntfy
       nixosModules.services.degoog
-      nixosModules.services.metapi
       (import nixosModules.services.atuin { })
       nixosModules.services.vscode
       # nixosModules.services.ollama
@@ -43,7 +42,7 @@
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
       nixosModules.services.homepage
-      nixosModules.services.home-assistant
+      # nixosModules.services.home-assistant
       nixosModules.services.memos
       nixosModules.services.komari
       # nixosModules.services.plex # Replaced by Jellyfin/Infuse stack
@@ -95,12 +94,14 @@
         "https://reader.dora.im"
         "https://metrics.dora.im"
         "https://mcp.dora.im"
+        "https://api.dora.im"
       ])
     ) options.services.cluster-monitoring.server.publicEndpoints.default
     ++ [
       "https://ctyun.dora.im/"
       "https://livekit.dora.im/healthz"
       "https://rustdesk.dora.im/"
+      "https://api.dora.im/manifest.json"
       "https://metapi.dora.im/"
       "https://mcp.dora.im/health"
       "https://monitor.dora.im"
@@ -145,6 +146,7 @@
   };
   services.new-api = {
     enable = true;
+    domain = "metapi.dora.im";
     lobeChat.enable = false;
     oidc = {
       enable = true; # 后续在 Keycloak 创建 Client 并添加 sops 密钥 (new-api/oidc_client_secret) 后取消注释即可
@@ -153,7 +155,10 @@
   services.cpa.enable = true;
   services.workbuddy2api-hub.enable = true;
   services.degoog.enable = true;
-  services.metapi.enable = true;
+  services.magpie = {
+    enable = true;
+    domain = "api.dora.im";
+  };
   services.easytierMesh.role = "bootstrap";
   services.easytierMesh.web.enable = true;
   services.obsidianLiveSync.enable = true;

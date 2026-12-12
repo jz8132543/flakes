@@ -77,6 +77,24 @@
       "endpoints_v6": [],
       "host_indices": [2]
     },
+    "hkg5": {
+      "dn42_addresses_v4": ["172.20.232.20"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:14::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:14::/64"],
+      "endpoints": [],
+      "endpoints_v4": [],
+      "endpoints_v6": [],
+      "host_indices": [20]
+    },
+    "sjc0": {
+      "dn42_addresses_v4": ["172.20.232.19"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:13::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:13::/64"],
+      "endpoints": [],
+      "endpoints_v4": [],
+      "endpoints_v6": [],
+      "host_indices": [19]
+    },
     "sjc1": {
       "dn42_addresses_v4": ["172.20.232.17"],
       "dn42_addresses_v6": ["fd53:90fd:4bb6:11::1"],
@@ -112,6 +130,15 @@
       "endpoints_v4": [],
       "endpoints_v6": [],
       "host_indices": [5]
+    },
+    "tyo1": {
+      "dn42_addresses_v4": ["172.20.232.21"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:15::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:15::/64"],
+      "endpoints": [],
+      "endpoints_v4": [],
+      "endpoints_v6": [],
+      "host_indices": [21]
     }
   },
   "service_cname_mappings": {
@@ -176,10 +203,6 @@
       "proxy": false
     },
     "et": {
-      "on": "fra0",
-      "proxy": false
-    },
-    "ha": {
       "on": "fra0",
       "proxy": false
     },

@@ -31,8 +31,8 @@ in
 
     image = lib.mkOption {
       type = lib.types.str;
-      default = "ghcr.io/openhands/agent-canvas@sha256:f96a67b825fae3e8a0587516e48216a68913eb3aaf7f069ec2a68dfe643bbdce";
-      description = "Pinned OpenHands Agent Canvas image.";
+      default = "ghcr.io/openhands/agent-canvas:latest";
+      description = "OpenHands Agent Canvas image tag to pull.";
     };
 
     dataDir = lib.mkOption {

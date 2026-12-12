@@ -120,6 +120,12 @@ let
     sjc2 = {
       system = "x86_64-linux";
     };
+    sjc0 = {
+      system = "x86_64-linux";
+    };
+    tyo1 = {
+      system = "x86_64-linux";
+    };
   };
 
   mkHostModules =

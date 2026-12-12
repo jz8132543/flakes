@@ -7,6 +7,7 @@
 }:
 let
   cfg = config.optimize.brutal;
+  inherit (config.boot.kernelPackages) kernel;
 
   # 从 sing-geoip 的 rule-set 中解包出大陆 IPv4 与 IPv6 CIDR 列表
   chinaCidrs =
@@ -44,19 +45,26 @@ let
   '';
 
   tcpBrutalKmod =
-    (inputs.tcp-brutal.outputs.lib.${pkgs.stdenv.hostPlatform.system}.mkTcpBrutal
-      config.boot.kernelPackages.kernel
-    ).overrideAttrs
-      (old: {
-        postInstall = (old.postInstall or "") + ''
-          find "$out/lib/modules" -type f -name "*.ko*" | while IFS= read -r f; do
-            dir="$(dirname "$f")"
-            name="$(basename "$f")"
-            stem="''${name%%.ko*}"
-            touch "$dir/$stem.ko.cer"
-          done
-        '';
-      });
+    (inputs.tcp-brutal.outputs.lib.${pkgs.stdenv.hostPlatform.system}.mkTcpBrutal kernel).overrideAttrs
+      (
+        old:
+        {
+          postInstall = (old.postInstall or "") + ''
+            find "$out/lib/modules" -type f -name "*.ko*" | while IFS= read -r f; do
+              dir="$(dirname "$f")"
+              name="$(basename "$f")"
+              stem="''${name%%.ko*}"
+              touch "$dir/$stem.ko.cer"
+            done
+          '';
+        }
+        // lib.optionalAttrs (lib.elem "LLVM=1" kernel.commonMakeFlags) {
+          # Upstream's custom build and install phases read only makeFlagsArray.
+          preBuild = (old.preBuild or "") + ''
+            makeFlagsArray+=( ${lib.escapeShellArgs kernel.commonMakeFlags} )
+          '';
+        }
+      );
 
   applyScript = pkgs.writeShellScriptBin "tcp-brutal-apply-rules" ''
     set -euo pipefail

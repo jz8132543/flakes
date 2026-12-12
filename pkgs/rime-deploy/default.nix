@@ -137,6 +137,11 @@ stdenv.mkDerivation {
     # Seed writable compiled YAML separately from the immutable dictionaries.
     cp deployed-data/build/*.yaml $out/share/rime-data/build/
     rm "$out/share/rime-build/build/"*.yaml
+    ${lib.optionalString (framework == "fcitx5") ''
+      # Fcitx redeploys dictionaries at runtime; HM must not own these cache files.
+      cp deployed-data/build/*.bin $out/share/rime-data/build/
+      rm "$out/share/rime-build/build/"*.bin
+    ''}
     rm "$out/share/rime-build/installation.yaml" "$out/share/rime-build/user.yaml"
   '';
 }

@@ -49,6 +49,60 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
+    sjc0 = {
+      records = {
+        a = {
+          proxied = false
+          type    = "A"
+          value   = "45.143.130.230"
+        }
+        aaaa = {
+          proxied = false
+          type    = "AAAA"
+          value   = "2604:a840:101:2d9::a"
+        }
+      }
+      ddns_records = {}
+      host_indices = [19]
+      endpoints_v4 = []
+      endpoints_v6 = []
+    }
+    hkg5 = {
+      records = {
+        a = {
+          proxied = false
+          type    = "A"
+          value   = "216.23.94.148"
+        }
+        aaaa = {
+          proxied = false
+          type    = "AAAA"
+          value   = "2401:2660:2:93::a"
+        }
+      }
+      ddns_records = {}
+      host_indices = [20]
+      endpoints_v4 = []
+      endpoints_v6 = []
+    }
+    tyo1 = {
+      records = {
+        a = {
+          proxied = false
+          type    = "A"
+          value   = "216.23.85.218"
+        }
+        aaaa = {
+          proxied = false
+          type    = "AAAA"
+          value   = "2a12:4041:7:1dd::a"
+        }
+      }
+      ddns_records = {}
+      host_indices = [21]
+      endpoints_v4 = []
+      endpoints_v6 = []
+    }
     hkg0 = {
       records = {
         a = {

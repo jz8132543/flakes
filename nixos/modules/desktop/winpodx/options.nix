@@ -94,8 +94,8 @@ in
 
     image = lib.mkOption {
       type = lib.types.str;
-      default = "docker.io/dockurr/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea";
-      description = "Pinned Windows container image. Changing this does not reuse a different image by retagging it.";
+      default = "docker.io/dockurr/windows:latest";
+      description = "Windows container image tag to pull.";
     };
 
     userName = lib.mkOption {

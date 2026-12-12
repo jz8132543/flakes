@@ -19,7 +19,7 @@
     services = {
       fprintd.enable = true;
       gnome = {
-        gnome-keyring.enable = true;
+        gnome-keyring.enable = lib.mkIf (!config.services.desktopManager.plasma6.enable) true;
         sushi.enable = true;
       };
       gvfs.enable = true;
