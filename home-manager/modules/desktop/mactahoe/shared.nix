@@ -7,9 +7,7 @@
 }:
 let
   theme = pkgs.mactahoe;
-  plasmaEnabled =
-    lib.attrByPath [ "services" "desktopManager" "plasma6" "enable" ] false osConfig
-    && lib.attrByPath [ "desktop" "defaultSession" ] null osConfig == "plasma";
+  plasmaEnabled = osConfig.services.desktopManager.plasma6.enable or false;
   themes = {
     MacTahoe-Light-solid = theme.gtk;
     MacTahoe-Dark-solid = theme.gtk;

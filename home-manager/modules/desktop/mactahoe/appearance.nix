@@ -77,9 +77,19 @@ let
       };
     }
   );
+  desktopEntry = name: command: {
+    inherit name;
+    exec = "${runtime}/bin/mactahoe-appearance ${command}";
+    icon = "preferences-desktop-theme";
+    categories = [
+      "Settings"
+      "DesktopSettings"
+    ];
+    terminal = false;
+  };
   runtime = pkgs.writeShellScriptBin "mactahoe-appearance" ''
     export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gnome-shell}/share/gsettings-schemas/${pkgs.gnome-shell.name}:${theme.icons}/share:${theme.cursors}/share:${theme.gtk}/share:${theme.gtkVisual}/share:''${XDG_DATA_DIRS:-/run/current-system/sw/share}"
-    exec ${pkgs.python3}/bin/python3 -B ${./appearance.py} --manifest ${manifest} "$@"
+    exec ${pkgs.python3}/bin/python3 -B ${./scripts/appearance.py} --manifest ${manifest} "$@"
   '';
 in
 {
@@ -132,48 +142,12 @@ in
       X-GNOME-Autostart-Phase=Applications
       X-systemd-skip=false
     '';
-    xdg.desktopEntries = lib.listToAttrs (
-      map
-        (
-          entry:
-          lib.nameValuePair "mactahoe-${entry.id}" {
-            inherit (entry) name;
-            exec = "${runtime}/bin/mactahoe-appearance ${entry.command}";
-            icon = "preferences-desktop-theme";
-            categories = [
-              "Settings"
-              "DesktopSettings"
-            ];
-            terminal = false;
-          }
-        )
-        [
-          {
-            id = "light";
-            name = "MacTahoe Light";
-            command = "light";
-          }
-          {
-            id = "dark";
-            name = "MacTahoe Dark";
-            command = "dark";
-          }
-          {
-            id = "toggle";
-            name = "Toggle MacTahoe Light / Dark";
-            command = "toggle";
-          }
-          {
-            id = "visual";
-            name = "MacTahoe Visual Effects";
-            command = "effects visual";
-          }
-          {
-            id = "compatible";
-            name = "MacTahoe Tray Compatibility";
-            command = "effects compatible";
-          }
-        ]
-    );
+    xdg.desktopEntries = {
+      mactahoe-light = desktopEntry "MacTahoe Light" "light";
+      mactahoe-dark = desktopEntry "MacTahoe Dark" "dark";
+      mactahoe-toggle = desktopEntry "Toggle MacTahoe Light / Dark" "toggle";
+      mactahoe-visual = desktopEntry "MacTahoe Visual Effects" "effects visual";
+      mactahoe-compatible = desktopEntry "MacTahoe Tray Compatibility" "effects compatible";
+    };
   };
 }

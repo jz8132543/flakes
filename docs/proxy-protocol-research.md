@@ -328,7 +328,7 @@ Mihomo 的实际入口是 `xhttp-opts.reuse-settings`（注释 aka XMUX），不
 
 ```yaml
 reuse-settings:
-  max-connections: "3-4" # 按需建立的连接池目标大小
+  max-connections: "8-8" # 按需建立的连接池目标大小
   h-max-request-times: "1800-3000" # 每连接请求数上限
   h-max-reusable-secs: "1800-3000" # 连接复用寿命（秒）
   h-keep-alive-period: 30 # HTTP/2 空闲保活间隔（秒）
@@ -336,7 +336,7 @@ reuse-settings:
 
 sing-box Extended 侧字段为 `xmux.max_connections` / `h_max_request_times` / `h_max_reusable_secs` / `h_keep_alive_period`。
 
-当前配置使用 3–4 条连接，兼顾并发会话的 TCP 丢包隔离和弱机的 socket、TLS、HTTP/2 开销；较高的请求预算用于减少高 RTT 下的重复握手。连接按需建立，不会预热整个池，也不会把单个下载拆到多条连接。这些值是待实际线路测量的调优起点，不代表所有高丢包链路的最优值。不要同时设置 `maxConcurrency`：Extended/Xray 不接受它与 `maxConnections` 同时非零。
+当前配置以 8 条连接为实验目标，兼顾并发会话的 TCP 丢包隔离和弱机的 socket、TLS、HTTP/2 开销。较高的请求预算用于减少高 RTT 下的重复握手。连接按需建立，不会预热整个池，也不会把单个下载拆到多条连接。公网 iperf3 多流测试仅反映 TCP 潜力，尚未证明 8 是 XHTTP 的最优池大小。不要同时设置 `maxConcurrency`，Extended/Xray 不接受它与 `maxConnections` 同时非零。
 
 `hMaxReusableSecs` 不是空闲超时，也不会在到期时强制切断活动流。锁定的 Extended 和 Mihomo HTTP 客户端均设置了 300 秒的空闲连接超时；复用管理器中的轻量条目和底层 TCP 连接的寿命也不完全相同。降低复用寿命不能保证清理失效的活动流，反而可能增加握手及新旧连接重叠。请求次数是计数器，不会预分配同等数量的会话或缓冲区。连接池大小是复用目标，不是服务端总连接数硬限制。
 

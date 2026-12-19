@@ -51,6 +51,7 @@ in
       "acme"
       "systemd-resolve"
       "aria2"
+      "dialout"
     ];
     openssh.authorizedKeys.keys = [ config.lib.self.data.ssh.i ];
     hashedPassword = "$6$0gRnTBQjBv9ipXZz$AEBVrBbWXgzZ0IICD1HVWeCwqELFe85.ePsOOdkvFM1E6/sKvQUUesvXhQN519Ud33RsqA3h5z.4luO8Jk4Ls/";
@@ -78,7 +79,8 @@ in
     }:
     {
       imports =
-        hmModules.${name}.all ++ (if osConfig.services.xserver.enable then hmModules.desktop.all else [ ]);
+        hmModules.${name}.all
+        ++ (if osConfig.networking.hostName == "arx8" then [ hmModules.pi.config ] else [ ]);
       home.global-persistence = {
         enable = true;
         home = homeDirectory;

@@ -25,7 +25,13 @@ let
           secrets = lib.mkOption {
             type = lib.types.attrsOf (
               lib.types.submodule {
-                options.mode = lib.mkOption { type = lib.types.str; };
+                options = {
+                  mode = lib.mkOption { type = lib.types.str; };
+                  restartUnits = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ ];
+                  };
+                };
               }
             );
           };
@@ -50,7 +56,10 @@ let
       };
     };
     config = {
-      sops.placeholder = lib.genAttrs (map (name: "xray/${name}") secretNames) (name: "@${name}@");
+      security.acme.certs."main".domain = "*.dora.im";
+      sops.placeholder = lib.genAttrs (map (name: "xray/${name}") secretNames) (name: "@${name}@") // {
+        "proxy/passwd" = "@proxy/passwd@";
+      };
       lib.self.data.dn42 = {
         ipv4 = "172.20.232.0/26";
         ipv6 = "fd53:90fd:4bb6::/48";
@@ -80,8 +89,31 @@ let
     xray = {
       core = "xray";
     };
+    xrayAliases = {
+      core = "xray";
+      realityServerNames = [
+        "speedtest.dora.im"
+        "fra0-cu.speedtest.dora.im"
+      ];
+    };
     shoes = {
       core = "shoes";
+    };
+    shoesAliases = {
+      core = "shoes";
+      realityServerNames = [
+        "speedtest.dora.im"
+        "fra0-cu.speedtest.dora.im"
+        "fra0-fra1-cu.speedtest.dora.im"
+      ];
+    };
+    shoesHysteria2 = {
+      core = "shoes";
+      hysteria2 = true;
+    };
+    singBoxHysteria2 = {
+      core = "sing-box-extended";
+      hysteria2 = true;
     };
     shoesNoBinaryLock = {
       core = "shoes";

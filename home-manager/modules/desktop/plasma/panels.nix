@@ -22,30 +22,34 @@ let
       "highlightColor"
     ];
   };
-  colorizer = "luisbocanegra.panel.colorizer";
-  sleek = "${pkgs.plasma-panel-colorizer}/share/plasma/plasmoids/${colorizer}/contents/ui/presets/Sleek";
-  whiteSleek = pkgs.runCommand "panel-colorizer-sleek-white" { nativeBuildInputs = [ pkgs.jq ]; } ''
-    mkdir -p "$out/Sleek"
-    jq -e '.globalSettings.panel.normal.backgroundColor += {sourceType: 0, custom: "#ffffff", alpha: 1}' \
-      ${sleek}/settings.json > "$out/Sleek/settings.json"
-    ln -s ${sleek}/preview.png "$out/Sleek/preview.png"
-  '';
-  whiteDock = pkgs.runCommand "panel-colorizer-dock-white" { nativeBuildInputs = [ pkgs.jq ]; } ''
-    mkdir -p "$out/Dock"
-    jq -e '.globalSettings.panel.normal.backgroundColor += {sourceType: 0, custom: "#ffffff", alpha: 0.85}' \
-      ${sleek}/settings.json > "$out/Dock/settings.json"
-    ln -s ${sleek}/preview.png "$out/Dock/preview.png"
-  '';
+  trayItems = [
+    "org.kde.plasma.cameraindicator"
+    "org.kde.plasma.clipboard"
+    "org.kde.plasma.devicenotifier"
+    "org.kde.plasma.manage-inputmethod"
+    "org.kde.plasma.mediacontroller"
+    "org.kde.plasma.notifications"
+    "org.kde.plasma.dwellclicker"
+    "org.kde.plasma.keyboardlayout"
+    "org.kde.kscreen"
+    "org.kde.plasma.battery"
+    "org.kde.plasma.bluetooth"
+    "org.kde.plasma.brightness"
+    "org.kde.plasma.networkmanagement"
+    "org.kde.plasma.printmanager"
+    "org.kde.plasma.volume"
+    "org.kde.plasma.keyboardindicator"
+  ];
 in
-lib.mkIf config.programs.plasma.enable {
+{
   home.packages = with pkgs; [
-    plasma-netspeed-widget
     plasma-resources-monitor
     plasma-thermal-monitor
   ];
-  xdg.configFile."panel-colorizer/presets/Sleek".source = "${whiteSleek}/Sleek";
-  xdg.configFile."panel-colorizer/presets/Dock".source = "${whiteDock}/Dock";
   programs.plasma = {
+    # The layout script already replaces the panels. Keep the appletsrc persistence symlink.
+    startup.desktopScript.panels.preCommands = lib.mkForce "";
+
     # Plasma 6 registers both sequences on this action, not on a particular Dock applet.
     shortcuts.plasmashell."activate application launcher" = [
       "Meta"
@@ -60,10 +64,7 @@ lib.mkIf config.programs.plasma.enable {
         lengthMode = "fill";
         widgets = [
           "org.kde.plasma.kickoff"
-          {
-            name = "org.kde.plasma.appmenu";
-            config.Appearance.compactView = false;
-          }
+          { appMenu.settings.Appearance.compactView = false; }
           { panelSpacer.expanding = true; }
           {
             applicationTitleBar = {
@@ -97,6 +98,25 @@ lib.mkIf config.programs.plasma.enable {
               General.graphs = builtins.toJSON [
                 (textGraph "cpuText" "usage" "CPU")
                 (textGraph "memoryText" "physical-percent" "RAM")
+                {
+                  _v = 4;
+                  type = "networkText";
+                  sensorsType = [
+                    false
+                    "kibibyte"
+                  ];
+                  sizes = [
+                    (-1)
+                    (-1)
+                  ];
+                  fontSize = -1;
+                  colors = [
+                    "highlightColor"
+                    "positiveTextColor"
+                  ];
+                  ignoredInterfaces = [ ];
+                  icons = true;
+                }
               ];
               General.clickApplication = "file://${pkgs.kdePackages.plasma-systemmonitor}/share/applications/org.kde.plasma-systemmonitor.desktop";
               Appearance.graphSpacing = 4;
@@ -112,56 +132,22 @@ lib.mkIf config.programs.plasma.enable {
             ];
             config.Appearance.showUnit = true;
           }
-          "org.kde.plasma.systemtray"
+          { systemTray.items.extra = trayItems; }
           "org.kde.plasma.digitalclock"
-          {
-            name = colorizer;
-            config.General = {
-              isEnabled = true;
-              hideWidget = true;
-              enableDBusService = false;
-              presetAutoloading = builtins.toJSON {
-                enabled = true;
-                normal = "${whiteSleek}/Sleek";
-              };
-            };
-          }
         ];
       }
-      {
-        location = "bottom";
-        alignment = "center";
-        height = 52;
-        hiding = "autohide";
-        lengthMode = "fit";
-        floating = true;
-        widgets = [
-          "org.kde.plasma.icontasks"
-          {
-            name = pkgs.plasma-netspeed-widget.plasmoidId;
-            config.General = {
-              showSeparately = true;
-              showLowSpeeds = true;
-              showUnits = true;
-              shortUnits = true;
-              speedUnits = "bytes";
-            };
-          }
-          "org.kde.plasma.showdesktop"
-          {
-            name = colorizer;
-            config.General = {
-              isEnabled = true;
-              hideWidget = true;
-              enableDBusService = false;
-              presetAutoloading = builtins.toJSON {
-                enabled = true;
-                normal = "${whiteDock}/Dock";
-              };
-            };
-          }
-        ];
-      }
-    ];
+    ]
+    # Auto-hiding the Dock can stall Plasma's NVIDIA EGL render thread on arx8.
+    ++ lib.optional (!arx8) {
+      location = "bottom";
+      alignment = "center";
+      height = 52;
+      hiding = "autohide";
+      lengthMode = "fit";
+      widgets = [
+        "org.kde.plasma.icontasks"
+        "org.kde.plasma.showdesktop"
+      ];
+    };
   };
 }

@@ -6,7 +6,7 @@
   ...
 }:
 let
-  imFramework = lib.attrByPath [ "desktop" "inputMethod" "framework" ] "ibus" osConfig;
+  imFramework = osConfig.i18n.inputMethod.type or "ibus";
   terminalEnglishApps =
     lib.attrByPath
       [ "desktop" "inputMethod" "terminalEnglishApps" ]

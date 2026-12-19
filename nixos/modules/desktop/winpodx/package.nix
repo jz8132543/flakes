@@ -9,7 +9,7 @@ let
   cfg = config.programs.winpodx;
   guard = pkgs.writeShellScriptBin "podman" (
     builtins.replaceStrings [ "@podman@" ] [ "${pkgs.podman}/bin/podman" ] (
-      builtins.readFile ./podman-guard.sh
+      builtins.readFile ./scripts/podman-guard.sh
     )
   );
   officeXml =
@@ -37,7 +37,7 @@ let
   };
   generation = builtins.hashString "sha256" (
     builtins.toJSON settings
-    + builtins.readFile ./office.ps1
+    + builtins.readFile ./scripts/office.ps1
     + (
       if cfg.office.configurationFile == null then
         cfg.office.productId + cfg.office.channel + cfg.office.language
@@ -72,7 +72,7 @@ in
             export QT_QPA_PLATFORM=offscreen
             export PYTHONDONTWRITEBYTECODE=1
             export PYTHONPATH="$out/${pkgs.python3.sitePackages}:$PYTHONPATH"
-            timeout 60 ${pkgs.python3.interpreter} ${./test-refresh.py} -v
+            timeout 60 ${pkgs.python3.interpreter} ${./tests/test-refresh.py} -v
           )
         '';
         dependencies =
@@ -171,8 +171,8 @@ in
               $'    from winpodx.utils.agent_token import stage_token_to_oem\n    stage_token_to_oem(user_oem)\n    return str(user_oem)\n\n\ndef _render_storage_blocks'
           ''
           + lib.optionalString cfg.initialDeployment.enable ''
-            cp ${./office.ps1} config/oem/nixos-office.ps1
-            cp ${./bootstrap.ps1} config/oem/nixos-bootstrap.ps1
+            cp ${./scripts/office.ps1} config/oem/nixos-office.ps1
+            cp ${./scripts/bootstrap.ps1} config/oem/nixos-bootstrap.ps1
             cp ${officeXml} config/oem/office-configuration.xml
             cp ${deploymentSettings} config/oem/deployment-settings.json
             ${lib.optionalString (cfg.activation.method == "mas") "cp ${mas} config/oem/MAS_AIO.cmd"}

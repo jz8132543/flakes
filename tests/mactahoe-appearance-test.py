@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 source = Path(os.environ.get("APPEARANCE_SOURCE", Path(__file__).resolve().parents[1] /
-                            "home-manager/modules/desktop/mactahoe/appearance.py"))
+                            "home-manager/modules/desktop/mactahoe/scripts/appearance.py"))
 spec = importlib.util.spec_from_file_location("mactahoe_appearance", source)
 appearance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(appearance)

@@ -4,22 +4,17 @@
   pkgs,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
+    ++ [ ./hardware-configuration.nix ]
+    ++ server.minimalExt4Edge
     ++ [
-      ./hardware-configuration.nix
-      nixosModules.optimize.minimal
-      nixosModules.optimize.ext4
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
-      nixosModules.services.livekit.all
-      ../../modules/services/livekit-suite/infrastructure.nix
       nixosModules.services.derp
       # nixosModules.services.stun
-      nixosModules.matrix.matrix-rtc
       (import nixosModules.services.xray {
         # needProxy = true;
       })
@@ -31,23 +26,6 @@
       nixosModules.nextcloud.talk-edge
     ];
 
-  # ── 分布式 Nextcloud Talk HPB 边缘数据/信令面 ────────────────
-  services.livekitSuite = {
-    redis.enable = false;
-    web.enable = false;
-    _meta = {
-      domain = "sjc0.dora.im";
-      signalingPath = "/livekit";
-      turnDomain = "sjc0.dora.im";
-      turnTlsPort = 5352;
-      publicIpv4 = "45.143.130.230";
-      publicIpv6 = "2604:a840:101:2d9::a";
-      privateAddress = "sjc0.ts";
-      region = "us-west";
-      latitude = 37.3382;
-      longitude = -121.8863;
-    };
-  };
   services.nextcloud-talk-edge = {
     enable = true;
   };
@@ -69,7 +47,6 @@
     "net.ipv4.tcp_notsent_lowat" = lib.mkForce 524288;
     "net.ipv4.tcp_pacing_ss_ratio" = lib.mkForce 320;
     "net.ipv4.tcp_pacing_ca_ratio" = lib.mkForce 120;
-    "net.mptcp.enabled" = lib.mkForce 0;
   };
 
   systemd.services.sjc0-egress-tune = {
@@ -105,8 +82,7 @@
         net.ipv4.tcp_limit_output_bytes=4194304 \
         net.ipv4.tcp_notsent_lowat=524288 \
         net.ipv4.tcp_pacing_ss_ratio=320 \
-        net.ipv4.tcp_pacing_ca_ratio=120 \
-        net.mptcp.enabled=0 >/dev/null
+        net.ipv4.tcp_pacing_ca_ratio=120 >/dev/null
 
       [ -n "$DEF" ] && ip route change $DEF initcwnd 512 initrwnd 1024 advmss "$MSS" || true
 

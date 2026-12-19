@@ -15,7 +15,8 @@ let
   hostName = "cloud.${domain}";
   inherit (cfg) occ;
 
-  matrixRtcHosts = config.services.matrix.rtcHosts or config.lib.self.data.matrix.rtcHosts;
+  matrixTurnHosts =
+    config.services.matrix.turnHosts or (config.lib.self.data.matrix.turnHosts or [ "m" ]);
   talkHostName = "talk.${domain}";
 in
 {
@@ -357,8 +358,8 @@ in
     };
   };
 
-  # ── Talk TURN 服务器配置（occ）——直接复用 Matrix matrixRtcHosts 节点的 Coturn ──
-  # 读取 Matrix 配置中的 matrixRtcHosts，为 Talk 注册对应的 TURN/TURNS 节点
+  # ── Talk TURN 服务器配置（occ）——直接复用 Matrix 节点的 Coturn ──
+  # 读取 Matrix 配置中的 turnHosts，为 Talk 注册对应的 TURN/TURNS 节点
   systemd.services.nextcloud-config-talk = {
     wantedBy = [ "multi-user.target" ];
     after = [
@@ -386,7 +387,7 @@ in
           "${host}.${domain}:5349" \
           udp,tcp \
           --secret="$TURN_SECRET"
-      '') matrixRtcHosts}
+      '') matrixTurnHosts}
     '';
     serviceConfig = {
       Type = "oneshot";

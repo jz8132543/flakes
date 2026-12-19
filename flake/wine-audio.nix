@@ -14,40 +14,14 @@ let
     modules = [
       ../home-manager/modules/desktop/wine-audio/launchers.nix
       ../home-manager/modules/desktop/wine-audio/low-latency.nix
-      ({ config, ... }: {
+      {
         home.username = "tippy";
         home.homeDirectory = "/home/tippy";
         home.stateVersion = lib.importJSON ../lib/state-version.json;
         programs.wineAudio.enable = true;
         programs.wineAudio.lowLatency.enable = true;
-        xdg.desktopEntries."com.bitwig.BitwigStudio" = {
-          name = "Bitwig Studio";
-          genericName = "Digital Audio Workstation";
-          comment = "Modern music production and performance";
-          exec = lib.getExe bitwig;
-          icon = "${bitwig}/share/icons/hicolor/scalable/apps/com.bitwig.BitwigStudio.svg";
-          terminal = false;
-          startupNotify = true;
-          categories = [
-            "AudioVideo"
-            "Music"
-            "Audio"
-            "Sequencer"
-            "Midi"
-            "Mixer"
-            "Player"
-            "Recorder"
-          ];
-          settings = {
-            Keywords = "daw;bitwig;audio;midi;";
-            StartupWMClass = "com.bitwig.BitwigStudio";
-          };
-        };
-        xdg.dataFile."applications/com.bitwig.BitwigStudio.desktop".source = "${
-          lib.findFirst (
-            package: package.name == "com.bitwig.BitwigStudio.desktop"
-          ) (throw "Missing Home Manager Bitwig desktop entry") config.home.packages
-        }/share/applications/com.bitwig.BitwigStudio.desktop";
+        programs.wineAudio.bitwigPackage = bitwig;
+        programs.wineAudio.prepareDesktop = true;
         xdg.enable = false;
         xdg.stateHome = stateDirectory;
         xdg.cacheHome = cacheDirectory;
@@ -58,7 +32,7 @@ let
         programs.man.enable = false;
         home.file."${cacheDirectory}/.keep".enable = false;
         home.file."${stateDirectory}/.keep".enable = false;
-      })
+      }
     ];
   };
   installer = pkgs.writeShellApplication {

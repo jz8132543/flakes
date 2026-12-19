@@ -19,7 +19,7 @@
 | [`anti-balloon-memory-test.py`](../tests/anti-balloon-memory-test.py)                        | 有界并发内存完整性 fixture                                           |
 | [`nixos/hosts/hkg0/default.nix`](../nixos/hosts/hkg0/default.nix)                            | `hkg0` 选择内核后端并关闭用户态填充器                                |
 | [`flake.lock`](../flake.lock)                                                                | 构建输入锁定；精确内核仍须从目标主机配置求值                         |
-| [`flake/checks.nix`](../flake/checks.nix)                                                    | check 清单，含用户态映射池累计上限 VM 回归测试                       |
+| [`tests/checks/system.nix`](../tests/checks/system.nix)                                      | 用户态映射池累计上限 VM 回归测试                                     |
 
 源码中的模块名 `kfree_hybrid_ept` 是实现标识，不表示模块能控制宿主 EPT、读取宿主驻留状态或获得宿主内存锁定权限。
 

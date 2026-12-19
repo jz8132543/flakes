@@ -111,77 +111,72 @@ let
     builtins.toJSON vscodeSettings
   );
   vscodeWebStart = pkgs.writeShellScript "vscode-web-start" ''
-            export EXTENSIONS_GALLERY='${extensionsGallery}'
-            EXT_DIR="/home/${user}/.vscode-server/extensions"
-            mkdir -p "$EXT_DIR"
+    export EXTENSIONS_GALLERY='${extensionsGallery}'
+    EXT_DIR="/home/${user}/.vscode-server/extensions"
+    mkdir -p "$EXT_DIR"
 
-            # Link official NixOS extensions from extensionsEnv
-            for ext_path in ${extensionsEnv}/share/vscode/extensions/*; do
-              ext_name=$(basename "$ext_path")
-              if [ ! -d "$EXT_DIR/$ext_name" ] || [ -L "$EXT_DIR/$ext_name" ]; then
-                ln -sfn "$ext_path" "$EXT_DIR/$ext_name"
-              fi
-            done
+    # Link official NixOS extensions from extensionsEnv
+    for ext_path in ${extensionsEnv}/share/vscode/extensions/*; do
+      ext_name=$(basename "$ext_path")
+      if [ ! -d "$EXT_DIR/$ext_name" ] || [ -L "$EXT_DIR/$ext_name" ]; then
+        ln -sfn "$ext_path" "$EXT_DIR/$ext_name"
+      fi
+    done
 
-            # Pre-install marketplace extensions if needed
-            for ext in kilocode.kilo-code; do
-              if ! ls "$EXT_DIR" 2>/dev/null | grep -qi "$ext"; then
-                echo "Installing extension: $ext"
-                ${lib.getExe pkgs.openvscode-server} \
-                  --server-data-dir /home/${user}/.vscode-server \
-                  --extensions-dir "$EXT_DIR" \
-                  --install-extension "$ext" --force || true
-              fi
-            done
+    # Pre-install marketplace extensions if needed
+    for ext in kilocode.kilo-code; do
+      if ! ls "$EXT_DIR" 2>/dev/null | grep -qi "$ext"; then
+        echo "Installing extension: $ext"
+        ${lib.getExe pkgs.openvscode-server} \
+          --server-data-dir /home/${user}/.vscode-server \
+          --extensions-dir "$EXT_DIR" \
+          --install-extension "$ext" --force || true
+      fi
+    done
 
-            # Initialize and merge default settings into mutable User settings
-            SETTINGS_DIR="/home/${user}/.vscode-server/data/User"
-            mkdir -p "$SETTINGS_DIR" "/home/${user}/.vscode-server/data/Machine"
+    # Initialize and merge default settings into mutable User settings
+    SETTINGS_DIR="/home/${user}/.vscode-server/data/User"
+    mkdir -p "$SETTINGS_DIR" "/home/${user}/.vscode-server/data/Machine"
 
-            if [ -L "$SETTINGS_DIR/settings.json" ]; then
-              rm -f "$SETTINGS_DIR/settings.json"
-            fi
-            if [ -L "/home/${user}/.vscode-server/data/Machine/settings.json" ]; then
-              rm -f "/home/${user}/.vscode-server/data/Machine/settings.json"
-            fi
+    if [ -L "$SETTINGS_DIR/settings.json" ]; then
+      rm -f "$SETTINGS_DIR/settings.json"
+    fi
+    if [ -L "/home/${user}/.vscode-server/data/Machine/settings.json" ]; then
+      rm -f "/home/${user}/.vscode-server/data/Machine/settings.json"
+    fi
 
-            if [ ! -f "$SETTINGS_DIR/settings.json" ]; then
-              cp "${defaultSettingsFile}" "$SETTINGS_DIR/settings.json"
-              chmod 0644 "$SETTINGS_DIR/settings.json"
-            else
-              ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "${defaultSettingsFile}" "$SETTINGS_DIR/settings.json" > "$SETTINGS_DIR/settings.json.tmp" && \
-              mv -f "$SETTINGS_DIR/settings.json.tmp" "$SETTINGS_DIR/settings.json"
-              chmod 0644 "$SETTINGS_DIR/settings.json"
-            fi
+    if [ ! -f "$SETTINGS_DIR/settings.json" ]; then
+      cp "${defaultSettingsFile}" "$SETTINGS_DIR/settings.json"
+      chmod 0644 "$SETTINGS_DIR/settings.json"
+    else
+      ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "${defaultSettingsFile}" "$SETTINGS_DIR/settings.json" > "$SETTINGS_DIR/settings.json.tmp" && \
+      mv -f "$SETTINGS_DIR/settings.json.tmp" "$SETTINGS_DIR/settings.json"
+      chmod 0644 "$SETTINGS_DIR/settings.json"
+    fi
 
-            # Pre-configure ContextForge Virtual Gateway for Kilo Code & MCP
-            MCP_SETTINGS_DIR="/home/${user}/.vscode-server/data/User/globalStorage/kilocode.kilo-code/settings"
-            mkdir -p "$MCP_SETTINGS_DIR"
-            cat <<EOF > "$MCP_SETTINGS_DIR/mcpSettings.json"
-    {
-      "mcpServers": {
-        "contextforge-dev": {
-          "type": "sse",
-          "url": "http://127.0.0.1:${toString config.ports.mcp-contextforge-api}/api/gateways/ide/sse",
-          "headers": {
-            "Authorization": "Bearer $OPENAI_API_KEY"
-          }
-        }
-      }
-    }
-    EOF
-            chmod 0600 "$MCP_SETTINGS_DIR/mcpSettings.json"
+    MCP_SETTINGS_DIR="/home/${user}/.vscode-server/data/User/globalStorage/kilocode.kilo-code/settings"
+    MCP_SETTINGS_FILE="$MCP_SETTINGS_DIR/mcpSettings.json"
+    if [ -f "$MCP_SETTINGS_FILE" ]; then
+      tmp_settings=$(mktemp "$MCP_SETTINGS_DIR/.mcpSettings.json.XXXXXX")
+      if ${lib.getExe pkgs.jq} 'if .mcpServers then .mcpServers |= del(."contextforge-dev") else . end' \
+        "$MCP_SETTINGS_FILE" > "$tmp_settings"; then
+        chmod 0600 "$tmp_settings"
+        mv -f "$tmp_settings" "$MCP_SETTINGS_FILE"
+      else
+        rm -f "$tmp_settings"
+      fi
+    fi
 
-            exec ${lib.getExe pkgs.openvscode-server} \
-              --host 127.0.0.1 \
-              --port ${vscodeWebPort} \
-              --without-connection-token \
-              --accept-server-license-terms \
-              --github-auth "$GITHUB_TOKEN" \
-              --server-data-dir /home/${user}/.vscode-server \
-              --extensions-dir "$EXT_DIR" \
-              --disable-telemetry \
-              "${workspace}"
+    exec ${lib.getExe pkgs.openvscode-server} \
+      --host 127.0.0.1 \
+      --port ${vscodeWebPort} \
+      --without-connection-token \
+      --accept-server-license-terms \
+      --github-auth "$GITHUB_TOKEN" \
+      --server-data-dir /home/${user}/.vscode-server \
+      --extensions-dir "$EXT_DIR" \
+      --disable-telemetry \
+      "${workspace}"
   '';
 in
 {
@@ -225,6 +220,7 @@ in
     environment = {
       LANG = "zh_CN.UTF-8";
       EXTENSIONS_GALLERY = extensionsGallery;
+      KILO_SESSION_RETRY_LIMIT = "999999";
     };
   };
 

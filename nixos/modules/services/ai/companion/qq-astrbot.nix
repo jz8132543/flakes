@@ -125,17 +125,6 @@ in
         conf["dashboard"]["password_storage_upgraded"] = True
         conf["dashboard"]["password_change_required"] = False
 
-        # ── 注入 ContextForge Chat 虚拟网关 ────────────────────────
-        if "mcp_servers" not in conf:
-            conf["mcp_servers"] = {}
-        conf["mcp_servers"]["contextforge-chat"] = {
-            "type": "sse",
-            "url": "http://127.0.0.1:${toString config.ports.mcp-contextforge-api}/api/gateways/chat/sse",
-            "headers": {
-                "Authorization": f"Bearer {raw_pass}"
-            }
-        }
-
         with open(conf_path, "w", encoding="utf-8") as f:
             json.dump(conf, f, ensure_ascii=False, indent=2)
 
@@ -283,22 +272,13 @@ in
         target_pbkdf2 = "pbkdf2_sha256$600000$" + salt + "$" + digest
         target_md5 = hashlib.md5(raw_pass.encode("utf-8")).hexdigest()
 
-        if d.get("username") != "i" or not d.get("pbkdf2_password") or d.get("password_change_required") or "contextforge-chat" not in conf.get("mcp_servers", {}):
+        if d.get("username") != "i" or not d.get("pbkdf2_password") or d.get("password_change_required"):
             d["username"] = "i"
             d["password"] = target_md5
             d["pbkdf2_password"] = target_pbkdf2
             d["password_storage_upgraded"] = True
             d["password_change_required"] = False
             conf["dashboard"] = d
-            if "mcp_servers" not in conf:
-                conf["mcp_servers"] = {}
-            conf["mcp_servers"]["contextforge-chat"] = {
-                "type": "sse",
-                "url": "http://127.0.0.1:${toString config.ports.mcp-contextforge-api}/api/gateways/chat/sse",
-                "headers": {
-                    "Authorization": f"Bearer {raw_pass}"
-                }
-            }
             with open(conf_path, "w", encoding="utf-8") as f:
                 json.dump(conf, f, ensure_ascii=False, indent=2)
             print("changed")

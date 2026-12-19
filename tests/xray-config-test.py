@@ -29,7 +29,7 @@ SING_BOX_SOURCES = SOURCES + ["::ffff:172.20.232.0/122", "::ffff:127.0.0.0/104"]
 UUID_PLACEHOLDER = "@xray/uuid@"
 UUID = "00000000-0000-4000-8000-000000000001"
 XMUX = {
-    "maxConnections": "3-4",
+    "maxConnections": "8-8",
     "hMaxRequestTimes": "1800-3000",
     "hMaxReusableSecs": "1800-3000",
     "hKeepAlivePeriod": 30,
@@ -74,11 +74,16 @@ for name, fixture in FIXTURES.items():
     assert fixture["restartUnits"] == [f"{service_name}.service"]
     assert "sing-box-extended" not in fixture["serviceNames"]
     if core == "sing-box-extended":
-        assert fixture["buildTags"] == args.get(
+        expected_tags = args.get(
             "singBoxBuildTags", ["with_utls", "badlinkname", "tfogo_checklinkname0"]
         )
+        if args.get("hysteria2") and "with_quic" not in expected_tags:
+            expected_tags = expected_tags + ["with_quic"]
+        assert fixture["buildTags"] == expected_tags
         assert fixture["goAMD64"] == args.get("singBoxGoAMD64", "v2")
         if name == "packageOverride":
+            assert fixture["package"] != EXTENDED
+        elif args.get("hysteria2"):
             assert fixture["package"] != EXTENDED
         else:
             assert fixture["package"] == EXTENDED
@@ -117,7 +122,28 @@ for name, fixture in FIXTURES.items():
         assert "shoes-binary-lock.service" not in fixture["requiredUnits"]
     assert fixture["templatePath"].startswith("/run/secrets/rendered/")
     credential_name = "config.yaml" if core == "shoes" else "config.json"
-    assert fixture["service"]["LoadCredential"] == f"{credential_name}:{fixture['templatePath']}"
+    config_credential = f"{credential_name}:{fixture['templatePath']}"
+    load_credentials = fixture["service"]["LoadCredential"]
+    if not isinstance(load_credentials, list):
+        load_credentials = [load_credentials]
+    if core == "shoes":
+        expected_credentials = [config_credential]
+        if args.get("hysteria2"):
+            expected_credentials.extend(
+                [
+                    "hysteria2.crt:/var/lib/acme/main/fullchain.pem",
+                    "hysteria2.key:/var/lib/acme/main/key.pem",
+                ]
+            )
+        assert load_credentials == expected_credentials
+    elif args.get("hysteria2") and core == "sing-box-extended":
+        assert load_credentials == [
+            config_credential,
+            "hysteria2.crt:/var/lib/acme/main/fullchain.pem",
+            "hysteria2.key:/var/lib/acme/main/key.pem",
+        ]
+    else:
+        assert load_credentials == [config_credential], (name, core, args, load_credentials)
     assert "CREDENTIALS_DIRECTORY" in str(fixture["service"]["ExecStart"])
     assert fixture["restartCommand"].endswith(f"restart {service_name}.service")
     if name == "resourceOverride":
@@ -142,7 +168,10 @@ for name, fixture in FIXTURES.items():
         }
     elif core != "shoes":
         assert config["log"] == {"disabled": True}
-    assert not fixture["service"].get("LoadCredential", "").endswith("/nix/store")
+    credentials = fixture["service"].get("LoadCredential", [])
+    if not isinstance(credentials, list):
+        credentials = [credentials]
+    assert all(not credential.endswith("/nix/store") for credential in credentials)
     port = args.get("xrayPort", 8555)
     assert {8443, 8444, port} <= set(fixture["firewall"]["tcp"])
     assert {8443, 8444, port} <= set(fixture["firewall"]["udp"])
@@ -151,19 +180,18 @@ for name, fixture in FIXTURES.items():
         {"address": f"127.0.0.1:{port}"}
     ]
     assert fixture["traefik"]["routers"]["xray"]["tls"]["passthrough"]
-    assert (
-        args.get("serverName", "speedtest.dora.im")
-        in fixture["traefik"]["routers"]["xray"]["rule"]
-    )
+    reality_names = args.get("realityServerNames", [args.get("serverName", "speedtest.dora.im")])
+    assert all(name in fixture["traefik"]["routers"]["xray"]["rule"] for name in reality_names)
     if core == "shoes":
         config_text = json.dumps(config).lower()
         assert "geoip" not in config_text
         assert "geosite" not in config_text
         assert "rule_set" not in config_text
         assert config[0] == {"global_settings": {"max_connections": 1024}}
-        assert len(config) == (3 if args.get("socks", True) else 2)
+        assert len(config) == 2 + int(args.get("hysteria2", False)) + int(args.get("socks", True))
         listener = config[1]
         assert listener["address"] == f"[::]:{port}"
+        assert set(listener["protocol"]["reality_targets"]) == set(reality_names)
         target = listener["protocol"]["reality_targets"][args.get("serverName", "speedtest.dora.im")]
         assert target["dest"] == f"{args.get('serverName', 'speedtest.dora.im')}:443"
         xhttp = target["protocol"]
@@ -175,9 +203,24 @@ for name, fixture in FIXTURES.items():
         assert xhttp["protocol"]["user_id"] == UUID_PLACEHOLDER
         assert listener["rules"][0]["action"] == "block"
         assert "127.0.0.0/8" in listener["rules"][0]["conditions"]["ip_cidr"]
+        socks_index = 2 + int(args.get("hysteria2", False))
+        if args.get("hysteria2"):
+            hysteria = config[2]
+            assert hysteria["address"] == f"[::]:{port}"
+            assert hysteria["transport"] == "quic"
+            assert hysteria["quic_settings"] == {
+                "cert": "/run/credentials/shoes.service/hysteria2.crt",
+                "key": "/run/credentials/shoes.service/hysteria2.key",
+                "alpn_protocols": ["h3"],
+            }
+            assert hysteria["protocol"] == {
+                "type": "hysteria2",
+                "password": "@proxy/passwd@",
+                "udp_enabled": True,
+            }
         if args.get("socks", True):
-            assert config[2]["address"] == "[::]:1080"
-            assert config[2]["protocol"] == {
+            assert config[socks_index]["address"] == "[::]:1080"
+            assert config[socks_index]["protocol"] == {
                 "type": "socks",
                 "username": "proxy",
                 "password": UUID_PLACEHOLDER,
@@ -193,20 +236,55 @@ for name, fixture in FIXTURES.items():
             if line.startswith("REALITY private key: ")
         )
         config = copy.deepcopy(config)
-        target = config[1]["protocol"]["reality_targets"][args.get("serverName", "speedtest.dora.im")]
-        target["private_key"] = private_key
-        target["short_ids"] = ["0123456789abcdef"]
-        target["protocol"]["protocol"]["user_id"] = UUID
-        if args.get("socks", True):
-            config[2]["protocol"]["password"] = UUID
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as cfg_file:
-            json.dump(config, cfg_file)
-            cfg_file.flush()
-            result = subprocess.run(
-                [fixture["package"], "check", cfg_file.name],
-                text=True,
+        targets = config[1]["protocol"]["reality_targets"]
+        for target in targets.values():
+            target["private_key"] = private_key
+            target["short_ids"] = ["0123456789abcdef"]
+            target["protocol"]["protocol"]["user_id"] = UUID
+        target = targets[args.get("serverName", "speedtest.dora.im")]
+        cert_dir = None
+        if args.get("hysteria2"):
+            cert_dir = tempfile.TemporaryDirectory()
+            cert_path = pathlib.Path(cert_dir.name) / "server.crt"
+            key_path = pathlib.Path(cert_dir.name) / "server.key"
+            subprocess.run(
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-nodes",
+                    "-newkey",
+                    "rsa:2048",
+                    "-keyout",
+                    str(key_path),
+                    "-out",
+                    str(cert_path),
+                    "-subj",
+                    "/CN=speedtest.dora.im",
+                    "-addext",
+                    "subjectAltName=DNS:speedtest.dora.im",
+                    "-days",
+                    "1",
+                ],
+                check=True,
                 capture_output=True,
             )
+            config[2]["quic_settings"]["cert"] = str(cert_path)
+            config[2]["quic_settings"]["key"] = str(key_path)
+        if args.get("socks", True):
+            config[socks_index]["protocol"]["password"] = UUID
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as cfg_file:
+                json.dump(config, cfg_file)
+                cfg_file.flush()
+                result = subprocess.run(
+                    [fixture["package"], "check", cfg_file.name],
+                    text=True,
+                    capture_output=True,
+                )
+        finally:
+            if cert_dir:
+                cert_dir.cleanup()
         assert result.returncode == 0, result.stderr
         continue
     if core != "xray":
@@ -255,6 +333,29 @@ for name, fixture in FIXTURES.items():
             "server": args.get("serverName", "speedtest.dora.im"),
             "server_port": 443,
         }
+        hysteria_inbounds = [inbound for inbound in config["inbounds"] if inbound["type"] == "hysteria2"]
+        if args.get("hysteria2"):
+            assert core == "sing-box-extended"
+            assert hysteria_inbounds == [
+                {
+                    "type": "hysteria2",
+                    "tag": "hysteria2-in",
+                    "listen": "::",
+                    "listen_port": port,
+                    "users": [
+                        {"name": "default", "password": "@proxy/passwd@"}
+                    ],
+                    "tls": {
+                        "enabled": True,
+                        "server_name": "speedtest.dora.im",
+                        "certificate_path": "/run/credentials/sing-box.service/hysteria2.crt",
+                        "key_path": "/run/credentials/sing-box.service/hysteria2.key",
+                        "alpn": ["h3"],
+                    },
+                }
+            ]
+        else:
+            assert hysteria_inbounds == []
         if args.get("socks", True):
             socks_inbounds = [
                 inb for inb in config["inbounds"] if inb["type"] == "socks"
@@ -363,6 +464,7 @@ for name, fixture in FIXTURES.items():
         stream["realitySettings"]["target"]
         == f"{args.get('serverName', 'speedtest.dora.im')}:443"
     )
+    assert stream["realitySettings"]["serverNames"] == reality_names
     if args.get("socks", True):
         socks_inbounds = [
             inb for inb in config["inbounds"] if inb["protocol"] == "socks"
@@ -627,7 +729,7 @@ with tempfile.TemporaryDirectory() as temporary:
     private_key = keys["PrivateKey"]
     public_key = keys["Password (PublicKey)"]
 
-    def materialize(fixture):
+    def materialize(fixture, fixture_name="test"):
         uuid = "AAAAAAAAAAAAAAAAAAAAAA==" if fixture["args"].get("ss") else UUID
         text = json.dumps(fixture["config"])
         replacements = {
@@ -638,6 +740,21 @@ with tempfile.TemporaryDirectory() as temporary:
         }
         for name, value in replacements.items():
             text = text.replace(f"@xray/{name}@", value)
+        if fixture["args"].get("hysteria2"):
+            cert = root / f"{fixture_name}-hysteria.crt"
+            key = root / f"{fixture_name}-hysteria.key"
+            subprocess.run(
+                [
+                    "openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
+                    "-keyout", str(key), "-out", str(cert), "-subj", "/CN=speedtest.dora.im",
+                    "-addext", "subjectAltName=DNS:speedtest.dora.im", "-days", "1",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            text = text.replace("/run/credentials/sing-box.service/hysteria2.crt", str(cert))
+            text = text.replace("/run/credentials/sing-box.service/hysteria2.key", str(key))
+            text = text.replace("@proxy/passwd@", "test-only-hysteria-credential")
         return json.loads(text)
 
     # These are disposable test keys, never the repository's SOPS credentials.
@@ -645,7 +762,7 @@ with tempfile.TemporaryDirectory() as temporary:
         if fixture["core"] == "shoes":
             continue
         path = root / f"{name}.json"
-        path.write_text(json.dumps(materialize(fixture)))
+        path.write_text(json.dumps(materialize(fixture, name)))
         command = (
             ["xray", "run", "-test", "-config", str(path)]
             if fixture["core"] == "xray"

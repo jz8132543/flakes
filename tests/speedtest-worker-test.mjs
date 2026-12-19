@@ -24,7 +24,7 @@ function assertHeaders(result) {
   assert.doesNotMatch(csp, /unsafe-eval|connect-src \*/);
 }
 
-test("Terraform uses the locked provider and only a script plus Custom Domain", async () => {
+test("Terraform uses locked Worker routes and exact custom domains for wildcard SNI", async () => {
   const module = await readFile(
     new URL("../terraform/modules/speedtest-worker/main.tf", import.meta.url),
     "utf8",
@@ -39,24 +39,31 @@ test("Terraform uses the locked provider and only a script plus Custom Domain", 
   );
   assert.match(
     lock,
-    /provider "registry\.terraform\.io\/cloudflare\/cloudflare"\s*\{\s*version = "5\.16\.0"/,
+    /provider "registry\.terraform\.io\/cloudflare\/cloudflare"\s*\{\s*version\s*=\s*"5\.29\.0"\s*constraints\s*=\s*"~> 5\.16"/,
   );
-  assert.match(module, /version\s*= "~> 5\.16\.0"/);
-  assert.equal([...module.matchAll(/resource "/g)].length, 2);
+  assert.match(module, /version\s*= ">= 5\.16\.0"/);
+  assert.equal([...module.matchAll(/resource "/g)].length, 5);
   assert.match(module, /resource "cloudflare_workers_script" "this"/);
   assert.match(module, /resource "cloudflare_workers_custom_domain" "this"/);
+  assert.match(module, /resource "cloudflare_workers_custom_domain" "aliases"/);
+  assert.match(module, /resource "cloudflare_dns_record" "wildcard"/);
+  assert.match(module, /name\s*= "\*\.\$\{var\.hostname\}"/);
+  assert.match(module, /resource "cloudflare_workers_route" "wildcard"/);
+  assert.match(module, /pattern\s*= "\*\.\$\{var\.hostname\}\/\*"/);
+  assert.match(module, /content\s*= "192\.0\.2\.1"/);
   assert.match(module, /content_sha256\s*= filesha256\(/);
   assert.match(module, /main_module\s*= "worker\.mjs"/);
-  assert.match(module, /cpu_ms = 10/);
   assert.match(module, /observability = \{\s*enabled = false/);
-  assert.doesNotMatch(
-    module,
-    /cloudflare_dns_record|api_token|secret_text|\.tfstate/,
-  );
+  assert.doesNotMatch(module, /api_token|secret_text|\.tfstate/);
   assert.match(
     root,
     /module "speedtest_worker"\s*\{[\s\S]*?account_id = local\.cloudflare_main_account_id[\s\S]*?zone_id\s*= cloudflare_zone\.im_dora\.id[\s\S]*?hostname\s*= "speedtest\.\$\{cloudflare_zone\.im_dora\.name\}"/,
   );
+  for (const name of ["fra0-cu", "fra1-cu", "fra0-fra1-cu", "sjc2-cu"]) {
+    assert.ok(
+      root.includes('"' + name + '.speedtest.${cloudflare_zone.im_dora.name}"'),
+    );
+  }
 });
 
 test("official engine version and integrity are pinned in the homepage", async () => {
@@ -80,6 +87,19 @@ test("official engine version and integrity are pinned in the homepage", async (
   assert.match(page, /speed\.cloudflare\.com/);
   assert.match(page, /Separate results logging is disabled/);
   assert.equal(await (await worker.fetch(request("/speedtest"))).text(), page);
+});
+
+test("wildcard subdomain requests use the same Worker page and health route", async () => {
+  const worker = createWorker();
+  const alias = (path) =>
+    new Request(`https://fra0-cu.speedtest.dora.im${path}`);
+  const home = await worker.fetch(alias("/"));
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /Dora Speed Test/);
+  assertHeaders(home);
+  const health = await worker.fetch(alias("/generate_204"));
+  assert.equal(health.status, 204);
+  assert.equal(health.body, null);
 });
 
 test("official API configuration has no custom measurement backend or telemetry", async () => {

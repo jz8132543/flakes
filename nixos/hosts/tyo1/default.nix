@@ -3,27 +3,24 @@
   lib,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.infini
       nixosModules.optimize.ext4
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
+    ]
+    ++ server.edge
+    ++ [
       # nixosModules.services.derp
-      (import nixosModules.services.xray {
-        needProxy = true;
-      })
+      server.proxiedXray
     ];
 
-  boot.kernelParams = [
-    "console=ttyS0"
-    "console=tty0"
-  ];
+  boot.kernelParams = server.consoleParams;
   environment.networkTune = {
     enable = true;
     bandwidth = 500; # Mbps 单向

@@ -24,22 +24,18 @@ let
         nvidiaVaapiInstalled = lib.any (
           package: lib.getName package == "nvidia-vaapi-driver"
         ) cfg.hardware.graphics.extraPackages;
-        standaloneDesktopPreserved =
-          cfg.desktop.defaultSession == "umbriel"
-          && cfg.programs.umbriel.enable
-          && cfg.programs.noctalia.enable
+        plasmaWayland =
+          cfg.services.displayManager.defaultSession == "plasma"
+          && cfg.services.desktopManager.plasma6.enable
+          && cfg.services.displayManager.sddm.enable
+          && cfg.services.displayManager.sddm.wayland.enable
           && !cfg.services.desktopManager.gnome.enable
-          && !cfg.services.desktopManager.plasma6.enable
-          && !cfg.services.displayManager.sddm.enable
           && !cfg.services.displayManager.gdm.enable
-          && cfg.services.displayManager.noctalia-greeter.enable
           && cfg.hardware.nvidia.modesetting.enable
           && cfg.environment.sessionVariables.SDL_VIDEODRIVER == "wayland";
-        cursorPresentation =
-          let
-            cursor = cfg.home-manager.users.tippy.programs.umbriel.settings.input.cursor;
-          in
-          cursor.hide_when_typing && (cursor.hardware_cursor or true) == (cfg.networking.hostName != "arx8");
+        shellRendererIsLocal =
+          !(cfg.environment.sessionVariables ? QSG_RHI_BACKEND)
+          && !(cfg.home-manager.users.tippy.home.sessionVariables ? QSG_RHI_BACKEND);
         cleanupExcludesOnlyPapers =
           cfg.systemd.services.systemd-tmpfiles-clean.serviceConfig.ExecStart == [
             ""
@@ -66,17 +62,12 @@ assert lib.assertMsg (
   && arx8.hardware.nvidia.prime.nvidiaBusId == "PCI:1:0:0"
   && arx8.hardware.nvidia.package.version == arx8.boot.kernelPackages.nvidiaPackages.stable.version
 ) "arx8 PRIME bus IDs, offload mode and stable NVIDIA selection must be preserved";
-assert lib.assertMsg
-  (
-    let
-      output = arx8.home-manager.users.tippy.programs.umbriel.settings.output."eDP-1";
-    in
-    !(lib.any (lib.hasPrefix "acpi_backlight=") arx8.boot.kernelParams)
-    && output.mode == "2560x1600@240"
-    && output.hdr == "on"
-    && output.scale == 1.5
-  )
-  "arx8 must not force its empty ACPI brightness method or sacrifice HDR, refresh rate or scale for cursor stability";
+assert lib.assertMsg (
+  !(lib.any (lib.hasPrefix "acpi_backlight=") arx8.boot.kernelParams)
+  && lib.elem "video=eDP-1:2560x1600@240" arx8.boot.kernelParams
+  && arx8.environment.desktop.dpi == 144
+  && surface.environment.desktop.dpi == 192
+) "Preserve arx8 backlight detection, the internal panel mode and per-host desktop DPI";
 assert lib.assertMsg (
   surface.desktop.nvidia.mode == "sync"
   && surface.hardware.nvidia.prime.intelBusId == "PCI:0:2:0"

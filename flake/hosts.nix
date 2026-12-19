@@ -3,258 +3,92 @@
   inputs,
   lib,
   getSystem,
+  projectLib,
+  homeManagerProfile,
   ...
 }:
 let
-  inherit (inputs.nixpkgs.lib) nixosSystem;
+  # Only registered hosts are exported. Several other directories are historical.
+  hostDefinitions = {
+    arx8 = "x86_64-linux";
+    cu = "x86_64-linux";
+    fra0 = "x86_64-linux";
+    fra1 = "x86_64-linux";
+    hkg5 = "x86_64-linux";
+    sjc0 = "x86_64-linux";
+    sjc1 = "x86_64-linux";
+    sjc2 = "x86_64-linux";
+    surface = "x86_64-linux";
+    tyo0 = "x86_64-linux";
+    tyo1 = "x86_64-linux";
+  };
 
-  # Fix infinite recursion by importing lib locally instead of via self
-  selfLib = import ../lib { inherit inputs lib; };
-  rawNixosModules = selfLib.rake ../nixos/modules;
-  nixosModules = rawNixosModules // {
-    services = rawNixosModules.services // {
-      livekit = import ../nixos/modules/services/livekit-suite;
-      rustdesk = {
-        default = import ../nixos/modules/services/rustdesk/default.nix;
-        server = import ../nixos/modules/services/rustdesk/server.nix;
-        relay = import ../nixos/modules/services/rustdesk/relay.nix;
-      };
+  discovered = projectLib.rake ../nixos/modules;
+  nixosModules = discovered // {
+    services = discovered.services // {
+      # These entry points expose role modules instead of recursive import lists.
+      rustdesk = lib.genAttrs [ "default" "relay" "server" ] (
+        role: import ../nixos/modules/services/rustdesk/${role}.nix
+      );
     };
   };
-  hmModules = selfLib.rake ../home-manager/modules;
-  overlays = import ../lib/overlays.nix { inherit inputs lib self; };
 
-  commonModulePrelude = [
-    inputs.home-manager.nixosModules.home-manager
-    inputs.nur.modules.nixos.default
-    {
-      lib.self = self.lib;
-      home-manager = {
-        sharedModules = commonHmModules;
-        extraSpecialArgs = hmSpecialArgs;
-        useGlobalPkgs = true;
-        useUserPackages = true;
-        # Using "hm-backup" instead of "backup" to avoid conflicts with WPS Office
-        # which also creates .backup files, causing home-manager activation failures.
-        backupFileExtension = "hm-backup";
-        # Automatically overwrite existing .hm-backup files instead of failing the activation
-        overwriteBackup = true;
-      };
-      system.configurationRevision = self.rev or null;
-    }
-  ];
-
-  # lixModules =
-  # lib.optionals (inputs.lix ? nixosModule) [ inputs.lix.nixosModule ]
-  # ++ lib.optionals (inputs.lix ? nixosModules) [ inputs.lix.nixosModules.default ];
-
-  commonNixosModules =
+  commonModules =
     nixosModules.base.all
-    ++ commonModulePrelude
-    ++ nixosModules.services.atc.all
-    # ++ lixModules
     ++ [
-      inputs.colmena.nixosModules.deploymentOptions
-    ];
-
-  commonColmenaModules =
-    nixosModules.base.all
-    # ++ lixModules
-    ++ commonModulePrelude
+      inputs.home-manager.nixosModules.home-manager
+      inputs.nur.modules.nixos.default
+      {
+        lib.self = self.lib;
+        system.configurationRevision = self.rev or null;
+        home-manager = {
+          inherit (homeManagerProfile) sharedModules extraSpecialArgs;
+          useGlobalPkgs = true;
+          useUserPackages = true;
+          # WPS Office already creates files ending in .backup.
+          backupFileExtension = "hm-backup";
+          overwriteBackup = true;
+        };
+      }
+    ]
     ++ nixosModules.services.atc.all;
 
-  commonHmModules =
-    hmModules.base.all
-    ++ hmModules.services.all
-    ++ [
-      {
-        lib.self = selfLib;
-      }
-    ];
-
-  nixosSpecialArgs = {
-    inherit
-      inputs
-      self
-      nixosModules
-      getSystem
-      ;
-  };
-
-  hmSpecialArgs = {
-    inputs = removeAttrs inputs [ "self" ];
-    inherit hmModules;
-  };
-
-  hostDefinitions = {
-    surface = {
-      system = "x86_64-linux";
-      extraModules = with inputs.nixos-hardware.nixosModules; [
-        # microsoft-surface-common
-      ];
-    };
-    arx8 = {
-      system = "x86_64-linux";
-    };
-    hkg5 = {
-      system = "x86_64-linux";
-    };
-    fra0 = {
-      system = "x86_64-linux";
-    };
-    fra1 = {
-      system = "x86_64-linux";
-    };
-    # isk = {
-    #   system = "x86_64-linux";
-    # };
-    tyo0 = {
-      system = "x86_64-linux";
-    };
-    cu = {
-      system = "x86_64-linux";
-    };
-    sjc1 = {
-      system = "x86_64-linux";
-    };
-    sjc2 = {
-      system = "x86_64-linux";
-    };
-    sjc0 = {
-      system = "x86_64-linux";
-    };
-    tyo1 = {
-      system = "x86_64-linux";
-    };
-  };
-
-  mkHostModules =
-    {
-      name,
-      configurationName ? name,
-      system,
-      extraModules ? [ ],
-    }:
-    extraModules
-    ++ lib.optional (configurationName != null) ../nixos/hosts/${configurationName}
-    ++ [
-      ({ lib, ... }: {
-        networking.hostName = lib.mkDefault name;
-        # _module.args.pkgs = lib.mkForce (getSystem system).allModuleArgs.pkgs;
-        nixpkgs.hostPlatform = system;
-        # nix.package = lib.mkDefault inputs.lix.packages.${system}.default;
-      })
-    ];
-
-  mkHost =
-    name: host:
-    nixosSystem {
-      specialArgs = nixosSpecialArgs;
-      modules = commonNixosModules ++ mkHostModules (host // { inherit name; });
-    };
-
-  mkColmenaHost = name: host: commonColmenaModules ++ mkHostModules (host // { inherit name; });
-
-  colmenaModules = lib.mapAttrs mkColmenaHost hostDefinitions;
-
-  nixosConfigurations = lib.mapAttrs mkHost hostDefinitions;
-
-  mkHome =
-    {
-      name,
-      user,
-      system,
-      configurationName ? name,
-      extraModules ? [ ],
-    }:
-    {
-      "${user}@${name}" =
-        let
-          pkgs = import inputs.nixpkgs {
-            inherit system;
-            config.allowUnfree = true;
-            inherit overlays;
-          };
-        in
-        inputs.home-manager.lib.homeManagerConfiguration {
-          inherit pkgs;
-          modules =
-            commonHmModules
-            ++ hmModules.${user}.all
-            ++ extraModules
-            ++ lib.optional (configurationName != null) ../home-manager/hosts/${configurationName}.nix
-            ++ [
-              {
-                home = {
-                  username = user;
-                  homeDirectory = "/home/${user}";
-                  activation.enableLinger = inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-                    ${pkgs.systemd}/bin/loginctl enable-linger $(whoami)
-                  '';
-                };
-                nix.package = pkgs.lix;
-                targets.genericLinux.enable = true;
-
-                # Mock osConfig for standalone Home Manager
-                _module.args.osConfig = rec {
-                  networking.hostName = name;
-                  networking.domain = "dora.im";
-                  networking.fqdn = "${networking.hostName}.${networking.domain}";
-                  environment.domains = [ ];
-                  sops-file.get = name: "${self}/secrets/${name}";
-
-                  inherit
-                    ((import ../nixos/modules/base/module/misc/ports.nix {
-                      inherit lib;
-                      config = { };
-                    }).config
-                    )
-                    ports
-                    ;
-
-                  inherit pkgs;
-                };
-              }
-            ];
-          extraSpecialArgs = hmSpecialArgs;
-        };
-    };
+  hostModules = lib.mapAttrs (name: system: [
+    ../nixos/hosts/${name}
+    ({ lib, ... }: {
+      networking.hostName = lib.mkDefault name;
+      nixpkgs.hostPlatform = system;
+    })
+  ]) hostDefinitions;
 in
 {
-  options.flake.hostNames = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    default = [ ];
-  };
-
-  options.flake.colmenaModules = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.listOf lib.types.unspecified);
-    default = { };
-  };
-
-  options.flake.homeConfigurations = lib.mkOption {
-    type = lib.types.attrsOf lib.types.unspecified;
-    default = { };
-  };
-  config = {
-    flake.hostNames = lib.attrNames hostDefinitions;
-    flake.colmenaModules = colmenaModules;
-    passthru = {
-      inherit nixosModules hmModules;
+  options.flake = {
+    hostNames = lib.mkOption { type = lib.types.listOf lib.types.str; };
+    colmenaModules = lib.mkOption {
+      type = lib.types.lazyAttrsOf (lib.types.listOf lib.types.raw);
     };
-    flake.nixosConfigurations = nixosConfigurations;
+  };
 
-    flake.homeConfigurations = lib.mkMerge [
-      (mkHome {
-        name = "localhost";
-        user = "tippy";
-        system = "x86_64-linux";
-        configurationName = null;
-      })
-      (mkHome {
-        name = "shg0";
-        user = "tippy";
-        system = "x86_64-linux";
-      })
-    ];
+  config = {
+    passthru = { inherit nixosModules; };
+    flake = {
+      hostNames = lib.attrNames hostDefinitions;
+      # Colmena adds deploymentOptions itself. Keep the same module order in both paths.
+      colmenaModules = lib.mapAttrs (_: modules: commonModules ++ modules) hostModules;
+      nixosConfigurations = lib.mapAttrs (
+        _: modules:
+        inputs.nixpkgs.lib.nixosSystem {
+          specialArgs = {
+            inherit
+              inputs
+              self
+              nixosModules
+              getSystem
+              ;
+          };
+          modules = commonModules ++ [ inputs.colmena.nixosModules.deploymentOptions ] ++ modules;
+        }
+      ) hostModules;
+    };
   };
 }

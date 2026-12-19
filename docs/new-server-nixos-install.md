@@ -55,7 +55,9 @@ nixos/hosts/<host>/default.nix
 nixos/hosts/<host>/hardware-configuration.nix
 ```
 
-- 在 `flake/hosts.nix` 的 `hostDefinitions` 中注册准确主机名和架构。
+- 在 `flake/hosts.nix` 的 `hostDefinitions` 中按 `tyo0 = "x86_64-linux";` 的格式登记主机名和架构。NixOS、Colmena 和 Hydra 共用这份清单，单独创建目录不会导出主机。
+- `nixos/profiles/server.nix` 提供可按顺序组合的服务器模块和参数。桌面主机使用 `nixos/profiles/desktop.nix`，独立 Home Manager 配置在 `flake/home-manager.nix` 注册。
+- 用 `nix build --no-update-lock-file --no-link .#checks.x86_64-linux.host-inventory-test` 检查主机清单与输出是否一致。
 - `default.nix` 参考用途和硬件相似的现有主机（例如云服务器参考 `tyo0`），只复用适用的模块，不盲目照抄旧机器的内存、CPU、带宽和设备参数。
 - 硬件配置按采集结果选择内核模块、平台、磁盘、启动方式和网络设备名称。
 - 静态公网地址、前缀长度、网关和必要内网地址要与重装前实测配置一致；错误的网卡名或路由会导致重启后失联。

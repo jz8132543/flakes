@@ -100,7 +100,7 @@ in
 
     domain = lib.mkOption {
       type = lib.types.str;
-      default = "api.${config.networking.domain}";
+      default = "metapi.${config.networking.domain}";
       description = "Public domain for New API.";
     };
 

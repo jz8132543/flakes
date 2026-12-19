@@ -13,11 +13,15 @@ import yaml
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
-    / "nixos/modules/desktop/mihomo-runtime-policy.py"
+    / "nixos/modules/desktop/mihomo/scripts/mihomo-runtime-policy.py"
 )
 spec = importlib.util.spec_from_file_location("mihomo_runtime_policy", SCRIPT)
 runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
+
+# The file writer only edits rules. Published subscriptions already have both fields.
+DASHBOARD = {"external-controller": "0.0.0.0:9090", "external-ui": "./dashboard"}
+DASHBOARD_YAML = yaml.safe_dump(DASHBOARD)
 
 
 class RuntimePolicyTest(unittest.TestCase):
@@ -106,13 +110,13 @@ class RuntimePolicyTest(unittest.TestCase):
             )
             proxy = rules.index(f"AND,((NETWORK,TCP),(DST-PORT,{port})),PROXY")
             self.assertLess(guard, direct)
+            self.assertLess(rules.index("DOMAIN-SUFFIX,overlay.test,DIRECT"), direct)
             self.assertLess(direct, proxy)
             self.assertLess(proxy, rules.index("DOMAIN-SUFFIX,example.test,DIRECT"))
         for guard in [
             "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
             "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
             "IP-CIDR,fc00::/7,DIRECT,no-resolve",
-            "DOMAIN-SUFFIX,overlay.test,DIRECT",
             "DOMAIN-SUFFIX,ts,DIRECT",
             "DOMAIN-SUFFIX,et,DIRECT",
         ]:
@@ -173,11 +177,7 @@ class RuntimePolicyTest(unittest.TestCase):
             credential = root / "credential.yaml"
             output = root / "config.yaml"
             policy = root / "policy.json"
-            source_config = {
-                **self.config,
-                "external-controller": "127.0.0.1:9090",
-                "external-ui": None,
-            }
+            source_config = {**self.config, **DASHBOARD}
             credential.write_text(yaml.safe_dump(source_config), encoding="utf-8")
             os.chmod(credential, 0o400)
             original = credential.read_bytes()
@@ -201,6 +201,20 @@ class RuntimePolicyTest(unittest.TestCase):
                     runtime.prepare_policy(source_config, self.policy),
                 )
             self.assertFalse(list(root.glob(".config-*")))
+
+    def test_writer_rejects_controller_changes_without_replacing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output, policy = root / "source", root / "output", root / "policy"
+            policy.write_text(json.dumps(self.policy), encoding="utf-8")
+            output.write_text("previous-good-config", encoding="utf-8")
+            for fields in [{}, {**DASHBOARD, "external-controller": "127.0.0.1:9090"},
+                           {**DASHBOARD, "external-ui": None}]:
+                with self.subTest(fields=fields):
+                    source.write_text(yaml.safe_dump({**self.config, **fields}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Cannot preserve configuration"):
+                        runtime.prepare_file(source, output, policy)
+                    self.assertEqual(output.read_text(), "previous-good-config")
 
     def test_cli_yaml_error_is_redacted_and_does_not_replace_output(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -237,7 +251,7 @@ class RuntimePolicyTest(unittest.TestCase):
             output = root / "config.yaml"
             policy = root / "policy.json"
             credential.write_text(
-                "secret: off\nproxies:\n  - name: PROXY\n    password: yes\n"
+                DASHBOARD_YAML + "secret: off\nproxies:\n  - name: PROXY\n    password: yes\n"
                 "    udp: true\nrules: ['MATCH,PROXY']\n",
                 encoding="utf-8",
             )
@@ -254,7 +268,7 @@ class RuntimePolicyTest(unittest.TestCase):
             credential = root / "credential.yaml"
             output = root / "config.yaml"
             policy = root / "policy.json"
-            prefix = "# private config\nproxies: [{name: PROXY, password: 00123}]\nsecret: off\nrules: "
+            prefix = DASHBOARD_YAML + "# private config\nproxies: [{name: PROXY, password: 00123}]\nsecret: off\nrules: "
             suffix = " # rules comment\nproxy-providers: {private: {header: {Authorization: [0007]}}}\n"
             credential.write_text(prefix + "['MATCH,PROXY']" + suffix, encoding="utf-8")
             policy.write_text(json.dumps(self.policy), encoding="utf-8")
@@ -263,12 +277,13 @@ class RuntimePolicyTest(unittest.TestCase):
             self.assertTrue(output.read_text().endswith(suffix))
 
     def test_runtime_yaml_block_flow_and_missing_rules(self):
+        flow = yaml.safe_dump(DASHBOARD, default_flow_style=True).strip()[1:-1]
         documents = [
-            "proxies: [{name: PROXY}]\nrules:\n- 'MATCH,PROXY'\n",
-            "proxies: [{name: PROXY}]\nrules:\n  - 'MATCH,PROXY'\n...\n",
-            "{proxies: [{name: PROXY}], rules: ['MATCH,PROXY']}\n",
-            "proxies: [{name: PROXY}]\n...\n",
-            "{proxies: [{name: PROXY}]}\n",
+            DASHBOARD_YAML + "proxies: [{name: PROXY}]\nrules:\n- 'MATCH,PROXY'\n",
+            DASHBOARD_YAML + "proxies: [{name: PROXY}]\nrules:\n  - 'MATCH,PROXY'\n...\n",
+            "{" + flow + ", proxies: [{name: PROXY}], rules: ['MATCH,PROXY']}\n",
+            DASHBOARD_YAML + "proxies: [{name: PROXY}]\n...\n",
+            "{" + flow + ", proxies: [{name: PROXY}]}\n",
         ]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

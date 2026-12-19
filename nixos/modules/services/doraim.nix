@@ -1,25 +1,10 @@
 {
   config,
   pkgs,
-  lib,
   nixosModules,
   ...
 }:
 let
-  matrixRtcHosts = config.services.matrix.rtcHosts or config.lib.self.data.matrix.rtcHosts;
-  enabledMatrixRtcHosts =
-    let
-      currentHost = config.networking.hostName;
-      configuredHosts =
-        matrixRtcHosts ++ lib.optional (config.services.matrix-rtc.enable or false) currentHost;
-    in
-    lib.sort (a: b: a < b) (lib.unique configuredHosts);
-
-  matrixRtcFoci = map (hostName: {
-    type = "livekit";
-    livekit_service_url = "https://${hostName}.dora.im/livekit/jwt";
-  }) enabledMatrixRtcHosts;
-
   matrixClientWellKnown = builtins.toJSON {
     "m.homeserver" = {
       base_url = "https://m.dora.im";
@@ -28,7 +13,6 @@ let
       issuer = "https://m.dora.im/";
       account = "https://m.dora.im/account";
     };
-    "org.matrix.msc4143.rtc_foci" = matrixRtcFoci;
   };
 in
 {

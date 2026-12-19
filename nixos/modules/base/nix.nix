@@ -20,8 +20,6 @@ in
     NIX_GC_C = toString gcMaxFree; # C: aim for 30 GiB free; stop when collectable garbage is exhausted.
   };
 
-  imports = [
-  ];
   # Minimal registry: only register this flake to avoid evaluating all inputs
   # during system evaluation.
   nix.registry = lib.mkForce {
@@ -46,7 +44,6 @@ in
     channel.enable = false;
     gc = {
       automatic = true;
-      # dates = "weekly"; # default: "03:15"
       options = "--delete-older-than 7d";
     };
     package = pkgs.nixVersions.nix_2_35;
@@ -55,10 +52,7 @@ in
       stalled-download-timeout = 30;
       allow-import-from-derivation = true;
       accept-flake-config = true;
-      nix-path = [
-        "nixpkgs=${inputs.nixpkgs}"
-        # "nixpkgs-stable=${inputs.release.outPath}"
-      ];
+      nix-path = [ "nixpkgs=${inputs.nixpkgs}" ];
       experimental-features = [
         "nix-command"
         "flakes"
@@ -97,7 +91,6 @@ in
       protocol = "ssh-ng";
       write = true;
     };
-    # settings.trusted-users = ["nix-ssh"];
     distributedBuilds = true;
     extraOptions = ''
       builders-use-substitutes = true

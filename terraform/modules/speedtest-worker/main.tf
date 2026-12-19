@@ -20,6 +20,12 @@ variable "hostname" {
   type = string
 }
 
+variable "hostnames" {
+  type        = set(string)
+  description = "Additional exact Worker Custom Domains whose certificates cover the REALITY SNI aliases."
+  default     = []
+}
+
 resource "cloudflare_workers_script" "this" {
   account_id         = var.account_id
   script_name        = "speedtest-dora-im"
@@ -42,6 +48,39 @@ resource "cloudflare_workers_custom_domain" "this" {
   zone_id    = var.zone_id
 }
 
+resource "cloudflare_workers_custom_domain" "aliases" {
+  for_each = var.hostnames
+
+  account_id = var.account_id
+  hostname   = each.value
+  service    = cloudflare_workers_script.this.script_name
+  zone_id    = var.zone_id
+}
+
+# Workers Custom Domains are exact-host only. A proxied wildcard record plus a
+# Worker Route handles arbitrary HTTP subdomains; exact SNI names above also
+# receive dedicated edge certificates for the REALITY camouflage hostnames.
+resource "cloudflare_dns_record" "wildcard" {
+  zone_id = var.zone_id
+  name    = "*.${var.hostname}"
+  type    = "A"
+  content = "192.0.2.1"
+  proxied = true
+  ttl     = 1
+}
+
+resource "cloudflare_workers_route" "wildcard" {
+  zone_id = var.zone_id
+  pattern = "*.${var.hostname}/*"
+  script  = cloudflare_workers_script.this.script_name
+
+  depends_on = [cloudflare_dns_record.wildcard]
+}
+
 output "url" {
   value = "https://${var.hostname}"
+}
+
+output "script_name" {
+  value = cloudflare_workers_script.this.script_name
 }

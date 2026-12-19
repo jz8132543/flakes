@@ -306,17 +306,6 @@ in
       description = "TCP 拥塞控制算法（如 bbrv1 / bbr / cubic）。";
     };
 
-    mptcpScheduler = lib.mkOption {
-      type = lib.types.str;
-      default = "default";
-      description = ''
-        MPTCP 子流调度器。
-        - "default"：轮询（负载均衡）
-        - "redundant"：在所有子流同时发送相同数据，高丢包场景抗压最强
-        - "balia"：带感知调度，多接口异构场景
-      '';
-    };
-
     fqMaxrate = lib.mkOption {
       type = lib.types.int;
       # 默认关闭整形，优先追求峰值；如需稳态可按主机覆写。
@@ -543,11 +532,6 @@ in
         # 暴力竞争模式：Slow Start 快速抢占，CA 阶段保持压制。
         "net.ipv4.tcp_pacing_ss_ratio" = pacingSsRatio;
         "net.ipv4.tcp_pacing_ca_ratio" = pacingCaRatio;
-
-        # ── MPTCP（多路径 TCP）──────────────────────────────────────────
-        "net.mptcp.enabled" = 1;
-        "net.mptcp.checksum_enabled" = 0; # 关闭 MPTCP 层校验和，减少 CPU 开销
-        "net.mptcp.scheduler" = cfg.mptcpScheduler;
 
         # ── IP 转发 ──────────────────────────────────────────────────────
         "net.ipv4.ip_forward" = 1;

@@ -15,6 +15,7 @@
     "sjc0.dora.im"
   ],
   serverName ? "speedtest.dora.im",
+  realityServerNames ? [ serverName ],
   core ? "sing-box-extended",
   xhttpPath ? "/speedtest",
   xhttpMode ? "stream-one",
@@ -23,11 +24,11 @@
   xPaddingPlacement ? "header",
   xPaddingHeader ? "X-Padding",
   xPaddingMethod ? "repeat-x",
-  # A small pool balances TCP loss isolation against weak-node socket/TLS costs.
+  # Spread concurrent requests over up to eight on-demand connections.
   # Keep the request budget high to amortize handshakes on high-RTT paths.
   # Keep maxConcurrency unset: Extended/Xray reject it with maxConnections.
   xhttpXmux ? {
-    maxConnections = "3-4";
+    maxConnections = "8-8";
     hMaxRequestTimes = "1800-3000";
     hMaxReusableSecs = "1800-3000";
     hKeepAlivePeriod = 30;
@@ -43,6 +44,7 @@
   healthCheckUrl ? "https://www.gstatic.com/generate_204",
   socks ? true,
   socksPort ? 1080,
+  hysteria2 ? false,
 }:
 {
   config,
@@ -54,8 +56,15 @@ let
   isXray = core == "xray";
   isExtended = core == "sing-box-extended";
   isShoes = core == "shoes";
+  supportsHysteria2 = isShoes || isExtended;
   serviceName = if isXray then "xray" else "sing-box";
+  hysteriaCredentialDir = if isShoes then "shoes.service" else "sing-box.service";
   restartServiceName = if isShoes then "shoes" else serviceName;
+  effectiveSingBoxBuildTags =
+    if hysteria2 && isExtended then
+      lib.unique ((if singBoxBuildTags == null then [ ] else singBoxBuildTags) ++ [ "with_quic" ])
+    else
+      singBoxBuildTags;
   binaryLockEnabled = (isExtended && singBoxLockExecutable) || (isShoes && shoesLockExecutable);
   binaryLockServiceName = if isShoes then "shoes-binary-lock" else "sing-box-binary-lock";
   binaryLockMemoryLimit = if isShoes then "33M" else "64M";
@@ -93,12 +102,12 @@ let
   };
   upstreamSingBoxPackage = pkgs.nur.repos.ataraxiasjel.sing-box-extended;
   singBoxPackage =
-    if singBoxBuildTags == null && singBoxGoAMD64 == null then
+    if effectiveSingBoxBuildTags == null && singBoxGoAMD64 == null then
       upstreamSingBoxPackage
     else
       upstreamSingBoxPackage.overrideAttrs (
         _:
-        (lib.optionalAttrs (singBoxBuildTags != null) { tags = singBoxBuildTags; })
+        (lib.optionalAttrs (effectiveSingBoxBuildTags != null) { tags = effectiveSingBoxBuildTags; })
         // (lib.optionalAttrs (singBoxGoAMD64 != null) { GOAMD64 = singBoxGoAMD64; })
       );
   binaryLock = pkgs.writeShellApplication {
@@ -224,6 +233,23 @@ let
     sc_max_each_post_bytes = xhttpScMaxEachPostBytes;
     sc_min_posts_interval_ms = xhttpScMinPostsIntervalMs;
   };
+  shoesRealityTarget = name: {
+    private_key = config.sops.placeholder."xray/private_key";
+    short_ids = [ config.sops.placeholder."xray/short_id" ];
+    dest = "${name}:443";
+    protocol = {
+      type = "xhttp";
+      path = xhttpPath;
+      host = name;
+      mode = xhttpMode;
+      x_padding_bytes = xPaddingBytes;
+      protocol = {
+        type = "vless";
+        user_id = config.sops.placeholder."xray/uuid";
+        udp_enabled = true;
+      };
+    };
+  };
   shoesConfig = [
     {
       global_settings.max_connections = 1024;
@@ -232,23 +258,9 @@ let
       address = "[::]:${toString xrayPort}";
       protocol = {
         type = "tls";
-        reality_targets.${serverName} = {
-          private_key = config.sops.placeholder."xray/private_key";
-          short_ids = [ config.sops.placeholder."xray/short_id" ];
-          dest = "${serverName}:443";
-          protocol = {
-            type = "xhttp";
-            path = xhttpPath;
-            host = serverName;
-            mode = xhttpMode;
-            x_padding_bytes = xPaddingBytes;
-            protocol = {
-              type = "vless";
-              user_id = config.sops.placeholder."xray/uuid";
-              udp_enabled = true;
-            };
-          };
-        };
+        reality_targets = lib.listToAttrs (
+          map (name: lib.nameValuePair name (shoesRealityTarget name)) realityServerNames
+        );
       };
       rules = [
         {
@@ -284,6 +296,22 @@ let
           action = "allow";
         }
       ];
+    }
+  ]
+  ++ lib.optionals (hysteria2 && isShoes) [
+    {
+      address = "[::]:${toString xrayPort}";
+      transport = "quic";
+      quic_settings = {
+        cert = "/run/credentials/${hysteriaCredentialDir}/hysteria2.crt";
+        key = "/run/credentials/${hysteriaCredentialDir}/hysteria2.key";
+        alpn_protocols = [ "h3" ];
+      };
+      protocol = {
+        type = "hysteria2";
+        password = config.sops.placeholder."proxy/passwd";
+        udp_enabled = true;
+      };
     }
   ]
   ++ lib.optionals socks [
@@ -325,7 +353,7 @@ let
           inherit xhttpSettings;
           realitySettings = {
             target = "${serverName}:443";
-            serverNames = [ serverName ];
+            serverNames = realityServerNames;
             privateKey = config.sops.placeholder."xray/private_key";
             shortIds = [ config.sops.placeholder."xray/short_id" ];
           };
@@ -461,6 +489,22 @@ in
       message = "xray.nix: REALITY requires Xray 26.11.9 or later";
     }
     {
+      assertion = realityServerNames != [ ] && lib.elem serverName realityServerNames;
+      message = "xray.nix: realityServerNames must include serverName and contain at least one hostname";
+    }
+    {
+      assertion = lib.length (lib.unique realityServerNames) == lib.length realityServerNames;
+      message = "xray.nix: REALITY server names must be unique";
+    }
+    {
+      assertion = isXray || isShoes || realityServerNames == [ serverName ];
+      message = "xray.nix: additional REALITY names require Xray or Shoes server core";
+    }
+    {
+      assertion = !hysteria2 || supportsHysteria2;
+      message = "xray.nix: the integrated Hysteria2 listener requires Shoes or sing-box-extended";
+    }
+    {
       assertion = !needProxy || proxyHosts != [ ];
       message = "xray.nix: needProxy requires at least one proxy host";
     }
@@ -500,6 +544,12 @@ in
     };
     "xray/public_key" = {
       mode = "0400";
+    };
+  }
+  // lib.optionalAttrs (supportsHysteria2 && hysteria2) {
+    "proxy/passwd" = {
+      mode = "0400";
+      restartUnits = [ "${restartServiceName}.service" ];
     };
   };
 
@@ -568,6 +618,27 @@ in
             transport = singBoxXhttpTransport;
           }
         )
+      ]
+      ++ lib.optionals (hysteria2 && isExtended) [
+        {
+          type = "hysteria2";
+          tag = "hysteria2-in";
+          listen = "::";
+          listen_port = xrayPort;
+          users = [
+            {
+              name = "default";
+              password = config.sops.placeholder."proxy/passwd";
+            }
+          ];
+          tls = {
+            enabled = true;
+            server_name = serverName;
+            certificate_path = "/run/credentials/sing-box.service/hysteria2.crt";
+            key_path = "/run/credentials/sing-box.service/hysteria2.key";
+            alpn = [ "h3" ];
+          };
+        }
       ]
       ++ lib.optionals socks [
         {
@@ -701,6 +772,10 @@ in
     package = lib.mkIf isExtended singBoxPackage;
   };
 
+  security.acme.certs."main".reloadServices = lib.mkIf (hysteria2 && supportsHysteria2) [
+    "${restartServiceName}.service"
+  ];
+
   systemd.services.shoes = lib.mkIf isShoes {
     description = "shoes proxy server";
     wantedBy = [ "multi-user.target" ];
@@ -709,7 +784,13 @@ in
     after = [ "network-online.target" ] ++ lib.optional shoesLockExecutable "shoes-binary-lock.service";
     serviceConfig = {
       ExecStart = "${lib.getExe shoesPackage} \${CREDENTIALS_DIRECTORY}/config.yaml";
-      LoadCredential = "config.yaml:${config.sops.templates."shoes-config.yaml".path}";
+      LoadCredential = [
+        "config.yaml:${config.sops.templates."shoes-config.yaml".path}"
+      ]
+      ++ lib.optionals hysteria2 [
+        "hysteria2.crt:${config.security.acme.certs."main".directory}/fullchain.pem"
+        "hysteria2.key:${config.security.acme.certs."main".directory}/key.pem"
+      ];
       Restart = "on-failure";
       RestartSec = "2s";
       DynamicUser = true;
@@ -776,7 +857,13 @@ in
       OOMScoreAdjust = lib.mkDefault (-500);
     }
     // lib.optionalAttrs (!isXray && !isShoes) {
-      LoadCredential = "config.json:${config.sops.templates."sing-box-config.json".path}";
+      LoadCredential = [
+        "config.json:${config.sops.templates."sing-box-config.json".path}"
+      ]
+      ++ lib.optionals (hysteria2 && isExtended) [
+        "hysteria2.crt:${config.security.acme.certs."main".directory}/fullchain.pem"
+        "hysteria2.key:${config.security.acme.certs."main".directory}/key.pem"
+      ];
       ExecStart = lib.mkForce [
         ""
         "${lib.getExe config.services.sing-box.package} -D /var/lib/sing-box run -c \${CREDENTIALS_DIRECTORY}/config.json"
@@ -799,7 +886,7 @@ in
       ];
       service = "xray";
       tls.passthrough = true;
-      rule = "HostSNI(`${serverName}`)";
+      rule = lib.concatStringsSep " || " (map (name: "HostSNI(`${name}`)") realityServerNames);
     };
 
     services.xray.loadbalancer.servers = [ { address = "127.0.0.1:${toString xrayPort}"; } ];

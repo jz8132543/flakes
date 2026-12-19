@@ -3,6 +3,9 @@
   lib,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
     nixosModules.cloud.all
@@ -11,10 +14,14 @@
       ./hardware-configuration.nix
       nixosModules.users.tippy-server
       nixosModules.optimize.infini
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      (import nixosModules.services.xray { core = "shoes"; })
-      nixosModules.services.kernel-relay
+    ]
+    ++ server.tuning
+    ++ [
+      (server.shoesFor [
+        "speedtest.dora.im"
+        "fra1-cu.speedtest.dora.im"
+      ])
+      nixosModules.services.haproxy-proxy.relay
     ];
 
   cloud.btrfsCompression = "no";
@@ -23,18 +30,29 @@
   disko.devices.disk.main.imageSize = lib.mkForce "10G";
 
   services.dnsmasq.settings.server = lib.mkBefore [ "10.10.10.10" ];
-  # Keep fra1 out of the CDN and expose only a transparent TCP entry point for
-  # the sing-box service running on fra0.
+  # Relay TCP and QUIC/UDP to fra0 on separate sockets sharing port 8554.
   services.kernel-relay = {
     enable = true;
     ipFamily = "ipv4";
+    udpFallback = "none";
+    udpStreamRelay = {
+      enable = true;
+      routes = [
+        {
+          name = "hysteria_fra0";
+          listenPort = 8554;
+          remoteAddr = "fra0.dora.im";
+          remotePort = 8555;
+        }
+      ];
+    };
     mappings = [
       {
         listenPort = 8554;
         remoteAddr = "fra0.dora.im";
         remotePort = 8555;
         protocol = "tcp";
-        ipFamily = "ipv4";
+        ipFamily = "both";
       }
     ];
   };

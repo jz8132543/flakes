@@ -27,7 +27,6 @@ let
       };
       subscriptionPublisher = {
         enable = true;
-        dn42Domain = "dn42";
         nodes = [ ];
         groups = [ ];
       };
@@ -37,7 +36,7 @@ let
   disabled = mkConfig false;
   routing =
     config:
-    (import ../nixos/modules/desktop/mihomo-routing.nix {
+    (import ../nixos/modules/desktop/mihomo/routing.nix {
       inherit config lib;
       pkgs = { };
     }).config.content;
@@ -71,7 +70,7 @@ let
   domesticRule = p: "AND,((NETWORK,TCP),(DST-PORT,${toString p}),(GEOIP,CN)),DIRECT";
   checks = {
     defaultDisabled =
-      !(import ../nixos/modules/desktop/mihomo-routing.nix {
+      !(import ../nixos/modules/desktop/mihomo/routing.nix {
         config = disabled;
         inherit lib;
         pkgs = { };
@@ -127,6 +126,7 @@ let
       && lib.hasInfix "tcp dport { 500, 4500 } counter meta mark set meta mark | 0x1" (nft enabled);
     noTsshdUdpBypass =
       !lib.hasInfix "61001-61999" (script enabled) && !lib.hasInfix "61001-61999" (nft enabled);
+    # The desktop injects its DN42 suffix at runtime (test-mihomo-runtime-policy.py).
     privateBeforeProxy = lib.all (guard: lib.all (p: before guard (proxyRule p)) sshPorts) [
       "IP-CIDR,172.20.0.0/14,DIRECT,no-resolve"
       "IP-CIDR,172.31.0.0/16,DIRECT,no-resolve"
@@ -136,7 +136,6 @@ let
       "GEOIP,private,DIRECT"
       "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve"
       "IP-CIDR,fc00::/7,DIRECT,no-resolve"
-      "DOMAIN-SUFFIX,dn42,DIRECT"
       "DOMAIN-SUFFIX,ts,DIRECT"
       "DOMAIN-SUFFIX,et,DIRECT"
     ];

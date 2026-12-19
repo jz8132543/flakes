@@ -36,6 +36,12 @@ class CredentialsTest(unittest.TestCase):
         config.read(self.destination)
         self.assertEqual(config["koofr"]["user"], self.email)
         self.assertEqual(config["koofr"]["type"], "koofr")
+        self.assertEqual(config["koofr-webdav"]["type"], "webdav")
+        self.assertEqual(
+            config["koofr-webdav"]["url"],
+            "https://app.koofr.net/dav/Koofr/Servers",
+        )
+        self.assertEqual(config["koofr-webdav"]["vendor"], "other")
         self.assertNotEqual(config["koofr"]["password"], self.password)
         self.assertEqual(stat.S_IMODE(self.destination.stat().st_mode), 0o640)
         self.assertNotIn(self.password, self.destination.read_text())

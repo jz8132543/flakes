@@ -24,6 +24,7 @@ terraform {
     null = {
       source = "hashicorp/null"
     }
+    # Keep the provider until the removed LiveKit DNS data source is applied out of state.
     dns = {
       source = "hashicorp/dns"
     }

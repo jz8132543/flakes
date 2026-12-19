@@ -7,6 +7,7 @@
 let
   cfg = config.programs.wineAudio;
   wine = cfg.package;
+  bitwig = cfg.bitwigPackage;
   cfxRoot = "${cfg.dataDirectory}/Garritan-CFX";
   d274Root = "${cfg.dataDirectory}/D-274";
   entryNames = [
@@ -14,7 +15,8 @@ let
     "garritan-cfx-desktop"
     "vsl-concert-d274"
     "vsl-concert-d274-desktop"
-  ];
+  ]
+  ++ lib.optional (bitwig != null) "com.bitwig.BitwigStudio";
   environment = root: [
     "${pkgs.coreutils}/bin/env"
     "WINEPREFIX=${root}/prefix"
@@ -66,6 +68,12 @@ in
 {
   options.programs.wineAudio = {
     enable = lib.mkEnableOption "isolated Wine desktops and piano launchers for CFX and Vienna Synchron Pianos";
+    prepareDesktop = lib.mkEnableOption "initializing the D-274 prefix and setting up its Wine desktop at activation";
+    bitwigPackage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      description = "Bitwig Studio package to publish alongside the piano launchers.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.wineWow64Packages.yabridge;
@@ -86,6 +94,29 @@ in
       }
     ];
     xdg.desktopEntries = {
+      "com.bitwig.BitwigStudio" = lib.mkIf (bitwig != null) {
+        name = "Bitwig Studio";
+        genericName = "Digital Audio Workstation";
+        comment = "Modern music production and performance";
+        exec = lib.getExe bitwig;
+        icon = "${bitwig}/share/icons/hicolor/scalable/apps/com.bitwig.BitwigStudio.svg";
+        terminal = false;
+        startupNotify = true;
+        categories = [
+          "AudioVideo"
+          "Music"
+          "Audio"
+          "Sequencer"
+          "Midi"
+          "Mixer"
+          "Player"
+          "Recorder"
+        ];
+        settings = {
+          Keywords = "daw;bitwig;audio;midi;";
+          StartupWMClass = "com.bitwig.BitwigStudio";
+        };
+      };
       garritan-cfx = {
         name = "Garritan CFX Concert Grand";
         genericName = "Piano";
@@ -192,8 +223,10 @@ in
         }/share/applications/${name}.desktop";
       }) entryNames
     );
-    home.activation.prepareWineAudioDesktop = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${prepareDesktop}
-    '';
+    home.activation.prepareWineAudioDesktop = lib.mkIf cfg.prepareDesktop (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        run ${prepareDesktop}
+      ''
+    );
   };
 }

@@ -96,7 +96,7 @@ in
       "application/x-extension-shtml"
       "application/x-extension-xhtml"
       "application/x-extension-xht"
-    ] (_: lib.mkForce [ "firefox.desktop" ]);
+    ] (_: lib.mkForce [ "chromium-browser.desktop" "chromium.desktop" ]);
   };
 
   dconf.settings = lib.mkMerge [

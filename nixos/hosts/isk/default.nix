@@ -16,8 +16,8 @@
       nixosModules.optimize.dev
       # nixosModules.services.postgres
       nixosModules.services.derp
-      nixosModules.services.homepage-machine
-      nixosModules.desktop.mihomo
+      nixosModules.services.homepage.machine
+      nixosModules.desktop.mihomo.core
 
       # (import nixosModules.services.matrix { PG = "127.0.0.1"; })
     ];

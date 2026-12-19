@@ -9,7 +9,7 @@
 
   sops.secrets."restic/RESTIC_PASSWORD" = { };
   services.restic.backups.koofr = {
-    repository = lib.mkDefault "rclone:koofr:Backups/restic/${config.networking.hostName}";
+    repository = lib.mkDefault "rclone:koofr-webdav:restic/${config.networking.hostName}";
     passwordFile = lib.mkDefault config.sops.secrets."restic/RESTIC_PASSWORD".path;
     rcloneConfigFile = config.services.koofr.configFile;
     rcloneOptions = config.services.koofr.rcloneOptions;

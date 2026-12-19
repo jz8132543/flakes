@@ -11,14 +11,13 @@
       # nixosModules.services.derp
       # nixosModules.services.stun
       nixosModules.services.postgres
-      nixosModules.services.minio
+      nixosModules.services.storage.minio
       nixosModules.services.doraim
       nixosModules.services.ntfy
       nixosModules.services.vscode
       # nixosModules.services.ollama
       nixosModules.services.proxy
       # Media Stack removed - use for media services
-      # nixosModules.services.syncthing
       nixosModules.services.reader
       # nixosModules.services.searx
       # nixosModules.services.plex

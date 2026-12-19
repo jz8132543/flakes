@@ -1,19 +1,16 @@
-{ nixosModules, ... }: {
+{ nixosModules, ... }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
+{
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
+    ++ [ ./hardware-configuration.nix ]
+    ++ server.minimalExt4Edge
     ++ [
-      ./hardware-configuration.nix
-      nixosModules.optimize.minimal
-      nixosModules.optimize.ext4
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
       # ../../modules/optimize/disk-reliability.nix
-      nixosModules.services.traefik
       # nixosModules.services.derp
-      (import nixosModules.services.xray {
-        needProxy = true;
-      })
+      server.proxiedXray
       nixosModules.nextcloud.talk-edge
     ];
 
@@ -27,10 +24,7 @@
     bootMemtest = true;
   };
 
-  boot.kernelParams = [
-    "console=ttyS0"
-    "console=tty0"
-  ];
+  boot.kernelParams = server.consoleParams;
 
   environment.networkTune = {
     enable = true;

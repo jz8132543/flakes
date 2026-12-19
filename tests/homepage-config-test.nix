@@ -55,6 +55,20 @@ let
       flatCards = lib.concatLists cards;
       findCard =
         title: (builtins.head (lib.filter (card: builtins.hasAttr title card) flatCards)).${title};
+      localClients = [
+        "localhost"
+        "100.64.0.0/10"
+        "fd7a:115c:a1e0::/48"
+      ];
+      checkStrata =
+        service: title: port:
+        let
+          proxy = cfg.services.traefik.proxies.${service};
+        in
+        proxy.middlewares == [ "auth" ]
+        && proxy.homepage.category == "AI"
+        && (findCard title).href == "http://${cfg.networking.hostName}.ts:${toString port}"
+        && cfg.systemd.services.${service}.serviceConfig.IPAddressAllow == localClients;
     in
     assert homepage.enable;
     assert cfg.systemd.services ? homepage-dashboard;
@@ -87,12 +101,10 @@ let
     assert
       cfg.services.traefik.proxies.mihomo-dashboard.rule == "Host(`mihomo.${cfg.networking.domain}`)";
     assert cfg.services.traefik.proxies.mihomo-dashboard.middlewares == [ "auth" ];
+    assert (!(cfg.services.traefik.proxies ? strata) || checkStrata "strata" "Strata" cfg.ports.strata);
     assert (
-      !(cfg.services.traefik.proxies ? strata)
-      || (
-        cfg.services.traefik.proxies.strata.middlewares == [ "auth" ]
-        && cfg.services.traefik.proxies.strata.homepage.category == "AI"
-      )
+      name != "arx8"
+      || checkStrata "strata-ultra" "Qwen4 Ultra" cfg.services.local-llm.settings.strataUltra.port
     );
     assert (findCard "Test App").href == "https://test.${cfg.networking.domain}";
     assert (findCard "Test App").widget.type == "customapi";
@@ -117,29 +129,10 @@ let
     );
     assert (name != "arx8" || cfg.services.llama-swap.listenAddress == "0.0.0.0");
     assert (
-      name != "arx8"
-      ||
-        cfg.systemd.services.llama-swap.serviceConfig.IPAddressAllow == [
-          "localhost"
-          "100.64.0.0/10"
-          "fd7a:115c:a1e0::/48"
-        ]
+      name != "arx8" || cfg.systemd.services.llama-swap.serviceConfig.IPAddressAllow == localClients
     );
     assert (
       !(cfg.services.keycloak.enable or false) || (findCard "Keycloak").href == "https://sso.dora.im"
-    );
-    assert (
-      !(cfg.services.traefik.proxies ? strata)
-      || (findCard "Strata").href == "http://${cfg.networking.hostName}.ts:${toString cfg.ports.strata}"
-    );
-    assert (
-      name != "arx8"
-      ||
-        cfg.systemd.services.strata.serviceConfig.IPAddressAllow == [
-          "localhost"
-          "100.64.0.0/10"
-          "fd7a:115c:a1e0::/48"
-        ]
     );
     assert (findCard "Path App").href == "https://${cfg.networking.fqdn}/test-app/";
     assert

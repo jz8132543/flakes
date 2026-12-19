@@ -32,6 +32,13 @@ def render(rclone, destination):
         "user": values["email"],
         "password": result.stdout.strip(),
     }
+    config["koofr-webdav"] = {
+        "type": "webdav",
+        "url": "https://app.koofr.net/dav/Koofr/Servers",
+        "vendor": "other",
+        "user": values["email"],
+        "password": result.stdout.strip(),
+    }
     destination = Path(destination)
     fd, staging = tempfile.mkstemp(prefix=".rclone-", dir=destination.parent)
     try:

@@ -97,8 +97,9 @@
       wireguard = 51820;
       rustdesk-signal = 21116;
       rustdesk-relay = 21117;
-      rustdesk-relay-cu = 50566;
       rustdesk-api = 21114;
+      rustdesk-signal-ws = 21118;
+      rustdesk-relay-ws = 21119;
       authentik = 9001;
       authentik-ldap = 9000;
       authentik-metrics = 9301;
@@ -144,7 +145,6 @@
       nextcloud-talk-hpb = 13445;
       nextcloud-notify-push = 7867; # Nextcloud notify_push 推送服务
       coturn-tls = 5349; # TURN over TLS for Nextcloud Talk
-      livekit-turn-tls-sjc0 = 5352; # TURN/TLS on sjc0.dora.im without another DNS name
       code = 4444;
       opencloud = 9200;
       cfProxy = 2408;
@@ -176,7 +176,6 @@
       cookiecloud = 8088;
       ctyun-dashboard = 8571;
       linkwarden = 3300;
-      memos = 5230;
       mysql = 3306;
       seedboxProxyPort = 50080;
       tdarr-server = 8266;
@@ -196,10 +195,6 @@
       redis-exporter = 9121;
       matrix-metrics = 9092;
       traefik-metrics = 8082;
-
-      # ── IBM ContextForge MCP 总线 ─────────────────────────────
-      mcp-contextforge-api = 5012; # ContextForge API + Virtual MCP 端点
-      mcp-contextforge-ui = 5013; # ContextForge Web 管理 UI
 
       # ── AI 搜索与情感陪伴引擎 ────────────────────────────────
       degoog-mcp = 5005; # Degoog FastMCP & OpenAPI 搜索桥接

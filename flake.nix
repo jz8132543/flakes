@@ -32,7 +32,6 @@
       url = "github:nix-community/impermanence";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # kaogong.url = "path:/home/tippy/source/kaogong";
     kaogong.url = "github:jz8132543/kaogong";
     flake-utils.url = "github:numtide/flake-utils";
     blank.url = "github:divnix/blank";
@@ -50,7 +49,6 @@
     };
     haumea = {
       url = "github:nix-community/haumea";
-
       inputs.nixpkgs.follows = "nixpkgs";
     };
     colmena = {
@@ -99,7 +97,6 @@
     noctalia-greeter.url = "github:noctalia-dev/noctalia-greeter";
     devshell = {
       url = "github:numtide/devshell";
-
       inputs.nixpkgs.follows = "nixpkgs";
     };
     treefmt-nix = {
@@ -227,15 +224,14 @@
           "x86_64-linux"
           "aarch64-linux"
         ];
-        devSystems = [
-          "x86_64-linux"
-          "aarch64-linux"
-        ];
+        # Internal modules must not force self.lib while the flake is being assembled.
+        _module.args.projectLib = selfLib;
         flake.lib = selfLib // {
           inherit (config) systems;
         };
         imports = [
           inputs.flake-parts.flakeModules.easyOverlay
+          inputs.home-manager.flakeModules.home-manager
           inputs.devshell.flakeModule
           inputs.treefmt-nix.flakeModule
           inputs.pre-commit-hooks-nix.flakeModule

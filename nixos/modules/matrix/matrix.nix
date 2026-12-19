@@ -6,7 +6,6 @@
 }:
 let
   cfg = config.services.matrix;
-  matrixRtcHosts = cfg.rtcHosts;
 
   elementCallConfig = builtins.toJSON {
     default_server_config = {
@@ -117,20 +116,6 @@ let
     '';
   };
 
-  enabledMatrixRtcHosts =
-    let
-      currentHost = config.networking.hostName;
-      otherHosts = lib.filter (hostName: hostName != currentHost) matrixRtcHosts;
-    in
-    lib.sort (a: b: a < b) (
-      lib.unique (lib.optional config.services.matrix-rtc.enable currentHost ++ otherHosts)
-    );
-
-  matrixRtcFoci = map (hostName: {
-    type = "livekit";
-    livekit_service_url = "https://${hostName}.dora.im/livekit/jwt";
-  }) enabledMatrixRtcHosts;
-
   matrixClientWellKnown = builtins.toJSON {
     "m.homeserver" = {
       base_url = "https://m.dora.im";
@@ -139,7 +124,6 @@ let
       issuer = "https://m.dora.im/";
       account = "https://m.dora.im/account";
     };
-    "org.matrix.msc4143.rtc_foci" = matrixRtcFoci;
   };
 in
 {
@@ -149,13 +133,13 @@ in
     description = "PostgreSQL host for Synapse.";
   };
 
-  options.services.matrix.rtcHosts = lib.mkOption {
+  options.services.matrix.turnHosts = lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default =
-      config.lib.self.data.matrix.rtcHosts or [
+      config.lib.self.data.matrix.turnHosts or [
         "m"
       ];
-    description = "Matrix RTC hosts";
+    description = "Hosts advertising the shared Coturn service to Matrix clients.";
   };
 
   config = {
@@ -241,7 +225,6 @@ in
           msc3773_enabled = true;
           msc3881_enabled = true;
           msc3890_enabled = true;
-          msc4143_enabled = true;
         };
         matrix_authentication_service = {
           enabled = true;
@@ -253,9 +236,6 @@ in
           secret = config.sops.placeholder."matrix/registration_shared_secret";
           admin_token = config.sops.placeholder."matrix/registration_shared_secret";
           account_management_url = "https://m.dora.im/account";
-        };
-        matrix_rtc = {
-          transports = matrixRtcFoci;
         };
         email = {
           smtp_host = "${config.lib.self.data.mail.smtp}";

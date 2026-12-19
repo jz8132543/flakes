@@ -66,8 +66,8 @@ file contents.
 - `nixos/modules/services/sub.nix`
   - Mihomo TUN excludes UID 997 so Corplink's outer transport can bypass Mihomo.
   - Preserve this and the existing routing ownership constraints.
-- `nixos/modules/desktop/mihomo.nix` and
-  `nixos/modules/desktop/mihomo-runtime-policy.py`
+- `nixos/modules/desktop/mihomo/core.nix` and
+  `nixos/modules/desktop/mihomo/scripts/mihomo-runtime-policy.py`
   - Prepare runtime policy/config for Mihomo. Recent changes in this area have
     repeatedly failed the actual system service, even where synthetic tests
     passed. The exact current configuration is secret-bearing; never print it.

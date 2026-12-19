@@ -9,7 +9,6 @@
     nixosModules.services.aria2
     nixosModules.services.podman
     nixosModules.services.easytier-web
-    # nixosModules.services.ntopng
   ];
   programs.k3b.enable = true;
   services.udev.extraRules = ''

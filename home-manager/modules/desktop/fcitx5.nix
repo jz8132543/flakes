@@ -6,7 +6,7 @@
   ...
 }:
 let
-  imFramework = lib.attrByPath [ "desktop" "inputMethod" "framework" ] "ibus" osConfig;
+  imFramework = osConfig.i18n.inputMethod.type or "ibus";
   terminalEnglishApps =
     lib.attrByPath
       [ "desktop" "inputMethod" "terminalEnglishApps" ]
@@ -187,11 +187,6 @@ lib.mkIf (imFramework == "fcitx5") {
       1=TerminalOnly
     '';
     force = true;
-  };
-
-  home.sessionVariables = {
-    SDL_IM_MODULE = "fcitx";
-    XMODIFIERS = "@im=fcitx";
   };
 
   xdg.dataFile."applications/org.fcitx.Fcitx5.desktop" = {

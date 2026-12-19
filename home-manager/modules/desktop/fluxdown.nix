@@ -102,8 +102,6 @@ in
       nativeMessagingHosts = [ nativeHosts ];
       extensions = [ chromiumId ];
     };
-    home.file.".config/google-chrome/NativeMessagingHosts/com.fluxdown.nmh.json".source =
-      "${nativeHosts}/etc/chromium/native-messaging-hosts/com.fluxdown.nmh.json";
     home.global-persistence.directories = [ ".local/share/fluxdown" ];
   };
 }

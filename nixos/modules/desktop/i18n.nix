@@ -5,23 +5,14 @@
   ...
 }:
 let
-  cfg = config.desktop.inputMethod;
+  framework = config.i18n.inputMethod.type;
   rimeUserData = pkgs.rime-deploy.override {
-    inherit (cfg) framework;
-    inherit (cfg) terminalEnglishApps;
+    inherit framework;
+    inherit (config.desktop.inputMethod) terminalEnglishApps;
   };
 in
 {
   options.desktop.inputMethod = {
-    framework = lib.mkOption {
-      type = lib.types.enum [
-        "fcitx5"
-        "ibus"
-      ];
-      default = "ibus";
-      description = "The active desktop input method frontend.";
-    };
-
     terminalEnglishApps = lib.mkOption {
       type = with lib.types; listOf str;
       default = [
@@ -44,17 +35,7 @@ in
   config = {
     time.timeZone = "Asia/Shanghai";
 
-    environment.variables = lib.mkIf (cfg.framework == "fcitx5") {
-      SDL_IM_MODULE = "fcitx";
-      XMODIFIERS = "@im=fcitx";
-    };
-
-    environment.systemPackages = lib.mkIf (cfg.framework == "fcitx5") [
-      config.i18n.inputMethod.package
-    ];
-    # 移除自定义 supportedLocales，使用 upstream 预构建的全量 glibcLocales，
-    # 彻底避免每次 glibc 更新时在本地从源码重新编译 glibc-locales (可节省数分钟构建时间)
-    # i18n.supportedLocales = [ "all" ];
+    environment.variables.SDL_IM_MODULE = lib.mkIf (framework == "fcitx5") "fcitx";
 
     # Build the fully deployed Rime data as part of the system closure so the
     # first Rime launch does not need to run rime_deployer at runtime.
@@ -63,10 +44,8 @@ in
 
     i18n.inputMethod = {
       enable = true;
-      type = cfg.framework;
-    }
-    // lib.optionalAttrs (cfg.framework == "fcitx5") {
-      fcitx5 = {
+      type = lib.mkDefault "ibus";
+      fcitx5 = lib.mkIf (framework == "fcitx5") {
         waylandFrontend = true;
         addons = with pkgs; [
           fcitx5-gtk
@@ -78,9 +57,7 @@ in
           librime-octagram
         ];
       };
-    }
-    // lib.optionalAttrs (cfg.framework == "ibus") {
-      ibus = {
+      ibus = lib.mkIf (framework == "ibus") {
         engines = with pkgs.ibus-engines; [ rime ];
         waylandFrontend = false;
       };

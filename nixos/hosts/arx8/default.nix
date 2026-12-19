@@ -6,6 +6,15 @@
   ...
 }:
 let
+  bitwig = pkgs.bitwig-studio.override { applyJarPatch = true; };
+  # Apply uaccess before systemd's 73-seat-late.rules for the E2x2 WebHID interface.
+  toppingUdevRules = pkgs.writeTextFile {
+    name = "topping-e2x2-udev-rules";
+    destination = "/etc/udev/rules.d/60-topping-e2x2.rules";
+    text = ''
+      KERNEL=="hidraw*", ATTRS{idVendor}=="152a", ATTRS{idProduct}=="8752", TAG+="uaccess"
+    '';
+  };
   grubFontSize = builtins.div (18 * config.environment.desktop.dpi + 48) 96;
   grubFont =
     pkgs.runCommand "grub-font-${toString grubFontSize}"
@@ -23,36 +32,45 @@ let
 in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
-    ++ nixosModules.desktop.all
-    ++ nixosModules.services.networking.dn42.all
-    ++ [
+    import ../../profiles/desktop.nix nixosModules [
       ./hardware-configuration.nix
       ./cachyos.nix
-      nixosModules.optimize.network-desktop
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
-      nixosModules.optimize.dev
+    ]
+    ++ [
       nixosModules.services.ziwei-doushu
       inputs.macos-kvm-nix.nixosModules.default
-      # nixosModules.services.microsocks
     ]
     ++ nixosModules.services."ai-local".all;
 
-  optimize.brutal.target = "!cn";
-
-  desktop.defaultSession = "plasma";
-  desktop.loginManager = "sddm";
-  desktop.inputMethod.framework = "fcitx5";
+  # 添加 Proxmark3 的 udev 规则（防止 ModemManager 占用并赋予 uaccess 权限）
+  services.udev.extraRules = ''
+    # Proxmark3 (RRG / Iceman & Legacy)
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="9ac4", ATTRS{idProduct}=="4b8f", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="2d2d", ATTRS{idProduct}=="504d", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+  '';
+  services.udev.packages = [ toppingUdevRules ];
 
   services.duet.enable = true;
   macos-kvm = {
     enable = true;
+    autostart = false;
     user = "tippy";
     accountName = "tippy";
     accountPasswordFile = config.sops.secrets."password".path;
     primeOffload = true;
+  };
+
+  # Keep the tray's Start action available without starting the VM at login.
+  systemd.user.services.macos-kvm = {
+    description = "macOS Tahoe guest (on demand)";
+    after = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    serviceConfig = {
+      Type = "simple";
+      TimeoutStartSec = "infinity";
+      ExecStart = "${config.system.path}/bin/macos-kvm ensure";
+      ExecStop = "${config.system.path}/bin/macos-kvm stop tahoe --timeout 90";
+    };
   };
 
   sops.secrets."password" = {
@@ -128,16 +146,18 @@ in
     }/mihomo-smart.yaml";
   };
 
-  programs.winpodx.activation.method = "mas";
-  # XWayland exposes twice GNOME's logical size on this HiDPI display.
-  programs.winpodx.dpi = 200;
-
   # environment.isCN = true;
   environment.systemPackages = with pkgs; [
     lenovo-legion
     efibootmgr
-    (bitwig-studio.override { applyJarPatch = true; })
+    bitwig
+    proxmark3
   ];
+  home-manager.users.tippy.programs.wineAudio = {
+    enable = true;
+    lowLatency.enable = true;
+    bitwigPackage = bitwig;
+  };
   desktop.nvidia = {
     mode = "offload";
   };

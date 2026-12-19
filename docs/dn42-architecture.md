@@ -31,7 +31,7 @@
 | **3. 协议穿透与隔离层** | `pkgs/mimic/`<br>`dn42/base.nix`<br>`overlay-isolation.nix`      | **Fake-TCP 穿透 + 内核协议栈隔离**：将 UDP 4500 包装为伪 TCP 突破运营商封锁；nftables raw notrack 杜绝 conntrack 丢包；Priority 80/81/90 策略路由保障底层隧道直通。 |
 | **4. 内部动态路由层**   | `dn42/mesh.nix` (BIRD 2)                                         | **ETX 丢包率 + RTT 往返时延联合寻优**：通配接口 `dn42x-*` 采用 `type wireless`，实时感知线路丢包与 Bufferbloat 拥塞，秒级无缝倒换。外部 eBGP 严格隔离。             |
 | **5. 专网权威 DNS 层**  | `services/networking/dn42/base.nix` (dnsmasq)                    | **原生树状 DNS 权威解析**：由 DN42 模块内的 dnsmasq 托管 `dora.dn42` 及反向解析 PTR Zone，与 ATC CDN 的 Traffic Router 完全解耦，不共享代码与端口。                 |
-| **6. L7 代理与分流层**  | `services/sub.nix`<br>`desktop/mihomo.nix`                       | **双链路节点裂变与免打标跨端通用**：自动裂变公网与 `.dora.dn42` 节点；修复 TUN 路由自捕获死锁；保障手机端（Box for KernelSU）免打标全局可用。                       |
+| **6. L7 代理与分流层**  | `services/sub.nix`<br>`desktop/mihomo/core.nix`                  | **双链路节点裂变与免打标跨端通用**：自动裂变公网与 `.dora.dn42` 节点；修复 TUN 路由自捕获死锁；保障手机端（Box for KernelSU）免打标全局可用。                       |
 | **7. 实时监控层**       | `metrics/client.nix`<br>`hosts.json`                             | **Material Design 拓扑大屏**：纯 Bash textfile 采集器导出吞吐/延迟/丢包；ECharts 拓扑流光图在线变绿、离线变红，全数据驱动无硬编码。                                 |
 
 ---
@@ -343,7 +343,7 @@ Mihomo TUN 开启后，会在内核中创建虚拟网卡 `Meta`，并向策略�
 
 #### 2. 终极根治方案：内核 UID 级策略路由与断网熔断
 
-无需在订阅配置中手动维护任何公网节点的 IP 排除列表，在操作系统内核层（`nixos/modules/desktop/mihomo-routing.nix`）实现前置拦截：
+无需在订阅配置中手动维护任何公网节点的 IP 排除列表，在操作系统内核层（`nixos/modules/desktop/mihomo/routing.nix`）实现前置拦截：
 
 1. **多端订阅（`sub.nix`）彻底解耦**：
    - 保持 `auto-detect-interface = false;`（兼顾手机与 DN42 多路径选路）；
@@ -392,7 +392,7 @@ Mihomo TUN 开启后，会在内核中创建虚拟网卡 `Meta`，并向策略�
 #### 2. 终极解法
 
 - **多端订阅配置文件（`sub.nix`）内部严禁出现 `routing-mark` 配置**；
-- 电脑端（NixOS）的防回环能力完全由系统级 `mihomo-routing.nix`（通过 nftables `skuid 998` 匹配守护进程）在操作系统层面独立承载；
+- 电脑端（NixOS）的防回环能力完全由系统级 `mihomo/routing.nix`（通过 nftables `skuid 998` 匹配守护进程）在操作系统层面独立承载；
 - 手机端交给 Box for KernelSU 自身的 VpnService / iptables 机制自闭环，一套订阅在手机与电脑间完美通用。
 
 ---

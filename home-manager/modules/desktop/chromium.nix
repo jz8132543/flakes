@@ -62,7 +62,7 @@ in
       # 4. 进程与内存优化（同域名合并进程节省内存）
       "--process-per-site"
 
-      # 5. 网络抗丢包与长连接防断（禁用 QUIC 避免 UDP 443 丢包导致的大模型流式输出中断）
+      # 6. 网络抗丢包与长连接防断（禁用 QUIC 避免 UDP 443 丢包导致的大模型流式输出中断）
       "--disable-quic"
       "--enable-tcp-fastopen"
 

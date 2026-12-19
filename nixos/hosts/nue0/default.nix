@@ -14,13 +14,12 @@
       nixosModules.services.headscale
       # nixosModules.services.derp
       nixosModules.services.postgres
-      # nixosModules.services.minio
       nixosModules.services.ntfy
       nixosModules.services.degoog
       (import nixosModules.services.atuin { })
       nixosModules.services.vscode
       # nixosModules.services.ollama
-      nixosModules.services.syncthing
+      nixosModules.services.storage.syncthing
       nixosModules.services.lobechat
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
@@ -30,11 +29,10 @@
       nixosModules.services.sub
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
-      nixosModules.services.homepage
+      nixosModules.services.homepage.dashboard
       nixosModules.services.home-assistant
       nixosModules.services.ai.gateway.new-api
       nixosModules.services.ai.gateway.cpa
-      nixosModules.services.memos
       # nixosModules.services.plex # Replaced by Jellyfin/Infuse stack
       # nixosModules.services.authentik
       # (import nixosModules.services.ebook-sender { })
@@ -59,11 +57,10 @@
       nixosModules.services.tailscale-proxy-pool
 
       # 📊 监控服务 (alertmanager 已合并到 prometheus, postgres-exporter 已合并到 postgres)
-      nixosModules.services.telegraf
-      nixosModules.services.monitoring
-      nixosModules.services.grafana.default
-      nixosModules.services.homepage
-      nixosModules.services.homepage-machine
+      nixosModules.services.observability.telegraf
+      nixosModules.services.observability.monitoring
+      nixosModules.services.observability.grafana.service
+      nixosModules.services.homepage.machine
       nixosModules.services.adguard-mosdns
     ];
 

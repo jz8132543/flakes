@@ -529,6 +529,6 @@ worker 演练的兜底脚本另有一次 **测试设施问题**：23:38:04 的 t
 
 - 接入 HTTPS、回源响应和匿名/测试 Cookie 缓存规则已验证；没有用真实个人凭据测试所有登录业务，也没有完成每个应用的授权安全审计。
 - 源站 TLS 链校验仍需专门审计：历史日志出现过 `Action=Continue` 的 issuer 验证警告，不能把客户端 TLS 成功写成端到端严格校验已通过。
-- sjc0 的非 CDN `matrix-rtc-jwt.service` 仍存在独立启动失败，会使全系统 activation 返回 status 4；CDN 的实际 profile 和单元需另行复核。fra0 Zotero 曾有启动期临时告警，不把非 CDN 故障当成缓存/调度未部署，也不在本轮擅自修改这些服务。
+- 2026-11-04 的历史快照中，sjc0 非 CDN `matrix-rtc-jwt.service` 曾独立启动失败并使 activation 返回 status 4；该 MatrixRTC/LiveKit 服务现已从配置移除。fra0 Zotero 曾有启动期临时告警，不把非 CDN 故障当成缓存/调度未部署。
 - 本轮不是压力基准、GeoIP 测试或三节点真实流量比例测试；重复 RR 的递归去重问题、外部 TTL/serve-stale 与 HTTP 长连接边界仍适用。
 - hkg5 的供应商 CPU steal 和永久部署验证没有在本轮解决。源代码准备好不等于该慢节点已经完成上线。

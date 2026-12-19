@@ -2,19 +2,18 @@
   nixosModules,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
     ++ nixosModules.services.networking.dn42.all
+    ++ [ ./hardware-configuration.nix ]
+    ++ server.infiniEdge
     ++ [
-      ./hardware-configuration.nix
-      nixosModules.optimize.infini
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
-      nixosModules.services.haproxy-proxy
-      (import nixosModules.services.xray { core = "shoes"; })
+      nixosModules.services.haproxy-proxy.relay
+      server.shoes
     ];
 
   services.dn42.enable = true;
@@ -25,16 +24,8 @@
     cpus = 2;
   };
 
-  services.kernel-relay = {
-    enable = true;
-    dnsInterval = "3min";
-    # enableFlowtable = true;
-    ipFamily = "ipv4";
-    haproxy.stats = {
-      enable = true;
-      port = 8404; # 仅在 Tailscale 内网 (http://cu.ts:8404) 可访问，不占用公网端口
-    };
-    mappings = [
+  services.kernel-relay =
+    (server.kernelRelay [
       {
         listenPort = 8556;
         # The provider's 10.91.42.x interfaces are not on a shared L2:
@@ -42,10 +33,21 @@
         # Use sjc2's reachable public endpoint for the TCP relay instead.
         remoteAddr = "sjc2.dora.im";
         remotePort = 8555;
+        protocol = "tcp";
       }
-    ];
-  };
-
-  networking.firewall.allowedTCPPorts = [ 8556 ];
-  networking.firewall.allowedUDPPorts = [ 8556 ];
+    ])
+    // {
+      udpFallback = "none";
+      udpStreamRelay = {
+        enable = true;
+        routes = [
+          {
+            name = "hysteria_sjc2";
+            listenPort = 8556;
+            remoteAddr = "sjc2.dora.im";
+            remotePort = 8555;
+          }
+        ];
+      };
+    };
 }

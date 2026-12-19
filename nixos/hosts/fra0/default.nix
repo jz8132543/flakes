@@ -4,10 +4,13 @@
   options,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+  inherit (nixosModules.services) homepage observability storage;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
     ++ nixosModules.services.media.all
     ++ nixosModules.services.ctyun-dashboard.all
     ++ nixosModules.matrix.all
@@ -16,35 +19,38 @@
     ++ [
       ./hardware-configuration.nix
       nixosModules.services.traefik
-      nixosModules.services.livekit.all
-      ../../modules/services/livekit-suite/infrastructure.nix
-      nixosModules.services.rustdesk.server
+    ]
+    ++ [
+      nixosModules.services.cortendesk.central
       (import nixosModules.services.hydra { PG = "127.0.0.1"; })
       nixosModules.optimize.dev
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
+    ]
+    ++ server.tuning
+    ++ [
       nixosModules.services.headscale
       # nixosModules.services.derp
       nixosModules.services.postgres
-      # nixosModules.services.minio
       nixosModules.services.ntfy
       nixosModules.services.degoog
       (import nixosModules.services.atuin { })
       nixosModules.services.vscode
       # nixosModules.services.ollama
-      nixosModules.services.syncthing
+      storage.syncthing
       # nixosModules.services.lobechat  # Disabled; chat.dora.im redirects to OpenHands
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
       # nixosModules.services.reader
-      (import nixosModules.services.xray { core = "shoes"; })
+      (server.shoesFor [
+        "speedtest.dora.im"
+        "fra0-cu.speedtest.dora.im"
+        "fra0-fra1-cu.speedtest.dora.im"
+      ])
       nixosModules.services.sub
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
-      nixosModules.services.homepage
+      homepage.dashboard
       # nixosModules.services.home-assistant
-      nixosModules.services.memos
-      nixosModules.services.komari
+      observability.komari
       # nixosModules.services.plex # Replaced by Jellyfin/Infuse stack
       # nixosModules.services.authentik
       # (import nixosModules.services.ebook-sender { })
@@ -67,11 +73,10 @@
       nixosModules.services.tailscale-proxy-pool
 
       # 📊 监控服务 (alertmanager 已合并到 prometheus, postgres-exporter 已合并到 postgres)
-      nixosModules.services.telegraf
-      nixosModules.services.monitoring
-      nixosModules.services.grafana.default
-      nixosModules.services.homepage
-      nixosModules.services.homepage-machine
+      observability.telegraf
+      observability.monitoring
+      observability.grafana.service
+      homepage.machine
       nixosModules.services.adguard-mosdns
     ];
 
@@ -79,13 +84,6 @@
   services.ctyun-dashboard.enable = true;
   systemd.services.btrfsBalance.enable = lib.mkForce false;
   systemd.timers.btrfsBalance.enable = lib.mkForce false;
-  services.rustdesk-server.cluster = {
-    relay.enable = false;
-    api.enable = true;
-    relayHosts = [ "cu.dora.im:50566" ];
-    api.idServer = "rustdesk.dora.im:21116";
-    api.relayServer = "cu.dora.im:50566";
-  };
   services.cluster-monitoring.server.publicEndpoints = lib.mkForce (
     lib.filter (
       endpoint:
@@ -93,34 +91,20 @@
         "https://search.dora.im"
         "https://reader.dora.im"
         "https://metrics.dora.im"
-        "https://mcp.dora.im"
         "https://api.dora.im"
       ])
     ) options.services.cluster-monitoring.server.publicEndpoints.default
     ++ [
       "https://ctyun.dora.im/"
-      "https://livekit.dora.im/healthz"
       "https://rustdesk.dora.im/"
       "https://api.dora.im/manifest.json"
       "https://metapi.dora.im/"
-      "https://mcp.dora.im/health"
       "https://monitor.dora.im"
     ]
   );
   services.cluster-monitoring.server.exemptedEndpoints =
     options.services.cluster-monitoring.server.exemptedEndpoints.default
     ++ [ "metrics.dora.im" ];
-  services.livekitSuite._meta = {
-    primary = true;
-    domain = "livekit.dora.im";
-    turnDomain = "livekit-turn.dora.im";
-    publicIpv4 = "94.249.174.75";
-    publicIpv6 = "2a0e:6a80:3:b60::";
-    privateAddress = "fra0.ts";
-    region = "eu-central";
-    latitude = 50.1109;
-    longitude = 8.6821;
-  };
   services.ai.openhands = {
     enable = true;
     aliasDomains = [ "chat.dora.im" ];
@@ -131,11 +115,8 @@
   };
   # services.ai.litellm.enable = true;
 
-  # ── IBM ContextForge MCP 总线 ────────────────────────────────────
-  services.ai.mcp = {
-    enable = true;
-    domain = "mcp.dora.im";
-  };
+  # Local MCP bridges remain available without a central MCP gateway.
+  services.ai.mcp.enable = true;
   services.ai.companion = {
     enable = true;
     domain = "persona.dora.im";
@@ -158,6 +139,7 @@
   services.magpie = {
     enable = true;
     domain = "api.dora.im";
+    providersWithoutUpstreamStreaming = [ "api-casa-gpt" ];
   };
   services.easytierMesh.role = "bootstrap";
   services.easytierMesh.web.enable = true;
@@ -213,7 +195,10 @@
       {
         name = "fra0-cu";
         server = "cu";
+        summaryGroup = "cu";
         port = 50561;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
         xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
@@ -234,7 +219,10 @@
       {
         name = "fra1-cu";
         server = "cu";
+        summaryGroup = "cu";
         port = 50562;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
         xPaddingObfsMode = false;
         regions = [ "EU" ];
       }
@@ -248,7 +236,10 @@
       {
         name = "fra0-fra1-cu";
         server = "cu";
+        summaryGroup = "cu";
         port = 50563;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
         xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
@@ -267,7 +258,10 @@
       {
         name = "sjc2-cu";
         server = "cu";
+        summaryGroup = "cu";
         port = 50564;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
         xPaddingObfsMode = false;
         regions = [ "US" ];
         smartFactor = 2.0;
@@ -285,6 +279,30 @@
         port = 8555;
         xPaddingObfsMode = false;
         regions = [ "US" ];
+      }
+    ];
+    entryBalancePaths = [
+      {
+        name = "cu-v4";
+        server = "cu.dora.im";
+        ipFamily = "ipv4";
+        weight = 2;
+        smartFactor = 1.35;
+      }
+      {
+        name = "cm-v4";
+        server = "cm.dora.im";
+        ipFamily = "ipv4";
+      }
+      {
+        name = "cuv6";
+        server = "cuv6.dora.im";
+        ipFamily = "ipv6";
+      }
+      {
+        name = "cmv6";
+        server = "cmv6.dora.im";
+        ipFamily = "ipv6";
       }
     ];
     groups = [
@@ -322,4 +340,7 @@
       size = 4 * 1024;
     }
   ];
+
+  optimize.brutal.enable = false;
+  security.acme.certs."main".reloadServices = [ "shoes.service" ];
 }

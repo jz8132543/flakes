@@ -31,9 +31,9 @@ flowchart LR
 - Hermes 是单用户 `tippy` 的通用 agent。CLI、gateway、记忆和 provider 配置由 Hermes 官方 Home Manager module 管理；gateway 运行于用户 systemd，不使用 rootful Podman。Hermes 配置直连本机 llama-swap 的 llama.cpp endpoint。
 - OMP (oh-my-pi) 是通用终端 agent，用于在当前目录读写文件、运行工具和进行多轮对话。系统命令名为 `omp`，不是另一个叫 `pi` 的 agent。OMP 使用 `jailed-agents` 的 OMP builder；其 jail 只 RW 当前工作目录和 `~/.omp`，不开放家目录其他内容。
 - OMP 的 jail 使用独立网络 namespace。当前没有把宿主模型 API 暴露给 jail，因此 OMP 使用自己的 provider 登录/外部模型连接；它不会自动继承 Hermes 的本地模型路由或 Open WebUI 凭据。使用云端模型时 prompt 和工作区上下文会发送给对应 provider。
-- DeerFlow 2.2 是计划中的个人 Deep Research 应用，不是已部署组件。源码审查确认：Compose 含 nginx/frontend/gateway/Redis，AIO sandbox 需将 Docker socket 授予 gateway（root-equivalent）；BoxLite 需 KVM，尚未在 arx8 实机验证。项目 API 也没有 user-owner 隔离，不能作为多人隔离应用。实现必须先选定可接受的 sandbox；首期只允许单用户 loopback，不接共享 ContextForge。
+- DeerFlow 2.2 是计划中的个人 Deep Research 应用，不是已部署组件。源码审查确认：Compose 含 nginx/frontend/gateway/Redis，AIO sandbox 需将 Docker socket 授予 gateway（root-equivalent）；BoxLite 需 KVM，尚未在 arx8 实机验证。项目 API 也没有 user-owner 隔离，不能作为多人隔离应用。实现必须先选定可接受的 sandbox；首期只允许单用户 loopback，不接共享 MCP 网关。
 - llama-swap 当前只注册 llama.cpp，并通过 `exclusive` 路由组管理该模型。Strata 目前独立于 llama-swap，因此不要假定它与 llama.cpp 已完成统一互斥或自动切换。
-- MCP 是供 agent 调用外部工具的协议，不是模型或 agent。本机尚未部署通用 MCP server；fra0 的 ContextForge/Dify 不是 arx8 loopback 服务，当前没有把其管理面或工具接入这些 agents。
+- MCP 是供 agent 调用外部工具的协议，不是模型或 agent。本机尚未部署通用 MCP server；fra0 的本地 MCP bridge 不是 arx8 loopback 服务，当前没有把其管理面或工具接入这些 agents。
 - Strata 与 llama.cpp 目前不是由 llama-swap 统一管理；llama-swap 只登记 llama.cpp。Hermes 使用其 OpenAI-compatible endpoint；Open WebUI 另外连接 Strata。不能据此推定 Strata 与 llama.cpp 已完成显存互斥。
 
 ## OMP 使用
@@ -72,4 +72,4 @@ DeerFlow v2.2.0 官方 Compose 拓扑是 nginx、frontend、gateway、Redis；Ku
 
 - Open WebUI 查询其已配置的 Strata 和 llama-swap `/v1` endpoint；Hermes 直连 llama-swap `127.0.0.1:8080/v1`；OMP 使用其 jail 内的 provider 登录/自动发现。三者模型列表和认证状态互不共享。
 - OMP 在 jail 中访问 `127.0.0.1` 时指向 jail 自身。当前未开启 host networking 或 loopback 转发，所以 OMP 看不到宿主 llama-swap/Strata；不要以共享网络 namespace 作为绕过方案。
-- DeerFlow 和 arx8 MCP server 尚未部署；fra0 的 ContextForge/Dify 不能当成本机服务使用。DeerFlow v2.2.0 项目不是 user-owner ACL 边界，只能作为单用户服务；AIO sandbox 的 Docker socket 权限需显式审批，BoxLite 需先验证 KVM。完成相关组件部署、认证和 sandbox 验收后再把虚线改为实线连接。
+- DeerFlow 和 arx8 MCP server 尚未部署；fra0 的 MCP bridge 不能当成本机服务使用。DeerFlow v2.2.0 项目不是 user-owner ACL 边界，只能作为单用户服务；AIO sandbox 的 Docker socket 权限需显式审批，BoxLite 需先验证 KVM。完成相关组件部署、认证和 sandbox 验收后再把虚线改为实线连接。

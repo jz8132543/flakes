@@ -35,17 +35,26 @@ in
 
     xdg.mimeApps = {
       enable = true;
-      defaultApplications = lib.genAttrs [
-        "text/html"
-        "application/xhtml+xml"
-        "x-scheme-handler/http"
-        "x-scheme-handler/https"
-        "application/x-extension-htm"
-        "application/x-extension-html"
-        "application/x-extension-shtml"
-        "application/x-extension-xhtml"
-        "application/x-extension-xht"
-      ] (_: lib.mkForce [ "firefox.desktop" ]);
+      defaultApplications =
+        lib.genAttrs
+          [
+            "text/html"
+            "application/xhtml+xml"
+            "x-scheme-handler/http"
+            "x-scheme-handler/https"
+            "application/x-extension-htm"
+            "application/x-extension-html"
+            "application/x-extension-shtml"
+            "application/x-extension-xhtml"
+            "application/x-extension-xht"
+          ]
+          (
+            _:
+            lib.mkForce [
+              "chromium-browser.desktop"
+              "chromium.desktop"
+            ]
+          );
     };
 
     dconf.settings = {

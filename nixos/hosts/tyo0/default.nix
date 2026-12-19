@@ -2,18 +2,17 @@
   nixosModules,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
+    ++ [ ./hardware-configuration.nix ]
+    ++ server.infiniEdge
     ++ [
-      ./hardware-configuration.nix
-      nixosModules.optimize.infini
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
       # nixosModules.services.derp
-      (import nixosModules.services.xray { core = "shoes"; })
+      server.shoes
     ];
 
   environment.networkTune = {
@@ -50,7 +49,6 @@
   #   "net.ipv4.tcp_notsent_lowat" = lib.mkForce 262144;
   #   "net.ipv4.tcp_pacing_ss_ratio" = lib.mkForce 300;
   #   "net.ipv4.tcp_pacing_ca_ratio" = lib.mkForce 120;
-  #   "net.mptcp.enabled" = lib.mkForce 0;
   #   "net.netfilter.nf_conntrack_max" = lib.mkForce 65536;
   # };
 
@@ -88,7 +86,6 @@
   #       net.ipv4.tcp_notsent_lowat=262144 \
   #       net.ipv4.tcp_pacing_ss_ratio=300 \
   #       net.ipv4.tcp_pacing_ca_ratio=120 \
-  #       net.mptcp.enabled=0 \
   #       net.netfilter.nf_conntrack_max=65536 >/dev/null
   #
   #     [ -n "$DEF" ] && ip route change $DEF initcwnd 256 initrwnd 512 advmss "$MSS" || true

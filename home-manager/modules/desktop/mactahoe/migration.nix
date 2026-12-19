@@ -9,7 +9,7 @@ let
   migrate = pkgs.writeShellApplication {
     name = "mactahoe-migrate";
     text = ''
-      exec ${pkgs.python3}/bin/python3 -B ${./migration.py} \
+      exec ${pkgs.python3}/bin/python3 -B ${./scripts/migration.py} \
         --home ${lib.escapeShellArg config.home.homeDirectory} \
         --config-home ${lib.escapeShellArg config.xdg.configHome} \
         --data-home ${lib.escapeShellArg config.xdg.dataHome} \

@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "nixos/modules/desktop/mihomo-subscription.sh"
+SCRIPT = ROOT / "nixos/modules/desktop/mihomo/scripts/mihomo-subscription.sh"
 
 # These executables never invoke curl, Mihomo, or systemctl outside the fixture.
 FAKE_COMMAND = r"""
@@ -406,7 +406,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertEqual(
                     proxy["xhttp-opts"]["reuse-settings"],
                     {
-                        "max-connections": "3-4",
+                        "max-connections": "8-8",
                         "h-max-request-times": "1800-3000",
                         "h-max-reusable-secs": "1800-3000",
                         "h-keep-alive-period": 30,

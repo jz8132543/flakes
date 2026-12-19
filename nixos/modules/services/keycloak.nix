@@ -136,23 +136,6 @@ in
         },
         "clients": [
           {
-            "clientId": "memos",
-            "name": "Memos",
-            "enabled": true,
-            "protocol": "openid-connect",
-            "clientAuthenticatorType": "client-secret",
-            "secret": "${config.sops.placeholder."memos/oidc_client_secret"}",
-            "redirectUris": [
-              "https://memos.dora.im/auth/callback"
-            ],
-            "webOrigins": [
-              "https://memos.dora.im"
-            ],
-            "publicClient": false,
-            "standardFlowEnabled": true,
-            "directAccessGrantsEnabled": false
-          },
-          {
             "clientId": "jellyfin",
             "name": "Jellyfin Media Server",
             "enabled": true,
@@ -199,24 +182,7 @@ in
               directAccessGrantsEnabled = false;
             }}
           ''}
-          , {
-            "clientId": "mcp-gateway",
-            "name": "IBM ContextForge MCP Gateway",
-            "enabled": true,
-            "protocol": "openid-connect",
-            "clientAuthenticatorType": "client-secret",
-            "secret": "${config.sops.placeholder."password"}",
-            "redirectUris": [
-              "https://mcp.dora.im/auth/sso/callback/keycloak",
-              "https://mcp.dora.im/*"
-            ],
-            "webOrigins": [
-              "https://mcp.dora.im"
-            ],
-            "publicClient": false,
-            "standardFlowEnabled": true,
-            "directAccessGrantsEnabled": true
-          },
+          ,
           {
             "clientId": "persona-engine",
             "name": "AI Companion Persona Engine",
@@ -261,11 +227,11 @@ in
                 "clientAuthenticatorType": "client-secret",
                 "secret": "${config.sops.placeholder."new-api/oidc_client_secret"}",
                 "redirectUris": [
-                  "https://${config.services.new-api.domain or "api.dora.im"}/oauth/oidc/callback",
-                  "https://${config.services.new-api.domain or "api.dora.im"}/*"
+                  "https://${config.services.new-api.domain or "metapi.dora.im"}/oauth/oidc/callback",
+                  "https://${config.services.new-api.domain or "metapi.dora.im"}/*"
                 ],
                 "webOrigins": [
-                  "https://${config.services.new-api.domain or "api.dora.im"}"
+                  "https://${config.services.new-api.domain or "metapi.dora.im"}"
                 ],
                 "publicClient": false,
                 "standardFlowEnabled": true,
@@ -302,7 +268,6 @@ in
     DS_DM_PASSWORD=${config.sops.placeholder."password"}
   '';
   sops.secrets = {
-    "memos/oidc_client_secret" = { };
     "mail/services" = { };
     "jellyfin/oidc_client_secret" = { };
     "password" = {
@@ -428,6 +393,7 @@ in
     description = "Reconcile Keycloak LDAP federation config";
     after = [
       "keycloak-ldap-bootstrap.service"
+      "postgresql-ready.target"
       "sops-install-secrets.service"
     ];
     requires = [
@@ -460,6 +426,56 @@ in
             email_theme = 'phasetwo-ui',
             registration_allowed = false
         where name = 'users';
+
+        delete from client_attributes
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from client_node_registrations
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from protocol_mapper
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from redirect_uris
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from scope_mapping
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from web_origins
+        where client_id in (
+          select id from client
+          where client_id in ('mcp-gateway', 'memos')
+            and realm_id = (select id from realm where name = 'users')
+        );
+
+        delete from client
+        where client_id = 'mcp-gateway'
+          and realm_id = (select id from realm where name = 'users');
+
+        delete from client
+        where client_id = 'memos'
+          and realm_id = (select id from realm where name = 'users');
 
         update component_config
         set value = '${ldapUri}'

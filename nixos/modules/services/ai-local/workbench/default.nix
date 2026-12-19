@@ -9,12 +9,12 @@ let
   cfg = config.services.local-llm.workbench;
   system = pkgs.stdenv.hostPlatform.system;
   agents = inputs.jailed-agents.lib.${system};
-  jailKey = "/run/pi/new-api-key";
+  jailKey = "/run/pi/gateway-key";
   jailedPi = agents.makeJailedPi {
     name = "pi";
     pkg = pkgs.pi-coding-agent;
     extraJailOptions = [
-      (agents.internals.jail.combinators.try-ro-bind config.sops.templates."pi/new-api-key".path jailKey)
+      (agents.internals.jail.combinators.try-ro-bind config.sops.templates."pi/gateway-key".path jailKey)
     ];
     extraPkgs = with pkgs; [
       bashInteractive
@@ -68,9 +68,14 @@ in
   options.services.local-llm.workbench.enable = lib.mkEnableOption "general local AI agents";
 
   config = lib.mkIf cfg.enable {
+    systemd.services.home-manager-tippy = {
+      requires = [ "home-tippy-.pi.mount" ];
+      after = [ "home-tippy-.pi.mount" ];
+    };
+
     sops.secrets."openai_api_key" = { };
 
-    sops.templates."pi/new-api-key" = {
+    sops.templates."pi/gateway-key" = {
       owner = "tippy";
       group = "users";
       mode = "0400";

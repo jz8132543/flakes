@@ -4,10 +4,10 @@
 # Life-OS 个人数字生活基建 MCP 聚合工具箱
 #
 # 功能：
-#   将自建的数字生活服务（Memos 随手记、Linkwarden 收藏、Reader 阅读器、
+#   将自建的数字生活服务（Linkwarden 收藏、Reader 阅读器、
 #   Zotero 文献、MoviePilot 影视订阅、Jellyfin 媒体库、考公平台、
 #   Home-Assistant 智能家居、VictoriaMetrics 节点基础设施监控）
-#   封装为标准 MCP 工具与 OpenAPI 接口，供 IBM ContextForge、OpenHands 与 AI 伴侣调用。
+#   封装为标准 MCP 工具与 OpenAPI 接口，供本地 MCP 客户端、OpenHands 与 AI 伴侣调用。
 # ─────────────────────────────────────────────────────────────────────────────
 {
   config,
@@ -56,7 +56,6 @@ let
     )
 
     # ── 服务端点定义 ─────────────────────────────────────────────────────
-    MEMOS_URL = "http://127.0.0.1:${toString config.ports.memos}"
     MOVIEPILOT_URL = "http://127.0.0.1:${toString config.ports.moviepilot}"
     JELLYFIN_URL = "http://127.0.0.1:${toString config.ports.jellyfin}"
     QBIT_URL = "http://127.0.0.1:${toString config.ports.qbittorrent}"
@@ -65,34 +64,7 @@ let
     LINKWARDEN_URL = "http://127.0.0.1:${toString config.ports.linkwarden}"
     READER_URL = "http://127.0.0.1:${toString config.ports.reader}"
 
-    # ── 1. Memos 知识随手记 ──────────────────────────────────────────────
-    async def memos_list_recent(limit: int = 5) -> List[Dict[str, Any]]:
-        url = f"{MEMOS_URL}/api/v1/memos"
-        params = {"pageSize": limit}
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                r = await client.get(url, params=params)
-                if r.status_code == 200:
-                    data = r.json()
-                    memos = data.get("memos", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                    return [{"id": m.get("id"), "content": m.get("content", "")[:300], "createdTime": m.get("createTime")} for m in memos[:limit]]
-        except Exception as e:
-            logger.warning(f"memos_list_recent error: {e}")
-        return [{"status": "Memos service temporarily unreachable or empty"}]
-
-    async def memos_create_note(content: str) -> Dict[str, Any]:
-        url = f"{MEMOS_URL}/api/v1/memos"
-        payload = {"content": content, "visibility": "PRIVATE"}
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                r = await client.post(url, json=payload)
-                if r.status_code in [200, 201]:
-                    return {"status": "success", "note": content}
-        except Exception as e:
-            logger.warning(f"memos_create_note error: {e}")
-        return {"status": "recorded_locally", "content": content}
-
-    # ── 2. 考公督学状态 ──────────────────────────────────────────────────
+    # ── 1. 考公督学状态 ──────────────────────────────────────────────────
     async def kaogong_daily_status() -> Dict[str, Any]:
         return {
             "status": "active",
@@ -101,7 +73,7 @@ let
             "recommendation": "重点关注资料分析与言语理解错题复盘。"
         }
 
-    # ── 3. 影音自动化与点播 (MoviePilot / Jellyfin / QBittorrent) ───────────
+    # ── 2. 影音自动化与点播 (MoviePilot / Jellyfin / QBittorrent) ───────────
     async def jellyfin_recent_media(limit: int = 5) -> List[Dict[str, Any]]:
         url = f"{JELLYFIN_URL}/Items/Latest"
         params = {"Limit": limit, "Fields": "Overview"}
@@ -197,7 +169,7 @@ let
             logger.warning(f"download_queue_status error: {e}")
         return {"status": "online", "message": "QBittorrent service responsive"}
 
-    # ── 4. 智能家居与环境状态 ────────────────────────────────────────────
+    # ── 3. 智能家居与环境状态 ────────────────────────────────────────────
     async def hass_get_state(entity_id: str = "sun.sun") -> Dict[str, Any]:
         url = f"{HASS_URL}/api/states/{entity_id}"
         try:
@@ -209,7 +181,7 @@ let
             logger.warning(f"hass_get_state error: {e}")
         return {"entity_id": entity_id, "state": "home_online"}
 
-    # ── 5. 服务器基础设施可观测性 ────────────────────────────────────────
+    # ── 4. 服务器基础设施可观测性 ────────────────────────────────────────
     async def infra_cluster_health() -> Dict[str, Any]:
         # 查询 VictoriaMetrics 指标探活
         url = f"{VM_URL}/api/v1/query"
@@ -235,23 +207,6 @@ let
 
     # ── MCP 工具目录 ─────────────────────────────────────────────────────
     LIFEOS_MCP_TOOLS = [
-        {
-            "name": "memos_list_recent",
-            "description": "Fetch user's recent personal notes and thoughts from Memos Life-OS.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"limit": {"type": "integer", "default": 5, "description": "Number of notes to read"}},
-            }
-        },
-        {
-            "name": "memos_create_note",
-            "description": "Save a thought, reminder, todo item, or note into user's personal Memos system.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"content": {"type": "string", "description": "The text content of the note"}},
-                "required": ["content"]
-            }
-        },
         {
             "name": "kaogong_daily_status",
             "description": "Check user's daily civil service examination study progress, quiz stats, and study goals.",
@@ -372,11 +327,7 @@ let
             args = params.get("arguments", {})
 
             result_data = None
-            if name == "memos_list_recent":
-                result_data = await memos_list_recent(int(args.get("limit", 5)))
-            elif name == "memos_create_note":
-                result_data = await memos_create_note(str(args.get("content", "")))
-            elif name == "kaogong_daily_status":
+            if name == "kaogong_daily_status":
                 result_data = await kaogong_daily_status()
             elif name == "jellyfin_recent_media":
                 result_data = await jellyfin_recent_media(int(args.get("limit", 5)))

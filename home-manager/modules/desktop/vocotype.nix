@@ -8,7 +8,7 @@
 let
   cfg = lib.attrByPath [ "desktop" "voiceInput" ] { enable = false; } osConfig;
   enabled = cfg.enable;
-  framework = lib.attrByPath [ "desktop" "inputMethod" "framework" ] "ibus" osConfig;
+  framework = osConfig.i18n.inputMethod.type or "ibus";
   models = "${cfg.package.models}/models/iic";
   json = pkgs.formats.json { };
 in

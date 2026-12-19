@@ -5,10 +5,6 @@
   ...
 }:
 {
-  imports = [
-    # network-auto-tune.nix 已将功能并入 nixos/modules/optimize/minimal.nix （写死静态配置）
-    # ./network-auto-tune.nix
-  ];
   time.timeZone = "Asia/Shanghai";
   time.hardwareClockInLocalTime = true;
   networking.domain = "dora.im";

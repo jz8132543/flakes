@@ -16,18 +16,19 @@ let
   signingKeysDir = "${secretsDir}/keys";
   turnListeningPort = 3479;
   turnTlsPort = 5349;
-  matrixRtcHosts = config.services.matrix.rtcHosts;
+  matrixTurnHosts = config.services.matrix.turnHosts;
   turnUris = lib.concatMap (hostName: [
     "turn:${hostName}.dora.im:${toString turnListeningPort}?transport=udp"
     "turn:${hostName}.dora.im:${toString turnListeningPort}?transport=tcp"
     "turns:${hostName}.dora.im:${toString turnTlsPort}?transport=udp"
     "turns:${hostName}.dora.im:${toString turnTlsPort}?transport=tcp"
-  ]) matrixRtcHosts;
+  ]) matrixTurnHosts;
   configFile = config.sops.templates."matrix-authentication-service-config".path;
 in
 {
   imports = [
     nixosModules.services.traefik
+    nixosModules.services.stun
   ];
 
   sops.secrets."matrix/turn_shared_secret" = {

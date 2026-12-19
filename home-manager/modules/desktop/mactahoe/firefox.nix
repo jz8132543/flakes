@@ -70,7 +70,7 @@ in
 
     # Existing native profiles may not be declared in HM; only link absent CSS leaves.
     home.activation.mactahoeFirefoxProfiles = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      run ${pkgs.python3}/bin/python3 -B ${./firefox.py} \
+      run ${pkgs.python3}/bin/python3 -B ${./scripts/firefox.py} \
         ${lib.escapeShellArg config.home.homeDirectory} \
         ${lib.escapeShellArg firefox.profilesPath} \
         ${lib.escapeShellArg "${config.xdg.dataHome}/mactahoe-firefox"} \

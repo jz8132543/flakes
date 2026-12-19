@@ -169,24 +169,26 @@ nix build --no-update-lock-file \
 
 | 文件                                                                                          | 职责                                                             |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [`flake/wine-audio.nix`](../flake/wine-audio.nix)                                             | 独立 Home Manager 配置、六个音频桌面入口及专用安装 app/package   |
+| [`nixos/hosts/arx8/default.nix`](../nixos/hosts/arx8/default.nix)                             | 为 tippy 启用六个音频入口并复用主机安装的 Bitwig Studio          |
+| [`flake/wine-audio.nix`](../flake/wine-audio.nix)                                             | 独立 Home Manager 安装器及 Wine 桌面初始化                       |
 | [`launchers.nix`](../home-manager/modules/desktop/wine-audio/launchers.nix)                   | VSL/CFX 原独立版及 Wine 桌面入口，前缀目录和桌面准备             |
 | [`low-latency.nix`](../home-manager/modules/desktop/wine-audio/low-latency.nix)               | 低延迟启动脚本、设备检测、临时实时限额、环境变量、精确连线       |
 | [`scripts/d274-editor.py`](../home-manager/modules/desktop/wine-audio/scripts/d274-editor.py) | 原生 Carla API 宿主、加载工程、显示 VSL 窗口、Qt idle 和关闭处理 |
 | [`tests/wine-audio-launchers-test.nix`](../tests/wine-audio-launchers-test.nix)               | 生成文件范围、入口数量、私有 profile 等断言                      |
 | [`tests/wine-audio-desktop-entries-test.py`](../tests/wine-audio-desktop-entries-test.py)     | 用 GLib 解析 `.desktop`，验证 Exec 参数、名称、图标及工作目录    |
-| [`flake/checks.nix`](../flake/checks.nix)                                                     | 注册 `checks.x86_64-linux.wine-audio-launchers-test`             |
+| [`tests/checks/applications.nix`](../tests/checks/applications.nix)                           | 注册 `checks.x86_64-linux.wine-audio-launchers-test`             |
 
 **最终没有保留新的 NixOS 系统级低延迟模块。** 早期试写的 `services.pipewire.wineAudio`、全局 JACK drop-in 和 768 kHz 系统默认值均不是现行配置。不要再按旧对话寻找或添加这些选项。
 
 ### 4.2 选项与启用方法
 
-独立配置导入 `launchers.nix`、`low-latency.nix`，并启用：
+`arx8` 的桌面配置导入 `launchers.nix`、`low-latency.nix`。以下是 tippy 的 Home Manager 选项和默认音频参数。
 
 ```nix
 {
   programs.wineAudio = {
     enable = true;
+    bitwigPackage = bitwig;
     dataDirectory = "/mnt/games/Audio";
     lowLatency = {
       enable = true;
@@ -197,7 +199,7 @@ nix build --no-update-lock-file \
 }
 ```
 
-当前显式启用在 `flake/wine-audio.nix`；rate、quantum、dataDirectory 使用模块默认值。后续要显式配置，放到同一个独立 Home Manager 模块中。不要只改主机常规 HM 配置，却忘记实际桌面入口由这个独立配置安装。
+`nixos/hosts/arx8/default.nix` 中的 `bitwig` 与系统安装的软件包相同。常规激活保持 `prepareDesktop = false`，只发布入口，避免在图形会话启动前运行 Wine 或修改前缀。
 
 `programs.wineAudio.package` 控制原独立版入口及前缀准备的 Wine；低延迟入口使用 `D-274/carla-tools/result` 内的固定 runner。只改该 package 选项，不会替换低延迟环境里的 Wine。
 
@@ -275,7 +277,7 @@ host.show_custom_ui(0, True)
 3. 用第 3.3 节重建 `carla-tools/result`。不要把旧机器上的裸 `/nix/store/...` 路径写进桌面入口。
 4. 验证 Wine/bridge 版本及厂商授权；优先恢复已工作的 `.dll`、相邻 `.so` 和原工程。
 5. 确保桌面已有工作的 PipeWire、WirePlumber 和 JACK 客户端支持。此部署器不会替代 NixOS 音频基础配置。
-6. 构建并运行第 6 节的独立安装器，然后从新入口启动。
+6. 按第 6 节部署 `arx8`，然后从新入口启动。
 
 若完全从空环境安装，需要使用自己的合法 VSL/Synchron Pianos、D-274 采样库和授权安装流程。安装目标必须是这套专用前缀，含 **64 位 VST2**。仅安装独立版 EXE 或 VST3 不满足当前工程。
 
@@ -329,19 +331,16 @@ test -f "$WINEPREFIX/drive_c/Program Files/Common Files/VST2/Vienna Synchron Pia
 
 ## 6. 构建与部署
 
-以下命令在仓库根目录执行，使用 Bash 语法。先确认 `/mnt/games/Audio` 已挂载，并以真实的 `tippy` 用户、`HOME=/home/tippy` 执行。
+在仓库根目录运行以下命令。切换系统前确认工作树里的其他改动也适合部署。
 
 ```bash
-nix build --no-update-lock-file --no-link \
-  'path:/home/tippy/source/flakes#checks.x86_64-linux.wine-audio-launchers-test'
-
-nix run --no-update-lock-file \
-  'path:/home/tippy/source/flakes#wine-audio-launchers'
+nix build --no-update-lock-file --no-link '.#checks.x86_64-linux.wine-audio-launchers-test'
+sudo nixos-rebuild switch --flake .#arx8 --no-update-lock-file
 ```
 
-安装器激活一个独立 Home Manager generation。它管理 VSL/CFX 的四个原入口、低延迟入口以及 Bitwig 入口，共六个 `.desktop` 文件，并执行原有 Wine 桌面准备。它不是只发布一个文件，也不是整机 `nixos-rebuild switch`。
+`arx8` 启动时重建根文件系统，`~/.local/share/applications` 不持久化。`home-manager-tippy.service` 在系统切换和每次开机时重新发布 VSL/CFX 的四个原入口、低延迟入口和 Bitwig 入口。启动音源前确认 `/mnt/games/Audio` 可用。
 
-状态目录：
+原独立安装器 `nix run --no-update-lock-file .#wine-audio-launchers` 仍用于单独准备 Wine 桌面。它会以 `tippy` 身份发布同名的六个文件，并运行 `prepareWineAudioDesktop`。这会在需要时初始化 D-274 的 64 位前缀并建立 Wine 内的 My Computer 快捷方式，不会安装音源。常规部署后无需再运行独立安装器。它的私有状态保存在以下位置。
 
 ```text
 /mnt/games/Audio/.launcher-state/
@@ -349,11 +348,7 @@ nix run --no-update-lock-file \
 /mnt/games/Audio/.launcher-state/nix/profile
 ```
 
-最终入口由 Home Manager 发布到用户应用目录；不要手工维护 `~/.local/share/applications/*.desktop`。安装器会拒绝不符合用户、HOME、目录所有权等条件的调用。前缀尚未建立时，原 `prepareWineAudioDesktop` 会初始化 64 位前缀并建立 Wine 内的 My Computer 快捷方式，但不会安装钢琴音源。
-
-**为什么命令使用 `path:`：** 初期新增模块未纳入 Git 时，普通 Git-backed flake 看不到新文件，曾出现“选项不存在”的假象。显式路径 flake 会包含工作树源文件，便于验证未提交工作；这不需要 `--impure`。它仍会读取工作树，必须确认输入包含预期文件。本次没有为了让构建通过而 broad-stage 或提交其他工作。
-
-本次最终只更新了独立音频入口。工作树包含其他系统改动，因此没有整机切换。早期曾进行完整系统构建，但那不是最终部署的必要步骤，也不能证明新设备、MIDI 或耳机输出验收通过。
+回归检查会解析常规和独立配置的六个入口。设备、MIDI 和耳机输出需另行验收。
 
 ## 7. 日常启动与参数核对
 
@@ -574,7 +569,7 @@ pw-midiplay --target 0 -P '{ node.name = d274-check-midi }' /tmp/d274-repro.mid
 
 完整恢复至少满足：
 
-- 桌面入口由独立 Home Manager 安装，GLib/入口回归测试通过。
+- 最初的独立 Home Manager 安装通过了 GLib 入口回归测试。当前部署方式见第 6 节。
 - 工具版本固定，原 DLL、bridge、采样库、授权和用户预设可用。
 - 插入 E2x2/MIDI 后重开能显示 `VSL-D274 (GUI)`，保留 Animenz 工程状态。
 - 实际活动设备为 E2x2，rate 为 192000，生产请求为 1536，主混音连接 AUX0/1。

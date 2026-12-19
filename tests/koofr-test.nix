@@ -128,7 +128,7 @@ let
           cfg:
           cfg.services.restic.backups.koofr.timerConfig == null
           && cfg.services.restic.backups.koofr.pruneOpts == [ ]
-          && lib.hasPrefix "rclone:koofr:" cfg.services.restic.backups.koofr.repository
+          && lib.hasPrefix "rclone:koofr-webdav:restic/" cfg.services.restic.backups.koofr.repository
           && !(lib.elem "koofr-mount.service" cfg.systemd.services.restic-backups-koofr.requires)
           && !(lib.elem "koofr-mount.service" cfg.systemd.services.restic-backups-koofr.after)
           && !(lib.elem "koofr-mount.service" cfg.systemd.services.restic-backups-koofr.bindsTo)

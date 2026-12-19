@@ -85,13 +85,16 @@ let
     fi
 
     # 2. 计算字节速率 (rate = Mbps * 1,000,000 / 8)
-    RATE_MBPS=${toString cfg.bandwidth}
-    RATE_BYTES=$(( RATE_MBPS * 1000000 / 8 ))
+    GLOBAL_RATE_MBPS=${toString cfg.globalBandwidth}
+    CN_RATE_MBPS=${toString cfg.chinaBandwidth}
+    GLOBAL_RATE_BYTES=$(( GLOBAL_RATE_MBPS * 1000000 / 8 ))
+    CN_RATE_BYTES=$(( CN_RATE_MBPS * 1000000 / 8 ))
     TARGET="${cfg.target}"
+    if [ "$TARGET" = "cn" ]; then RATE_MBPS=$CN_RATE_MBPS; RATE_BYTES=$CN_RATE_BYTES; else RATE_MBPS=$GLOBAL_RATE_MBPS; RATE_BYTES=$GLOBAL_RATE_BYTES; fi
     DEFAULT_CC=$(${pkgs.procps}/bin/sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "bbr")
     [ -z "$DEFAULT_CC" ] && DEFAULT_CC="bbr"
 
-    echo "Applying TCP Brutal rules (target: $TARGET) with rate: ''${RATE_MBPS} Mbps (''${RATE_BYTES} B/s, fallback CC: ''${DEFAULT_CC})..."
+    echo "Applying TCP Brutal rules (target: $TARGET, global: ''${GLOBAL_RATE_MBPS} Mbps, CN: ''${CN_RATE_MBPS} Mbps, fallback CC: ''${DEFAULT_CC})..."
 
     # Keep the device, gateway and flags from the same default route/nexthop.
     DEFAULT_V4=$(${pkgs.iproute2}/bin/ip -4 route show default | ${pkgs.gawk}/bin/awk '{for(i=1;i<=NF;i++) if($i=="dev") {print; exit}}')
@@ -119,7 +122,7 @@ let
           echo "Configuring IPv4 China destinations via dev $DEV_V4 (via: $VIA_V4)..."
           while IFS= read -r cidr; do
             [ -z "$cidr" ] && continue
-            echo "add $cidr rate=$RATE_BYTES" >&3
+            echo "add $cidr rate=$CN_RATE_BYTES" >&3
           done < "${chinaCidrs}/ipv4.txt"
 
           if [ -n "$VIA_V4" ]; then
@@ -141,7 +144,7 @@ let
           echo "Configuring IPv6 China destinations via dev $DEV_V6 (via: $VIA_V6)..."
           while IFS= read -r cidr; do
             [ -z "$cidr" ] && continue
-            echo "add $cidr rate=$RATE_BYTES" >&3
+            echo "add $cidr rate=$CN_RATE_BYTES" >&3
           done < "${chinaCidrs}/ipv6.txt"
 
           if [ -n "$VIA_V6" ]; then
@@ -160,14 +163,14 @@ let
     else
       # ── 模式 B: !cn (国内服务器向境外 VPS/代理节点加速) ──────────────────
       # 原理：利用 LPM (最长前缀匹配)。
-      # 1. 全局 0.0.0.0/1 和 128.0.0.0/1 (及 ::/1, 8000::/1) 走 brutal；
-      # 2. 所有大陆 CIDR 及局域网/保留私网 CIDR 显式指定锁定为系统的 default CC (如 bbr)，不走 brutal；
-      # 3. 从而完美实现“仅非大陆境外目标走 Brutal，国内目标与内网保留正常 BBR/CUBIC”。
+      # Global mode sends public destinations through Brutal. China CIDRs are
+      # restored to the default CC for !cn, or overridden with chinaBandwidth
+      # for all. Private/reserved CIDRs always retain the default CC.
       ${lib.optionalString cfg.enableIpv4 ''
         if [ -n "$DEV_V4" ]; then
           echo "Configuring IPv4 global !cn destinations via dev $DEV_V4 (via: $VIA_V4)..."
-          echo "add 0.0.0.0/1 rate=$RATE_BYTES" >&3
-          echo "add 128.0.0.0/1 rate=$RATE_BYTES" >&3
+          echo "add 0.0.0.0/1 rate=$GLOBAL_RATE_BYTES" >&3
+          echo "add 128.0.0.0/1 rate=$GLOBAL_RATE_BYTES" >&3
 
           # 全局双 /1 锁定 brutal
           if [ -n "$VIA_V4" ]; then
@@ -188,14 +191,31 @@ let
               '{print "route replace", $0, "dev", dev, "congctl lock", cc, "proto 233"}' | \
               ${pkgs.iproute2}/bin/ip -4 -batch -
           fi
+
+          if [ "$TARGET" = "all" ]; then
+            while IFS= read -r cidr; do
+              [ -z "$cidr" ] && continue
+              echo "add $cidr rate=$CN_RATE_BYTES" >&3
+            done < "${chinaCidrs}/ipv4.txt"
+            if [ -n "$VIA_V4" ]; then
+              ${pkgs.gawk}/bin/awk -v via="$VIA_V4" -v dev="$DEV_V4" -v onlink="''${ONLINK_V4[*]}" \
+                '{print "route replace", $0, "via", via, "dev", dev, onlink, "congctl lock brutal proto 233"}' \
+                "${chinaCidrs}/ipv4.txt" | ${pkgs.iproute2}/bin/ip -4 -batch -
+            else
+              ${pkgs.gawk}/bin/awk -v dev="$DEV_V4" \
+                '{print "route replace", $0, "dev", dev, "congctl lock brutal proto 233"}' \
+                "${chinaCidrs}/ipv4.txt" | ${pkgs.iproute2}/bin/ip -4 -batch -
+            fi
+          fi
+
         fi
       ''}
 
       ${lib.optionalString cfg.enableIpv6 ''
         if [ -n "$DEV_V6" ]; then
           echo "Configuring IPv6 global !cn destinations via dev $DEV_V6 (via: $VIA_V6)..."
-          echo "add ::/1 rate=$RATE_BYTES" >&3
-          echo "add 8000::/1 rate=$RATE_BYTES" >&3
+          echo "add ::/1 rate=$GLOBAL_RATE_BYTES" >&3
+          echo "add 8000::/1 rate=$GLOBAL_RATE_BYTES" >&3
 
           if [ -n "$VIA_V6" ]; then
             ${pkgs.iproute2}/bin/ip -6 route replace ::/1 via "$VIA_V6" dev "$DEV_V6" "''${ONLINK_V6[@]}" congctl lock brutal proto 233
@@ -214,6 +234,23 @@ let
               '{print "route replace", $0, "dev", dev, "congctl lock", cc, "proto 233"}' | \
               ${pkgs.iproute2}/bin/ip -6 -batch -
           fi
+
+          if [ "$TARGET" = "all" ]; then
+            while IFS= read -r cidr; do
+              [ -z "$cidr" ] && continue
+              echo "add $cidr rate=$CN_RATE_BYTES" >&3
+            done < "${chinaCidrs}/ipv6.txt"
+            if [ -n "$VIA_V6" ]; then
+              ${pkgs.gawk}/bin/awk -v via="$VIA_V6" -v dev="$DEV_V6" -v onlink="''${ONLINK_V6[*]}" \
+                '{print "route replace", $0, "via", via, "dev", dev, onlink, "congctl lock brutal proto 233"}' \
+                "${chinaCidrs}/ipv6.txt" | ${pkgs.iproute2}/bin/ip -6 -batch -
+            else
+              ${pkgs.gawk}/bin/awk -v dev="$DEV_V6" \
+                '{print "route replace", $0, "dev", dev, "congctl lock brutal proto 233"}' \
+                "${chinaCidrs}/ipv6.txt" | ${pkgs.iproute2}/bin/ip -6 -batch -
+            fi
+          fi
+
         fi
       ''}
     fi
@@ -267,25 +304,49 @@ in
       type = lib.types.enum [
         "cn"
         "!cn"
+        "all"
       ];
       default = "cn";
       description = ''
         Target destination traffic to accelerate with TCP Brutal:
         - "cn": Accelerate traffic destined for Mainland China (for overseas servers sending to China).
-        - "!cn": Accelerate traffic destined for outside Mainland China (for domestic China servers sending overseas).
+        - "!cn": Accelerate traffic destined for outside Mainland China only.
+        - "all": Accelerate China and non-China public destinations with separate rates; private/reserved networks retain the default congestion control.
       '';
     };
 
-    bandwidth = lib.mkOption {
-      type = lib.types.int;
+    globalBandwidth = lib.mkOption {
+      type = lib.types.ints.positive;
       default =
-        if (config.environment.networkTune.realBandwidth or 0) > 0 then
+        if (cfg.bandwidth or null) != null then
+          cfg.bandwidth
+        else if (config.environment.networkTune.realBandwidth or 0) > 0 then
           config.environment.networkTune.realBandwidth
         else if (config.environment.networkTune.bandwidth or 0) > 0 then
           config.environment.networkTune.bandwidth
         else
           55;
-      description = "Target pacing rate in Mbps (defaults to environment.networkTune.realBandwidth or 55).";
+      description = "Brutal pacing rate in Mbps for non-China/global destinations.";
+    };
+
+    chinaBandwidth = lib.mkOption {
+      type = lib.types.ints.positive;
+      default =
+        if (cfg.bandwidth or null) != null then
+          cfg.bandwidth
+        else if (config.environment.networkTune.realBandwidth or 0) > 0 then
+          config.environment.networkTune.realBandwidth
+        else if (config.environment.networkTune.bandwidth or 0) > 0 then
+          config.environment.networkTune.bandwidth
+        else
+          55;
+      description = "Brutal pacing rate in Mbps for China destinations when target = cn or all.";
+    };
+
+    bandwidth = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      description = "Deprecated compatibility override applied to both globalBandwidth and chinaBandwidth.";
     };
 
     enableIpv4 = lib.mkOption {

@@ -58,6 +58,7 @@ class TcpBrutalRoutingTest(unittest.TestCase):
             cls.scripts = {
                 "cn": Path(os.environ["TCP_BRUTAL_CN_SCRIPT"]).read_text(),
                 "!cn": Path(os.environ["TCP_BRUTAL_NON_CN_SCRIPT"]).read_text(),
+                "all": Path(os.environ["TCP_BRUTAL_ALL_SCRIPT"]).read_text(),
             }
             return
         repo = Path(__file__).resolve().parents[1]
@@ -78,7 +79,8 @@ class TcpBrutalRoutingTest(unittest.TestCase):
                   optimize.brutal = {
                     inherit target;
                     enable = true;
-                    bandwidth = 500;
+                    globalBandwidth = 500;
+                    chinaBandwidth = 320;
                     enableIpv4 = true;
                     enableIpv6 = true;
                     extraCidrs = [ "198.51.100.0/24" "2001:db8:ffff::/48" ];
@@ -87,7 +89,7 @@ class TcpBrutalRoutingTest(unittest.TestCase):
               };
               in pkgs.lib.removeSuffix "/bin/tcp-brutal-apply-rules"
                 module.config.content.systemd.services.tcp-brutal-china-rules.serviceConfig.ExecStart;
-          in { cn = render "cn"; "!cn" = render "!cn"; }
+          in { cn = render "cn"; "!cn" = render "!cn"; all = render "all"; }
         '''
         cls.scripts = json.loads(subprocess.check_output(
             ["nix", "eval", "--impure", "--json", "--expr", expression],
@@ -137,7 +139,7 @@ class TcpBrutalRoutingTest(unittest.TestCase):
                     self.assertEqual(commands, [])
                     continue
                 dev, via, onlink = expected[family]
-                self.assertEqual(len(commands), 2 if target == "cn" else 5)
+                self.assertEqual(len(commands), 2 if target == "cn" else 6 if target == "all" else 5)
                 for command in commands:
                     self.assertEqual(command[command.index("dev") + 1], dev)
                     self.assertEqual("via" in command, via is not None)
@@ -147,8 +149,22 @@ class TcpBrutalRoutingTest(unittest.TestCase):
                     self.assertEqual(command[-2:], ["proto", "233"])
                     self.assertIn("lock", command)
                 ccs = [command[command.index("lock") + 1] for command in commands]
-                self.assertEqual(ccs, ["brutal"] * 2 if target == "cn"
-                                 else ["brutal", "brutal", "bbr", "bbr", "brutal"])
+                self.assertEqual(
+                    ccs,
+                    ["brutal"] * 2 if target == "cn" else
+                    ["brutal", "brutal", "bbr", "bbr", "brutal", "brutal"] if target == "all" else
+                    ["brutal", "brutal", "bbr", "bbr", "brutal"],
+                )
+
+            rule_text = (root / "rules").read_text()
+            if "-4" in expected and target in ("cn", "all"):
+                self.assertIn("add 1.0.1.0/24 rate=40000000", rule_text)
+            if "-6" in expected and target in ("cn", "all"):
+                self.assertIn("add 2400:3200::/32 rate=40000000", rule_text)
+            if target != "cn" and "-4" in expected:
+                self.assertIn("add 0.0.0.0/1 rate=62500000", rule_text)
+            if target != "cn" and "-6" in expected:
+                self.assertIn("add ::/1 rate=62500000", rule_text)
 
     def test_default_gateway_matrix(self):
         normal = {
@@ -183,7 +199,7 @@ class TcpBrutalRoutingTest(unittest.TestCase):
             ("ipv6-only", {**normal, "-4": ""}, {"-6": ("eth0", "2001:db8::1", False)}),
             ("no-default", {"-4": "", "-6": ""}, {}),
         ]
-        for target in ("cn", "!cn"):
+        for target in ("cn", "!cn", "all"):
             for name, defaults, expected in cases:
                 with self.subTest(target=target, case=name):
                     self.exercise(target, defaults, expected)

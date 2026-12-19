@@ -1,6 +1,10 @@
-# RustDesk Android 观影与远控
+# RustDesk Android 观影与远控（旧部署档案）
 
-## 已实现的拓扑
+> 本文记录 lejianwen/forapi 旧集群及其历史迁移，不是 fra0/cu 新 CortenDesk 配置的事实来源。新架构、密钥结构、上线门槛及限制见 [CortenDesk 架构](../../../../../docs/cortendesk-architecture.md)。新模块的声明不代表生产已经切换；本文保留的历史成功记录也不构成新版本验收。
+>
+> 下文的 forapi、`MUST_LOGIN`/JWT、旧 API、`/_admin/`、旧版端口禁用及 WebSocket 不对外暴露等结论仅适用于旧部署，不能移植到 CortenDesk。新方案使用独立 SQLite 业务库、外置 hbbs、cu 公钥-only hbbr 和浏览器 WSS；原 PostgreSQL 数据不导入、不删除。旧 PostgreSQL 迁移、备份和恢复记录完整保留于本文。
+
+## 旧部署拓扑
 
 本方案使用 `lejianwen/rustdesk-server` v0.1.2（内含 1.1.14 forapi）及 `lejianwen/rustdesk-api` v2.7。API 的登录/JWT/客户端 WebSocket 修复依赖 forapi hbbs，不能与官方 hbbs 混搭。NixOS 服务编排和隔离仍由本仓库声明，不运行 Docker、不启用 Pro 专属功能。
 
@@ -82,11 +86,11 @@ rustdesk:
 
 必须保留现有身份和 JWT，不为 cu 重新生成一套公私钥，也不要用随机字符串替换已有私钥。`rustdesk-server-key` 输出的 base64 原始公钥用于客户端；common 中仍需 OpenSSH 格式。迁移前后实际密钥值不变，只改变 hbbs 所在节点和读取位置。
 
-运行时路径是 `/run/secrets/rustdesk/server_private_key`、`/run/secrets/rustdesk/server_public_key`、`/run/secrets/rustdesk/api_jwt_key`。cu 的 hbbs 加载私钥、公钥和 JWT；fra0 API 加载公钥/JWT，fra0/sjc0 hbbr 只加载公钥。systemd 仍通过 `LoadCredential` 注入，主私钥和 JWT 不进入 Nix store、API YAML 或公开 JSON。
+旧部署的运行时路径是 `/run/secrets/rustdesk/server_private_key`、`/run/secrets/rustdesk/server_public_key`、`/run/secrets/rustdesk/api_jwt_key`。**fra0 的 hbbs** 加载私钥、公钥和 JWT；fra0 API 加载公钥/JWT，cu hbbr 只加载公钥；sjc0 为本集群之外的旧独立部署。此前此处写成“cu 的 hbbs”是迁移前拓扑残留，与本文 fra0 唯一注册中心矛盾，现予更正。systemd 仍通过 `LoadCredential` 注入，主私钥和 JWT 不进入 Nix store、API YAML 或公开 JSON。新 CortenDesk hbbs 不加载旧 JWT，console 与 cu 只加载公钥，具体以新文档为准。
 
 **共享文件的权限边界：** common 的 SOPS 规则允许多个节点解密同一文件。把私钥和 JWT 放入 common 后，持有该文件解密身份的节点可以解密这些值，即使其服务没有声明或加载它们。角色条件只控制运行时文件和服务凭据，不提供加密上的主机隔离。
 
-这四项套件密钥（包括 `livekit/master_secret`）不再使用 `terraformOutput.enable`，因此 `terraform-outputs-extract-secrets` 不会覆盖 common 中的手工维护值。已有 Terraform 身份资源和输出保留用于迁移，不删除、不轮换；已有值齐备时，此次迁移本身无需 Terraform apply。DNS 等基础设施变更仍按原 Terraform 流程由用户操作。
+此前 RustDesk 迁移隔离构建复用了若干服务的生产 SOPS 密文，其中包括 `livekit/master_secret`。LiveKit 已从 NixOS 配置和 Terraform 生成器退役；旧加密值不再是当前系统构建依赖，SOPS 密文由用户自行审查和清理。
 
 common 字段就绪后再部署。服务显示 active 也可能仍是旧系统的 hbbr，应同时核对实际激活的系统、可执行文件和真实中继流量。
 
@@ -102,12 +106,12 @@ common 字段就绪后再部署。服务显示 active 也可能仍是旧系统�
 
 ## 端口与 cu 的最小暴露
 
-| 节点 | TCP 公网端口 | UDP 公网端口 | 说明                                     |
-| ---- | ------------ | ------------ | ---------------------------------------- |
-| fra0 | 21115、21116 | 21116/UDP    | 唯一 hbbs/ID；API 仍经 HTTPS 443         |
-| cu   | 21117、50566 | 无新增       | 唯一 hbbr，本地 21117 映射至供应商 50566 |
+| 节点 | TCP 公网端口 | UDP 公网端口 | 说明                                                             |
+| ---- | ------------ | ------------ | ---------------------------------------------------------------- |
+| fra0 | 21115、21116 | 21116/UDP    | 唯一 hbbs/ID；API 仍经 HTTPS 443                                 |
+| cu   | 50566        | 无新增       | 唯一 hbbr，供应商 50566 映射至内部 21117；21117 不是直接公网入口 |
 
-cu 的 50560/SSH、50561-50565/kernel-relay、50567/EasyTier、50568/DN42 NAT-T、50569/HTTPS 均保持不变。5352/LiveKit TURN 等既有配置不变，不注入 Linux sysctl。
+cu 的 50560/SSH、50561-50565/kernel-relay、50567/EasyTier、50568/DN42 NAT-T、50569/HTTPS 均保持不变。原 LiveKit 专用 TCP 5352 端口已从 NixOS 配置移除；不注入 Linux sysctl。
 
 **不能直接让 hbbr 监听 50566**：上游还会绑定 `port + 2` 的 WebSocket，即 TCP 50568。为避免与已登记端口及未来服务冲突，cu hbbr 仍监听内部 TCP 21117/21119，nftables 仅将外部目的 50566 重定向到 21117。内核保留真实源地址，不经过 loopback TCP 代理。hbbr 将 loopback 连接视为管理命令，Traefik/HAProxy 转发到 127.0.0.1 会破坏原生会话，因此不能用它代替该映射。
 
@@ -130,7 +134,9 @@ Terraform 既有 state 本身仍包含初始私钥。继续使用仓库现有加
 
 初稿中的 `random_id.rustdesk_server_key` 已替换为真实 Ed25519 资源，尚未用于生产。若你已自行 apply 初稿，应审查 plan 中该未使用随机值的移除；不得把随机 64 字节当作合法私钥，也不要擅自替换已有设备信任的真实身份。
 
-## ID 数据库迁移与部署状态
+## 历史 ID 数据库迁移与部署状态
+
+以下 CU hbbs → fra0 的搬迁步骤属于旧集群迁移记录，不是本次 CortenDesk 迁移要再次执行的操作。新迁移保留 fra0 既有 `/var/lib/rustdesk` 身份及注册库；执行前仍须核实真实活动库、版本与一致性备份。
 
 hbbs SQLite 是唯一设备注册库。此次将 CU 上活动库的最新一致性快照迁回 fra0，传输使用获准的一次性 `cu.ts` SSH 路径；该路径不作为 RustDesk 运行期依赖。
 
@@ -169,7 +175,9 @@ fra0 安全组/NixOS firewall 需允许客户端访问 ID TCP/UDP 21116；CU 只
 
 不要直接照抄最新客户端的 `enable-webrtc`、UDP/IPv6 punch 选项并声称 1.1.16 OSS 已支持。官方部分选项有特定客户端/Pro 版本前提；本次可靠基线是 stock TCP NAT 测试、直连尝试、TCP relay。新传输能力需客户端与服务器双方实际协商和真机验证，不冒充已开启。
 
-## 验证边界
+## 旧部署验证边界
+
+本节的协议、API、PostgreSQL 和生产探测记录仅对应旧包。不得将其报告为 CortenDesk 1.24.0 / Server 1.5.1 的检查、部署或真机成功；新方案的验证分层及待办见新架构文档。
 
 专项 check：`nix build .#checks.x86_64-linux.rustdesk-cluster-test --no-link -L`。协议测试使用三个节点实际配置的 forapi 包，不以官方旧包代替。包含真实 Ed25519 签名、公私不匹配拒绝、已有身份不变、真实 hbbs UDP 注册，以及 hbbr 拒绝错误 key、认证后二进制双向转发。API smoke 使用固定发布二进制和临时 PostgreSQL，验证普通数据库所有者权限、原生建表、账户和 JSON/布尔/时间数据跨重启保持、自动 ID 序列以及 HTTP 200；不再保留一次性 SQLite 迁移测试。WebSocket 仅在本地协议测试时使用，生产未对外暴露。
 

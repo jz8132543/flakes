@@ -38,71 +38,349 @@ let
   regionNames = lib.unique (lib.concatMap getNodeRegions cfg.nodes);
 
   publicServer = server: if lib.hasInfix "." server then server else "${server}.${domain}";
+  nodeServerName =
+    node: if (node.serverName or null) == null then cfg.serverName else node.serverName;
+  formatFactor =
+    factor:
+    let
+      text = toString factor;
+      strip =
+        value:
+        if lib.hasInfix "." value && lib.hasSuffix "0" value then
+          strip (lib.removeSuffix "0" value)
+        else
+          value;
+      stripped = if lib.hasInfix "e" text then text else strip text;
+    in
+    if lib.hasSuffix "." stripped then lib.removeSuffix "." stripped else stripped;
 
-  # 公网直连节点（VLESS Reality 或 Shadowsocks）
+  ingressVariants =
+    node:
+    if !(node.entryBalance or false) then
+      [
+        (
+          node
+          // {
+            ingressPath = null;
+            ingressWeight = 1;
+            ingressSmartFactor = null;
+          }
+        )
+      ]
+    else
+      map (
+        path:
+        node
+        // {
+          name = "${node.name}-${path.name}";
+          inherit (path) server;
+          ingressPath = path.name;
+          ingressWeight = path.weight or 1;
+          ingressSmartFactor = path.smartFactor or null;
+          ingressIpFamily = path.ipFamily or "ipv4";
+          entryBalance = false;
+        }
+      ) (cfg.entryBalancePaths or [ ]);
+
+  transportVariants =
+    node:
+    let
+      nodeType = node.type or "vless";
+      transports =
+        if nodeType == "hysteria2" then
+          [ "udp" ]
+        else if nodeType == "ss" then
+          [ "tcp" ]
+        else
+          (if (node.transports or null) == null then cfg.transports else node.transports);
+      families =
+        if node.ingressPath != null then
+          [ null ]
+        else
+          (node.ipFamilies or [
+            "ipv4"
+            "ipv6"
+          ]
+          );
+    in
+    lib.concatMap (
+      transport:
+      map (
+        family:
+        node
+        // {
+          name =
+            if node.ingressPath != null then
+              "${node.name}-${transport}-leaf"
+            else
+              "${node.name}-${transport}-${family}";
+          clientTransport = transport;
+          ipFamilyVariant = if node.ingressPath != null then node.ingressIpFamily else family;
+        }
+      ) families
+    ) transports;
+
+  expandedNodes = lib.concatMap (
+    node: lib.concatMap transportVariants (ingressVariants node)
+  ) cfg.nodes;
+
+  mkLoadBalanceGroup = name: proxies: {
+    inherit name proxies;
+    type = "load-balance";
+    strategy = "round-robin";
+    url = cfg.healthCheckUrl;
+    interval = 300;
+    hidden = true;
+    visibility = "intermediate";
+  };
+
+  mkSmartGroup =
+    name: members: factors: hidden:
+    let
+      priority = lib.concatStringsSep ";" (
+        map (member: "${member}:${formatFactor factors.${member}}") members
+      );
+    in
+    {
+      inherit name;
+      proxies = members;
+      type = cfg.smartGroupType;
+      url = cfg.healthCheckUrl;
+      interval = 30;
+      tolerance = 20;
+      inherit hidden;
+      visibility = if hidden then "intermediate" else "primary";
+      _mihomoSmartPolicyPriority = priority;
+    }
+    // lib.optionalAttrs (cfg.smartGroupType == "smart") {
+      prefer-asn = cfg.smartLearning.preferASN;
+      uselightgbm = cfg.smartLearning.useLightGBM;
+      policy-priority = priority;
+    };
+
+  transportGroupName =
+    node: ingressPath: transport:
+    if ingressPath == null then
+      "${node.name}-${transport}"
+    else
+      "${node.name}-${ingressPath}-${transport}";
+
+  nodeTransportGroups =
+    node:
+    let
+      leaves = lib.concatMap transportVariants (ingressVariants node);
+      transports = lib.unique (map (variant: variant.clientTransport) leaves);
+      direct = !(node.entryBalance or false);
+      ingressPaths = lib.unique (
+        map (variant: variant.ingressPath) (lib.filter (variant: variant.ingressPath != null) leaves)
+      );
+      groupFor =
+        ingressPath: transport:
+        let
+          groupName = transportGroupName node ingressPath transport;
+          members = map (variant: variant.name) (
+            lib.filter (
+              variant:
+              variant.clientTransport == transport
+              && (if ingressPath == null then variant.ingressPath == null else variant.ingressPath == ingressPath)
+            ) leaves
+          );
+        in
+        mkSmartGroup groupName members (lib.genAttrs members (_: 1.0)) true;
+      ingressGroup =
+        ingressPath:
+        let
+          members = map (transport: transportGroupName node ingressPath transport) transports;
+          factors = lib.genAttrs members (
+            member:
+            let
+              transport = lib.removePrefix "${node.name}-${ingressPath}-" member;
+            in
+            cfg.transportWeights.${transport}
+          );
+        in
+        mkSmartGroup "${node.name}-${ingressPath}" members factors true;
+      logicalMembers =
+        if direct then
+          map (transport: transportGroupName node null transport) transports
+        else
+          map (path: "${node.name}-${path}") ingressPaths;
+      fairMembers = map (transport: transportGroupName node null transport) transports;
+      logicalFactors = lib.genAttrs logicalMembers (
+        member:
+        if direct then
+          let
+            transport = lib.removePrefix "${node.name}-" member;
+          in
+          cfg.transportWeights.${transport}
+        else
+          let
+            pathName = lib.removePrefix "${node.name}-" member;
+            path = lib.findFirst (entry: entry.name == pathName) null cfg.entryBalancePaths;
+          in
+          (if path == null then 1.0 else (path.weight or 1))
+          * (
+            if path == null || !(path ? smartFactor) || path.smartFactor == null then 1.0 else path.smartFactor
+          )
+      );
+      transportFairGroups = map (
+        transport:
+        let
+          groupName = transportGroupName node null transport;
+          leavesForTransport = map (variant: variant.name) (
+            lib.filter (variant: variant.clientTransport == transport) leaves
+          );
+        in
+        mkLoadBalanceGroup "${groupName}-FAIR" leavesForTransport
+      ) transports;
+      autoGroup = {
+        name = "${node.name}-AUTO";
+        type = "url-test";
+        hidden = true;
+        visibility = "intermediate";
+        url = cfg.healthCheckUrl;
+        interval = 300;
+        tolerance = 20;
+        proxies = map (variant: variant.name) leaves;
+      };
+    in
+    if direct then
+      (map (groupFor null) transports)
+      ++ [
+        (mkSmartGroup node.name logicalMembers logicalFactors true)
+        (
+          (mkLoadBalanceGroup "${node.name}-FAIR" fairMembers)
+          // {
+            hidden = true;
+            visibility = "intermediate";
+          }
+        )
+      ]
+      ++ transportFairGroups
+      ++ [ autoGroup ]
+    else
+      lib.concatMap (path: map (groupFor path) transports ++ [ (ingressGroup path) ]) ingressPaths
+      ++ (map (
+        transport:
+        mkLoadBalanceGroup (transportGroupName node null transport) (
+          map (path: transportGroupName node path transport) ingressPaths
+        )
+      ) transports)
+      ++ [
+        (mkSmartGroup node.name logicalMembers logicalFactors true)
+        (
+          (mkLoadBalanceGroup "${node.name}-FAIR" fairMembers)
+          // {
+            hidden = true;
+            visibility = "intermediate";
+          }
+        )
+      ]
+      ++ transportFairGroups
+      ++ [ autoGroup ];
+
+  generatedNodeGroups = lib.concatMap nodeTransportGroups cfg.nodes;
+
+  # Expand each logical server into VLESS/XHTTP and Hysteria2/QUIC leaves.
   mkPublicNode =
     node:
     let
       server = publicServer node.server;
-      nodeType = node.type or "vless";
-    in
-    if nodeType == "ss" then
-      {
-        inherit (node) name port;
-        type = "ss";
-        inherit server;
-        cipher = node.cipher or "2022-blake3-aes-128-gcm";
-        password = if node.password != null then node.password else config.sops.placeholder."xray/uuid";
-        udp = true;
-      }
-    else
-      {
+      serverName = nodeServerName node;
+      nodeType = if node.clientTransport == "udp" then "hysteria2" else node.type or "vless";
+      addressFamily = node.ipFamilyVariant or null;
+      vlessBase = {
         inherit (node) name port;
         type = "vless";
         inherit server;
         uuid = config.sops.placeholder."xray/uuid";
         network = cfg.transport;
         tls = true;
-        udp = true;
-        servername = cfg.serverName;
+        udp = false;
+        servername = serverName;
         reality-opts = {
           public-key = config.sops.placeholder."xray/public_key";
           short-id = config.sops.placeholder."xray/short_id";
           support-x25519mlkem768 = true;
         };
         client-fingerprint = "chrome";
+      };
+      xhttpOptions = {
+        path = node.xhttpPath or cfg.xhttpPath;
+        host = serverName;
+        mode = cfg.xhttpMode;
+        x-padding-bytes = cfg.xhttpExtra.xPaddingBytes;
+        x-padding-obfs-mode =
+          if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
+        x-padding-placement = cfg.xhttpExtra.xPaddingPlacement;
+        x-padding-header = cfg.xhttpExtra.xPaddingHeader;
+        x-padding-method = cfg.xhttpExtra.xPaddingMethod;
+        reuse-settings = {
+          max-connections = cfg.xhttpXmux.maxConnections;
+          h-max-request-times = cfg.xhttpXmux.hMaxRequestTimes;
+          h-max-reusable-secs = cfg.xhttpXmux.hMaxReusableSecs;
+          h-keep-alive-period = cfg.xhttpXmux.hKeepAlivePeriod;
+        };
+        uplink-chunk-size = cfg.xhttpUplinkChunkSize;
+        sc-max-each-post-bytes = cfg.xhttpScMaxEachPostBytes;
+        sc-min-posts-interval-ms = cfg.xhttpScMinPostsIntervalMs;
+      };
+    in
+    if nodeType == "ss" then
+      {
+        inherit (node) name port;
+        inherit server;
+        type = "ss";
+        cipher = node.cipher or "2022-blake3-aes-128-gcm";
+        password = if node.password != null then node.password else config.sops.placeholder."xray/uuid";
+        udp = true;
       }
+      // lib.optionalAttrs (addressFamily != null) {
+        "ip-version" = addressFamily;
+      }
+    else if nodeType == "hysteria2" then
+      {
+        inherit (node) name port;
+        inherit server;
+        type = "hysteria2";
+        password = config.sops.placeholder."proxy/passwd";
+        sni = serverName;
+      }
+      // lib.optionalAttrs (addressFamily != null) {
+        "ip-version" = addressFamily;
+      }
+    else
+      vlessBase
       // lib.optionalAttrs (cfg.transport == "tcp") {
         flow = "xtls-rprx-vision";
       }
       // lib.optionalAttrs (cfg.transport == "xhttp") {
-        xhttp-opts = {
-          path = cfg.xhttpPath;
-          host = cfg.serverName;
-          mode = cfg.xhttpMode;
-          x-padding-bytes = cfg.xhttpExtra.xPaddingBytes;
-          x-padding-obfs-mode =
-            if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
-          x-padding-placement = cfg.xhttpExtra.xPaddingPlacement;
-          x-padding-header = cfg.xhttpExtra.xPaddingHeader;
-          x-padding-method = cfg.xhttpExtra.xPaddingMethod;
-          reuse-settings = {
-            max-connections = cfg.xhttpXmux.maxConnections;
-            h-max-request-times = cfg.xhttpXmux.hMaxRequestTimes;
-            h-max-reusable-secs = cfg.xhttpXmux.hMaxReusableSecs;
-            h-keep-alive-period = cfg.xhttpXmux.hKeepAlivePeriod;
-          };
-          # Packet-up batching/pacing, not packet-loss recovery; ignored by
-          # stream-one, which has no separate upload POSTs.
-          uplink-chunk-size = cfg.xhttpUplinkChunkSize;
-          sc-max-each-post-bytes = cfg.xhttpScMaxEachPostBytes;
-          sc-min-posts-interval-ms = cfg.xhttpScMinPostsIntervalMs;
-        };
+        xhttp-opts = xhttpOptions;
+      }
+      // lib.optionalAttrs (addressFamily != null) {
+        "ip-version" = addressFamily;
       };
 
-  publicNodes = map mkPublicNode cfg.nodes;
-
-  publicNodeNames = map (n: n.name) publicNodes;
+  publicNodes = map mkPublicNode expandedNodes;
+  summaryGroupNames = lib.unique (
+    lib.filter (name: name != null) (map (node: node.summaryGroup or null) cfg.nodes)
+  );
+  summaryGroupMembers =
+    name: map (node: node.name) (lib.filter (node: (node.summaryGroup or null) == name) cfg.nodes);
+  publicNodeNames =
+    map (node: node.name) (lib.filter (node: (node.summaryGroup or null) == null) cfg.nodes)
+    ++ summaryGroupNames;
+  regionNodeNames =
+    region:
+    map (node: node.name) (lib.filter (node: builtins.elem region (getNodeRegions node)) cfg.nodes);
+  summaryGroupDefs = map (
+    name:
+    mkSchedulableGroup {
+      inherit name;
+      groupType = "smart";
+      proxies = summaryGroupMembers name;
+    }
+  ) summaryGroupNames;
 
   # 区域策略组：针对每个 Region 生成 <REGION>
   # 始终使用 url-test：主文档必须保持上游 mihomo 可解析。smart 类型只在
@@ -112,9 +390,7 @@ let
     mkSchedulableGroup {
       name = region;
       groupType = "url-test";
-      proxies = map (node: node.name) (
-        lib.filter (node: builtins.elem region (getNodeRegions node)) cfg.nodes
-      );
+      proxies = regionNodeNames region;
     };
 
   publicRegionGroups = lib.filter (g: g.proxies != [ ]) (map mkPublicRegionGroup regionNames);
@@ -152,7 +428,7 @@ let
             else if g == "PUBLIC-ONLY" then
               publicNodeNames
             else if builtins.elem g regionNames then
-              map (n: n.name) (lib.filter (n: builtins.elem g (getNodeRegions n)) cfg.nodes)
+              regionNodeNames g
             else
               [ g ]
           ) resolvedGroupNames
@@ -176,14 +452,30 @@ let
       null
     else
       {
-        inherit (g)
-          name
-          type
-          url
-          interval
-          tolerance
-          ;
+        inherit (g) name type;
         proxies = resolvedProxies;
+      }
+      //
+        lib.optionalAttrs
+          (builtins.elem g.type [
+            "url-test"
+            "fallback"
+            "load-balance"
+          ])
+          {
+            inherit (g) url interval;
+          }
+      //
+        lib.optionalAttrs
+          (builtins.elem g.type [
+            "url-test"
+            "load-balance"
+          ])
+          {
+            inherit (g) tolerance;
+          }
+      // lib.optionalAttrs (g.type == "load-balance") {
+        inherit (g) strategy;
       }
       // lib.optionalAttrs (g.type == "smart") {
         # 仅当组内至少一个节点声明了系数时才下发该键。
@@ -264,6 +556,30 @@ let
     }
   ];
 
+  proxyGroupDefs = [
+    {
+      name = "GLOBAL";
+      type = "select";
+      proxies = [
+        "PROXY"
+        "ALL"
+      ]
+      ++ (map (g: g.name) userGroupDefs)
+      ++ allRegionGroupNames
+      ++ [ "DIRECT" ];
+    }
+    {
+      name = "PROXY";
+      type = "select";
+      proxies = [ "ALL" ] ++ (map (g: g.name) userGroupDefs) ++ allRegionGroupNames;
+    }
+  ]
+  ++ generatedNodeGroups
+  ++ summaryGroupDefs
+  ++ userGroupDefs
+  ++ summaryGroups
+  ++ publicRegionGroups;
+
   mihomoConfig = {
     mixed-port = 7890;
     mode = "Rule";
@@ -289,34 +605,17 @@ let
 
     proxies = publicNodes;
 
-    proxy-groups = [
-      # GLOBAL 全局组：用于 Mihomo 切换到全局模式（Global）时的统一出口，默认遵循 PROXY
-      {
-        name = "GLOBAL";
-        type = "select";
-        proxies = [
-          "PROXY"
-          "ALL"
-        ]
-        ++ (map (g: g.name) userGroupDefs)
-        ++ allRegionGroupNames
-        ++ [ "DIRECT" ];
+    # Ordinary Mihomo does not know the mihomo-smart-only internal priority marker.
+    proxy-groups = map (
+      group:
+      lib.removeAttrs group [
+        "_mihomoSmartPolicyPriority"
+        "visibility"
+      ]
+      // lib.optionalAttrs ((group.visibility or null) == "intermediate") {
+        hidden = true;
       }
-
-      # PROXY 规则代理主选择组：支持全部节点、自定义组与各地区组
-      {
-        name = "PROXY";
-        type = "select";
-        proxies = [
-          "ALL"
-        ]
-        ++ (map (g: g.name) userGroupDefs)
-        ++ allRegionGroupNames;
-      }
-    ]
-    ++ userGroupDefs
-    ++ summaryGroups
-    ++ publicRegionGroups;
+    ) proxyGroupDefs;
 
     rules = [
       # 绕过本机的 microsocks / sing-box 代理，防止循环或被 mihomo 捕获导致 IP 变成节点 IP
@@ -582,13 +881,55 @@ let
         cp "${source}" "$out"
       '';
 
+  mihomoMainConfig = mihomoConfig // {
+    proxy-groups = map (
+      group:
+      let
+        groupWithVisibility =
+          lib.removeAttrs group [ "visibility" ]
+          // lib.optionalAttrs ((group.visibility or null) == "intermediate") {
+            hidden = true;
+          };
+      in
+      if (group.type or "") == "smart" then
+        (lib.removeAttrs groupWithVisibility [
+          "policy-priority"
+          "prefer-asn"
+          "uselightgbm"
+          "collectdata"
+        ])
+        // {
+          type = "url-test";
+        }
+      else
+        groupWithVisibility
+    ) mihomoConfig.proxy-groups;
+  };
+
   mihomoYamlFile = validateMihomoYaml "mihomo.yaml" pkgs.mihomo (
-    yamlFormat.generate "mihomo.yaml" mihomoConfig
+    yamlFormat.generate "mihomo.yaml" mihomoMainConfig
   );
 
   # meow-rs accepts the Mihomo document shape but explicitly ignores several
   # upstream-only fields. Keep its feed separate and only emit supported keys.
   meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
+    inherit (mihomoConfig) proxies;
+    proxy-groups = map (
+      group:
+      if (group.type or "") == "smart" then
+        (removeAttrs group [
+          "policy-priority"
+          "prefer-asn"
+          "uselightgbm"
+          "collectdata"
+          "hidden"
+        ])
+        // {
+          type = "url-test";
+        }
+      else
+        group
+    ) mihomoConfig.proxy-groups;
     tun = removeAttrs mihomoConfig.tun [
       "auto-redirect"
       "auto-detect-interface"
@@ -648,27 +989,39 @@ let
       # 否则普通内核会因 `unsupported type: smart` 直接拒绝启动。
       # 这里只把 url-test 组升级为 smart；用户已显式声明的 smart 组原样保留，
       # 其 policy-priority / prefer-asn / uselightgbm 已在 mkUserGroup 中生成。
-      proxy-groups =
-        if cfg.smartGroupType == "smart" then
-          map (
-            g:
-            if (g.type or "") == "url-test" then
-              g
-              // {
-                type = "smart";
-                prefer-asn = cfg.smartLearning.preferASN;
-                uselightgbm = cfg.smartLearning.useLightGBM;
-              }
-              // lib.optionalAttrs cfg.smartLearning.collectData { collectdata = true; }
-              # 升级后补上系数：mkPolicyPriority 需要组成员名。
-              // lib.optionalAttrs ((mkPolicyPriority (g.proxies or [ ])) != "") {
-                policy-priority = mkPolicyPriority (g.proxies or [ ]);
-              }
-            else
-              g
-          ) mihomoConfig.proxy-groups
+      proxy-groups = map (
+        rawGroup:
+        let
+          internalPriority = rawGroup._mihomoSmartPolicyPriority or "";
+          group = lib.removeAttrs rawGroup [ "_mihomoSmartPolicyPriority" ];
+          groupWithVisibility =
+            lib.removeAttrs group [ "visibility" ]
+            // lib.optionalAttrs ((group.visibility or null) == "intermediate") {
+              hidden = true;
+            };
+        in
+        if internalPriority != "" then
+          groupWithVisibility
+          // {
+            type = "smart";
+            prefer-asn = cfg.smartLearning.preferASN;
+            uselightgbm = cfg.smartLearning.useLightGBM;
+            policy-priority = internalPriority;
+          }
+        else if cfg.smartGroupType == "smart" && (group.type or "") == "url-test" then
+          groupWithVisibility
+          // {
+            type = "smart";
+            prefer-asn = cfg.smartLearning.preferASN;
+            uselightgbm = cfg.smartLearning.useLightGBM;
+          }
+          // lib.optionalAttrs cfg.smartLearning.collectData { collectdata = true; }
+          // lib.optionalAttrs ((mkPolicyPriority (group.proxies or [ ])) != "") {
+            policy-priority = mkPolicyPriority (group.proxies or [ ]);
+          }
         else
-          mihomoConfig.proxy-groups;
+          groupWithVisibility
+      ) proxyGroupDefs;
     }
     // lib.optionalAttrs cfg.smartLearning.enable {
       # ── mihomo-smart 自动学习（在线学习 + 官方预训练模型）──────────────
@@ -727,6 +1080,7 @@ let
       node:
       let
         server = publicServer node.server;
+        serverName = nodeServerName node;
         safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
         xhttpExtra = cfg.xhttpExtra // {
           xPaddingObfsMode =
@@ -734,7 +1088,7 @@ let
         };
         transportQuery =
           if cfg.transport == "xhttp" then
-            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL cfg.serverName}&mode=${cfg.xhttpMode}&extra=${
+            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${
               lib.escapeURL (
                 # Keep share links to the interoperable padding fields; stream-one
                 # does not use the XMUX or packet-up tuning options.
@@ -746,10 +1100,10 @@ let
       in
       "vless://${
         config.sops.placeholder."xray/uuid"
-      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL cfg.serverName}&fp=chrome&${transportQuery}&pbk=${
+      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
         config.sops.placeholder."xray/public_key"
       }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
-    ) (lib.filter (node: node.type == "vless") cfg.nodes)
+    ) (lib.filter (node: node.type == "vless") expandedNodes)
   );
 
   # honk accepts XHTTP share links, but rejects Xray/Mihomo-specific padding
@@ -759,6 +1113,7 @@ let
       node:
       let
         server = publicServer node.server;
+        serverName = nodeServerName node;
         safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
         honkExtra = {
           xPaddingBytes = cfg.xhttpExtra.xPaddingBytes;
@@ -767,16 +1122,16 @@ let
         };
         transportQuery =
           if cfg.transport == "xhttp" then
-            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL cfg.serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON honkExtra)}"
+            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON honkExtra)}"
           else
             "type=tcp&flow=xtls-rprx-vision";
       in
       "vless://${
         config.sops.placeholder."xray/uuid"
-      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL cfg.serverName}&fp=chrome&${transportQuery}&pbk=${
+      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
         config.sops.placeholder."xray/public_key"
       }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
-    ) (lib.filter (node: node.type == "vless") cfg.nodes)
+    ) (lib.filter (node: node.type == "vless") expandedNodes)
   );
 in
 {
@@ -924,7 +1279,7 @@ in
         options = {
           maxConnections = lib.mkOption {
             type = lib.types.str;
-            default = "3-4";
+            default = "8-8";
             description = "Target HTTP connection pool size range; balances loss isolation with low-memory client/server costs. Do not also set maxConcurrency.";
           };
           hMaxRequestTimes = lib.mkOption {
@@ -972,6 +1327,29 @@ in
       description = "URL used by URL-test and load-balance groups.";
     };
 
+    transports = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.enum [
+          "tcp"
+          "udp"
+        ]
+      );
+      default = [
+        "tcp"
+        "udp"
+      ];
+      description = "Transports generated for VLESS nodes. UDP uses the server's Hysteria2 listener.";
+    };
+
+    transportWeights = lib.mkOption {
+      type = lib.types.attrsOf lib.types.float;
+      default = {
+        tcp = 1.2;
+        udp = 1.0;
+      };
+      description = "mihomo-smart initial ranking factors; actual connection scheduling remains smart-group adaptive, not fixed bandwidth reservation.";
+    };
+
     nodes = lib.mkOption {
       type = lib.types.listOf (
         lib.types.submodule (
@@ -982,11 +1360,48 @@ in
                 type = lib.types.str;
                 description = "Server hostname (e.g. fra0) or FQDN (e.g. cu.dora.im)";
               };
+              serverName = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Per-node TLS SNI override; defaults to services.subscriptionPublisher.serverName.";
+              };
+              summaryGroup = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Optional generic summary group; ALL contains this group instead of the individual node.";
+              };
+              entryBalance = lib.mkEnableOption "Expand this logical node into fixed ingress variants and a round-robin group";
+              transports = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.listOf (
+                    lib.types.enum [
+                      "tcp"
+                      "udp"
+                    ]
+                  )
+                );
+                default = null;
+                description = "Per-node TCP/UDP transports; null uses the publisher-wide list.";
+              };
+              ipFamilies = lib.mkOption {
+                type = lib.types.listOf (
+                  lib.types.enum [
+                    "ipv4"
+                    "ipv6"
+                  ]
+                );
+                default = [
+                  "ipv4"
+                  "ipv6"
+                ];
+                description = "Direct endpoint address families generated as separate Mihomo outbound variants.";
+              };
               port = lib.mkOption { type = lib.types.port; };
               type = lib.mkOption {
                 type = lib.types.enum [
                   "vless"
                   "ss"
+                  "hysteria2"
                 ];
                 default = "vless";
                 description = "Public proxy protocol";
@@ -1027,6 +1442,42 @@ in
       description = "Node definitions to publish.";
     };
 
+    entryBalancePaths = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              description = "Stable suffix used in the generated proxy variant name.";
+            };
+            server = lib.mkOption {
+              type = lib.types.str;
+              description = "Fixed hostname/address for one client ingress path.";
+            };
+            ipFamily = lib.mkOption {
+              type = lib.types.enum [
+                "ipv4"
+                "ipv6"
+              ];
+              description = "Address family of the fixed ingress endpoint.";
+            };
+            weight = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 1;
+              description = "Relative smart policy preference for this ingress group.";
+            };
+            smartFactor = lib.mkOption {
+              type = lib.types.nullOr lib.types.float;
+              default = null;
+              description = "Optional extra mihomo-smart priority factor for this path.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      description = "Client-side ingress endpoints expanded for logical nodes with entryBalance enabled.";
+    };
+
     groups = lib.mkOption {
       type = lib.types.listOf (
         lib.types.submodule (
@@ -1046,6 +1497,15 @@ in
                 ];
                 default = "url-test";
                 description = "策略组类型，默认 url-test；smart 为 mihomo-smart 专属";
+              };
+              strategy = lib.mkOption {
+                type = lib.types.enum [
+                  "round-robin"
+                  "consistent-hashing"
+                  "sticky-sessions"
+                ];
+                default = "round-robin";
+                description = "Mihomo load-balance strategy.";
               };
               url = lib.mkOption {
                 type = lib.types.str;
@@ -1105,6 +1565,23 @@ in
       {
         assertion = lib.hasPrefix "/" cfg.xhttpPath;
         message = "services.subscriptionPublisher.xhttpPath must begin with /";
+      }
+      {
+        assertion =
+          !(lib.any (node: node.entryBalance or false) cfg.nodes)
+          || builtins.length (cfg.entryBalancePaths or [ ]) >= 2;
+        message = "entry-balanced nodes require at least two subscriptionPublisher.entryBalancePaths.";
+      }
+      {
+        assertion =
+          builtins.length (lib.unique (map (path: path.name) (cfg.entryBalancePaths or [ ])))
+          == builtins.length (cfg.entryBalancePaths or [ ]);
+        message = "subscriptionPublisher.entryBalancePaths names must be unique.";
+      }
+      {
+        assertion =
+          builtins.length (lib.unique (map (node: node.name) cfg.nodes)) == builtins.length cfg.nodes;
+        message = "subscriptionPublisher node names must be unique.";
       }
     ];
 

@@ -28,8 +28,8 @@
         key_env = "HERMES_LOCAL_API_KEY";
         models = [ "llama-cpp" ];
       };
-      providers.new-api = {
-        name = "New-API";
+      providers.gateway = {
+        name = "Remote Gateway";
         api = "https://api.dora.im/v1";
         key_env = "OPENAI_API_KEY";
         models = [ ];

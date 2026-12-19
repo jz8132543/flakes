@@ -5,47 +5,30 @@
   config,
   ...
 }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
 {
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.minimal
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
+    ]
+    ++ server.tuning
+    ++ [
+      nixosModules.nextcloud.talk-edge
       # nixosModules.optimize.infini
       # nixosModules.services.derp
-      nixosModules.services.haproxy-proxy
-      nixosModules.nextcloud.talk-edge
-      nixosModules.services.livekit.all
-      ../../modules/services/livekit-suite/infrastructure.nix
-      nixosModules.services.rustdesk.relay
+      nixosModules.services.haproxy-proxy.relay
+      nixosModules.services.cortendesk.relay
     ];
 
-  optimize.brutal.target = "!cn";
+  optimize.brutal.enable = false;
   services.tailscalePeerRelay = {
     port = config.ports.tailscale-peer-relay-cu;
   };
-  services.livekitSuite = {
-    redis.enable = false;
-    web.enable = false;
-    _meta = {
-      domain = "livekit-cu.dora.im";
-      httpsPort = config.environment.altHTTPS;
-      turnDomain = "livekit-turn-cu.dora.im";
-      publicIpv6 = "2408:8207:25b1:2701:6666:16:3efc:9adf";
-      privateAddress = "cu.ts";
-      region = "cn";
-      latitude = 35.0;
-      longitude = 105.0;
-    };
-  };
-  services.rustdesk-server.cluster = {
-    relayPort = config.ports.rustdesk-relay-cu;
-  };
-
   services.nextcloud-talk-edge = {
     # cu 拥有独立公网 IPv6 地址，仅启用 IPv6 模式（拓扑参数继承自 data.nix）
     enable = true;
@@ -56,43 +39,96 @@
   boot.loader.grub.devices = lib.mkForce [ "nodev" ];
 
   # Public TCP/UDP 50560-50569 mapping plan:
-  # 50560: SSH management; 50561-50564: kernel-relay forwards to regional
-  # services; 50566: RustDesk hbbr (public relay -> local TCP 21117);
-  # 50567: EasyTier bootstrap (WS/QUIC); 50568: DN42 NAT-T;
+  # 50560: SSH management; 50561-50564: per-region TCP/UDP relays;
+  # 50566: reserved/unused; 50567: EasyTier bootstrap; 50568: DN42 NAT-T;
   # 50569: alternate HTTPS; UDP 50565: Tailscale peer relay.
   # Keep each provider-mapped port assigned to exactly one service.
-  services.kernel-relay = {
-    enable = true;
-    dnsInterval = "3min";
-    # enableFlowtable = true;
-    ipFamily = "ipv4";
-    haproxy.stats = {
-      enable = true;
-      port = 8404; # 仅在 Tailscale 内网 (http://cu.ts:8404) 可访问，不占用公网端口
-    };
-    mappings = [
+  services.kernel-relay = lib.mkMerge [
+    {
+      tcpFamily = "best"; # Default for TCP mappings without balancing; UDP remains IPv4.
+      raceIPv6Sources = map (a: a.address) config.networking.interfaces.eth0.ipv6.addresses;
+      tcpBalancePaths = [
+        {
+          name = "unicom-v4";
+          ipFamily = "ipv4";
+          sourceAddress = "10.105.0.56";
+        }
+        {
+          name = "unicom-v6";
+          ipFamily = "ipv6";
+          sourceAddress = "2408:8207:25b1:2701:6666:16:3efc:9adf";
+        }
+        {
+          name = "mobile-v6";
+          ipFamily = "ipv6";
+          sourceAddress = "2409:8a00:272a:2361:6666:16:3efc:9adf";
+        }
+      ];
+      udpStreamRelay = {
+        enable = true;
+        routes = [
+          {
+            name = "hysteria_fra0";
+            listenPort = 50561;
+            remoteAddr = "fra0.dora.im";
+            remotePort = 8555;
+          }
+          {
+            name = "hysteria_fra1";
+            listenPort = 50562;
+            remoteAddr = "fra1.dora.im";
+            remotePort = 8555;
+          }
+          {
+            name = "hysteria_fra0_via_fra1";
+            listenPort = 50563;
+            remoteAddr = "fra1.dora.im";
+            remotePort = 8554;
+          }
+          {
+            name = "hysteria_sjc2";
+            listenPort = 50564;
+            remoteAddr = "sjc2.dora.im";
+            remotePort = 8555;
+          }
+        ];
+      };
+      dualStackListen = true;
+      segmentMetrics = true;
+    }
+    (server.kernelRelay [
       {
         listenPort = 50561;
         remoteAddr = "fra0.dora.im";
         remotePort = 8555;
+        tcpLoadBalance = "roundrobin";
+        protocol = "tcp";
       }
       {
         listenPort = 50562;
         remoteAddr = "fra1.dora.im";
         remotePort = 8555;
+        tcpLoadBalance = "roundrobin";
+        protocol = "tcp";
       }
       {
         listenPort = 50563;
         remoteAddr = "fra1.dora.im";
         remotePort = 8554;
+        tcpLoadBalance = "roundrobin";
+        protocol = "tcp";
       }
       {
         listenPort = 50564;
         remoteAddr = "sjc2.dora.im";
         remotePort = 8555;
+        tcpFamily = "ipv4";
+        tcpLoadBalance = "roundrobin";
+        tcpBalancePathNames = [ "unicom-v4" ];
+        protocol = "tcp";
       }
-    ];
-  };
+    ])
+  ];
 
   services.openssh.ports = [
     config.ports.ssh
@@ -110,9 +146,7 @@
     ];
     protocols = {
       ws.port = 50567;
-      # wss.bootstrapPort = 50566;
       quic.port = 50567;
-      # quic.bootstrapPort = 50566;
     };
   };
   # ports.derp-stun = lib.mkForce 50568;
@@ -137,13 +171,11 @@
   };
 
   # Provider-mapped 50560-50569 TCP/UDP allocation:
-  # 50560 SSH management, 50561-50564 regional kernel-relay forwards,
-  # 50566 RustDesk hbbr (nft redirects to local 21117), 50567 EasyTier
-  # bootstrap, 50568 DN42 NAT-T, 50569 alternate HTTPS, and UDP 50565
-  # Tailscale peer relay. Keep these
-  # assignments unique; RustDesk clients use cu.dora.im:50566 (IPv4 capable).
-  networking.firewall.allowedTCPPorts = lib.range 50560 50569;
-  networking.firewall.allowedUDPPorts = lib.range 50560 50569;
+  # 50560 SSH management, 50561-50564 regional relays, 50566 reserved/unused,
+  # 50567 EasyTier bootstrap, 50568 DN42 NAT-T,
+  # 50569 shared HTTPS/WSS, and UDP 50565 Tailscale peer relay.
+  networking.firewall.allowedTCPPorts = lib.remove 50566 (lib.range 50560 50569);
+  networking.firewall.allowedUDPPorts = lib.remove 50566 (lib.range 50560 50569);
   environment.networkTune = {
     enable = true;
     bandwidth = 1000; # Mbps 单向

@@ -5,7 +5,7 @@
 #
 # 功能：
 #   1. 将本地 degoog 搜索引擎封装为标准 MCP (Model Context Protocol) 工具
-#   2. 暴露 Streamable HTTP / SSE MCP 端点供 IBM ContextForge 聚合
+#   2. 暴露 Streamable HTTP / SSE MCP 端点供本地 MCP 客户端调用
 #   3. 提供通用 OpenAPI 3.0 Schema 兼容客户端
 # ─────────────────────────────────────────────────────────────────────────────
 {

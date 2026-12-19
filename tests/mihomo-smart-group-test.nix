@@ -9,6 +9,7 @@ let
         networking.domain = "example.test";
         ports.ssh = 1022;
         users.users.mihomo.uid = 998;
+        sops.placeholder."proxy/passwd" = "@proxy/passwd@";
         services = {
           mihomo = {
             enable = true;
@@ -38,6 +39,16 @@ let
             };
             serverName = "example.test";
             transport = "xhttp";
+            transports =
+              publisher.transports or [
+                "tcp"
+                "udp"
+              ];
+            transportWeights =
+              publisher.transportWeights or {
+                tcp = 1.2;
+                udp = 1.0;
+              };
             xhttpPath = "/speedtest";
             xhttpMode = "stream-one";
             xhttpExtra = {
@@ -48,7 +59,7 @@ let
               xPaddingMethod = "repeat-x";
             };
             xhttpXmux = {
-              maxConnections = "3-4";
+              maxConnections = "8-8";
               hMaxRequestTimes = "1800-3000";
               hMaxReusableSecs = "1800-3000";
               hKeepAlivePeriod = 30;
@@ -137,6 +148,86 @@ let
       }
     ];
   };
+  balancedIngress = mkSubscription {
+    smartGroupType = "smart";
+    entryBalancePaths = [
+      {
+        name = "cu-v4";
+        server = "cu.dora.im";
+        ipFamily = "ipv4";
+        weight = 2;
+        smartFactor = 1.35;
+      }
+      {
+        name = "cm-v4";
+        server = "cm.dora.im";
+        ipFamily = "ipv4";
+      }
+      {
+        name = "cuv6";
+        server = "cuv6.dora.im";
+        ipFamily = "ipv6";
+      }
+      {
+        name = "cmv6";
+        server = "cmv6.dora.im";
+        ipFamily = "ipv6";
+      }
+    ];
+    nodes = [
+      {
+        name = "fra0-cu";
+        server = "cu";
+        summaryGroup = "cu";
+        port = 50561;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
+        regions = [ "EU" ];
+        type = "vless";
+        smartFactor = null;
+      }
+      {
+        name = "fra0";
+        server = "fra0";
+        port = 8555;
+        regions = [ "EU" ];
+        type = "vless";
+        smartFactor = null;
+      }
+      {
+        name = "fra1-cu";
+        server = "cu";
+        summaryGroup = "cu";
+        port = 50562;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
+        regions = [ "EU" ];
+        type = "vless";
+        smartFactor = 1.1;
+      }
+    ];
+    groups = [ ];
+  };
+  balancedMihomo = balancedIngress.sops.templates."subscription/mihomo-smart.yaml".file;
+  balancedMeow = balancedIngress.sops.templates."subscription/meow.yaml".file;
+  balancedProxies = balancedMihomo.proxies;
+  balancedGroups = balancedMihomo.proxy-groups;
+  balancedIngressGroup = lib.lists.findFirst (group: group.name == "fra0-cu") null balancedGroups;
+  balancedCuGroup = lib.lists.findFirst (group: group.name == "cu") null balancedGroups;
+  balancedPathGroup = lib.lists.findFirst (group: group.name == "fra0-cu-cu-v4") null balancedGroups;
+  balancedTcpChild = lib.lists.findFirst (
+    group: group.name == "fra0-cu-cu-v4-tcp"
+  ) null balancedGroups;
+  balancedFairGroup = lib.lists.findFirst (group: group.name == "fra0-cu-FAIR") null balancedGroups;
+  balancedTcpProxy = lib.lists.findFirst (
+    proxy: proxy.name == "fra0-cu-cu-v4-tcp-leaf"
+  ) null balancedProxies;
+  balancedHy2Proxy = lib.lists.findFirst (
+    proxy: proxy.name == "fra0-cu-cu-v4-udp-leaf"
+  ) null balancedProxies;
+  balancedHy2MeowProxy = lib.lists.findFirst (
+    proxy: proxy.name == "fra0-cu-cu-v4-udp-leaf"
+  ) null balancedMeow.proxies;
 
   urlTestUserGroup = mkSubscription {
     inherit nodes;
@@ -301,5 +392,160 @@ in
       inherit (g) name;
       proxies = g.proxies or [ ];
     }) (smartGroups urlTest);
+  };
+
+  fourIngressTransportHierarchy = {
+    expected = {
+      proxyNames = [
+        "fra0-cu-cu-v4-tcp-leaf"
+        "fra0-cu-cu-v4-udp-leaf"
+        "fra0-cu-cm-v4-tcp-leaf"
+        "fra0-cu-cm-v4-udp-leaf"
+        "fra0-cu-cuv6-tcp-leaf"
+        "fra0-cu-cuv6-udp-leaf"
+        "fra0-cu-cmv6-tcp-leaf"
+        "fra0-cu-cmv6-udp-leaf"
+        "fra0-tcp-ipv4"
+        "fra0-tcp-ipv6"
+        "fra0-udp-ipv4"
+        "fra0-udp-ipv6"
+      ];
+      group = {
+        type = "smart";
+        hidden = true;
+        proxies = [
+          "fra0-cu-cu-v4"
+          "fra0-cu-cm-v4"
+          "fra0-cu-cuv6"
+          "fra0-cu-cmv6"
+        ];
+        policy-priority = "fra0-cu-cu-v4:2.7;fra0-cu-cm-v4:1;fra0-cu-cuv6:1;fra0-cu-cmv6:1";
+      };
+      pathGroup = {
+        type = "smart";
+        hidden = true;
+        proxies = [
+          "fra0-cu-cu-v4-tcp"
+          "fra0-cu-cu-v4-udp"
+        ];
+        policy-priority = "fra0-cu-cu-v4-tcp:1.2;fra0-cu-cu-v4-udp:1";
+      };
+      tcpChildHidden = true;
+      fairAlternativeHidden = true;
+      autoAlternativeHidden = true;
+      tcpLeaf = {
+        type = "vless";
+        name = "fra0-cu-cu-v4-tcp-leaf";
+        server = "cu.dora.im";
+        port = 50561;
+        ip-version = "ipv4";
+        servername = "speedtest.dora.im";
+        udp = false;
+      };
+      udpLeaf = {
+        type = "hysteria2";
+        name = "fra0-cu-cu-v4-udp-leaf";
+        server = "cu.dora.im";
+        port = 50561;
+        sni = "speedtest.dora.im";
+        ip-version = "ipv4";
+        password = "@proxy/passwd@";
+        hasBrutalBandwidthCap = false;
+      };
+      meowLogicalGroup = {
+        name = "fra0-cu";
+        type = "url-test";
+        proxies = [
+          "fra0-cu-cu-v4"
+          "fra0-cu-cm-v4"
+          "fra0-cu-cuv6"
+          "fra0-cu-cmv6"
+        ];
+      };
+      meowContainsHysteria2 = true;
+      cuGroup = {
+        name = "cu";
+        type = "smart";
+        proxies = [
+          "fra0-cu"
+          "fra1-cu"
+        ];
+      };
+      allContainsCuGroup = true;
+      allContainsLogicalNode = false;
+      allMembers = [
+        "fra0"
+        "cu"
+      ];
+      allGroupVisible = true;
+      euGroupContainsLogicalNode = true;
+    };
+    result = {
+      proxyNames = map (proxy: proxy.name) (
+        lib.filter (
+          proxy: lib.hasPrefix "fra0-cu-" proxy.name || lib.hasPrefix "fra0-" proxy.name
+        ) balancedProxies
+      );
+      group = {
+        inherit (balancedIngressGroup) type proxies;
+        inherit (balancedIngressGroup) policy-priority;
+        inherit (balancedIngressGroup) hidden;
+      };
+      pathGroup = {
+        inherit (balancedPathGroup) type proxies;
+        inherit (balancedPathGroup) policy-priority;
+        inherit (balancedPathGroup) hidden;
+      };
+      tcpChildHidden = balancedTcpChild.hidden;
+      fairAlternativeHidden = balancedFairGroup.hidden;
+      autoAlternativeHidden =
+        (lib.lists.findFirst (group: group.name == "fra0-cu-AUTO") null balancedGroups).hidden;
+      tcpLeaf = {
+        inherit (balancedTcpProxy)
+          type
+          name
+          server
+          port
+          ip-version
+          servername
+          udp
+          ;
+      };
+      udpLeaf = {
+        inherit (balancedHy2Proxy)
+          type
+          name
+          server
+          port
+          sni
+          ip-version
+          password
+          ;
+        hasBrutalBandwidthCap = balancedHy2Proxy ? up || balancedHy2Proxy ? down;
+      };
+      meowContainsHysteria2 = balancedHy2MeowProxy != null;
+      allContainsLogicalNode =
+        builtins.elem "fra0-cu"
+          (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
+      cuGroup = {
+        inherit (balancedCuGroup) name type proxies;
+      };
+      allContainsCuGroup =
+        builtins.elem "cu"
+          (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
+      allMembers = (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
+      allGroupVisible =
+        !((lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).hidden or false);
+      euGroupContainsLogicalNode =
+        builtins.elem "fra0-cu"
+          (lib.lists.findFirst (group: group.name == "EU") null balancedGroups).proxies;
+      meowLogicalGroup =
+        let
+          group = lib.lists.findFirst (item: item.name == "fra0-cu") null balancedMeow.proxy-groups;
+        in
+        {
+          inherit (group) name type proxies;
+        };
+    };
   };
 }

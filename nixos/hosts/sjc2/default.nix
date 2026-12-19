@@ -1,14 +1,17 @@
-{ nixosModules, ... }: {
+{ nixosModules, ... }:
+let
+  server = import ../../profiles/server.nix nixosModules;
+in
+{
   imports =
-    nixosModules.cloud.all
-    ++ nixosModules.users.tippy.all
+    server.base
+    ++ [ ./hardware-configuration.nix ]
+    ++ server.infiniEdge
     ++ [
-      ./hardware-configuration.nix
-      nixosModules.optimize.infini
-      nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
-      (import nixosModules.services.xray { core = "shoes"; })
+      (server.shoesFor [
+        "speedtest.dora.im"
+        "sjc2-cu.speedtest.dora.im"
+      ])
     ];
 
   environment.networkTune = {

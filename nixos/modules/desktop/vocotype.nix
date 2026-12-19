@@ -6,7 +6,7 @@
 }:
 let
   cfg = config.desktop.voiceInput;
-  framework = config.desktop.inputMethod.framework;
+  framework = config.i18n.inputMethod.type;
   # The unmodified IBus engine searches /usr/share/rime-data. Give only this
   # process an FHS view; do not create global /usr paths or patch its sources.
   ibusEnvironment = pkgs.buildFHSEnv {

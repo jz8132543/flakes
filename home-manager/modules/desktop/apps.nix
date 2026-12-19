@@ -189,6 +189,7 @@ in
       # nur.repos.fym998.wpsoffice-cn-fcitx
       # nur.repos.xddxdd.baidupcs-go
       # nur.repos.xddxdd.wechat-uos
+      nur.repos.xddxdd.qqmusic
       remmina
       element-desktop
       linux-wifi-hotspot
@@ -418,10 +419,10 @@ in
     };
   };
 
-  # Set Chrome environment variables for Playwright/browser integration
+  # Keep Chrome-compatible executable variables for Playwright/browser integration.
   home.sessionVariables = {
-    CHROME_BIN = "${pkgs.google-chrome}/bin/google-chrome-stable";
-    CHROME_PATH = "${pkgs.google-chrome}/bin/google-chrome-stable";
+    CHROME_BIN = lib.getExe pkgs.chromium;
+    CHROME_PATH = lib.getExe pkgs.chromium;
   };
   home.global-persistence = {
     directories = [
