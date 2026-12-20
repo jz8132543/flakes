@@ -6,11 +6,13 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
 
-ROOT = "/dav/Koofr/Applications/Nextcloud"
+ROOT = "/dav/Koofr/Services/nextcloud"
+LEGACY_ROOT = "/dav/Koofr/Applications/Nextcloud"
 
 
 def credential(name):
@@ -29,7 +31,7 @@ def prepare_directory(email, password):
     # Do not forward Basic authentication to redirects or accept invalid TLS.
     opener = urllib.request.build_opener(NoRedirect())
     auth = base64.b64encode(f"{email}:{password}".encode()).decode()
-    for path in ("/dav/Koofr/Applications", ROOT):
+    for path in ("/dav/Koofr/Services", ROOT):
         request = urllib.request.Request(
             "https://app.koofr.net" + path,
             method="MKCOL",
@@ -87,7 +89,7 @@ def reconcile(occ, email, password):
     if (mount["storage"] != "\\OC\\Files\\Storage\\DAV"
             or mount["authentication_type"] != "password::password"
             or mount["configuration"].get("host") != configuration["host"]
-            or mount["configuration"].get("root") != ROOT):
+            or mount["configuration"].get("root") not in (ROOT, LEGACY_ROOT)):
         raise RuntimeError("Existing /Koofr mount has a different backend; refusing to replace it")
     mount_id = str(mount["mount_id"])
     # One atomic scope update, never temporarily make the mount global.
@@ -98,9 +100,15 @@ def reconcile(occ, email, password):
     for key, value in options.items():
         run("files_external:option", mount_id, key, json.dumps(value))
     for key, value in configuration.items():
-        # JSON encoding preserves numeric-looking usernames/passwords as strings.
-        run("files_external:config", mount_id, key, "/dev/stdin",
-            "--value-from-file", data=json.dumps(value))
+        # Pass strings verbatim; keep booleans in the format expected by OCC.
+        serialized = json.dumps(value) if isinstance(value, bool) else value
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False) as stream:
+            stream.write(serialized)
+            value_file = stream.name
+        try:
+            run("files_external:config", mount_id, key, value_file, "--value-from-file")
+        finally:
+            Path(value_file).unlink(missing_ok=True)
     status = json.loads(run("files_external:verify", mount_id, "--output=json"))
     if status.get("code") != 0:
         raise RuntimeError("Nextcloud Koofr storage verification failed")
@@ -108,7 +116,7 @@ def reconcile(occ, email, password):
 
 def main():
     email = credential("koofr-email")
-    password = credential("koofr-password")
+    password = credential("koofr-webdav-app-password")
     prepare_directory(email, password)
     reconcile(sys.argv[1], email, password)
     print("Nextcloud Koofr storage verified; access restricted to i")

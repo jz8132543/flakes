@@ -80,6 +80,7 @@ locals {
     navidrome      = { on = "fra0", proxy = false }
     maintainerr    = { on = "fra0", proxy = false }
     movie          = { on = "fra0", proxy = false }
+    photos         = { on = "fra0", proxy = false }
   }
 
   service_cname_mappings = merge({

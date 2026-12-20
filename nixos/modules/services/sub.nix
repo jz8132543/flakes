@@ -556,29 +556,31 @@ let
     }
   ];
 
+  proxySelectGroup = {
+    name = "PROXY";
+    type = "select";
+    proxies = [ "ALL" ] ++ (map (group: group.name) userGroupDefs) ++ allRegionGroupNames;
+  };
+
+  globalGroup = {
+    name = "GLOBAL";
+    type = "select";
+    proxies = [
+      "PROXY"
+      "DIRECT"
+    ];
+  };
+
+  # Visible order is intentional: daily entry points first, GLOBAL last.
   proxyGroupDefs = [
-    {
-      name = "GLOBAL";
-      type = "select";
-      proxies = [
-        "PROXY"
-        "ALL"
-      ]
-      ++ (map (g: g.name) userGroupDefs)
-      ++ allRegionGroupNames
-      ++ [ "DIRECT" ];
-    }
-    {
-      name = "PROXY";
-      type = "select";
-      proxies = [ "ALL" ] ++ (map (g: g.name) userGroupDefs) ++ allRegionGroupNames;
-    }
+    proxySelectGroup
   ]
-  ++ generatedNodeGroups
-  ++ summaryGroupDefs
-  ++ userGroupDefs
   ++ summaryGroups
-  ++ publicRegionGroups;
+  ++ summaryGroupDefs
+  ++ publicRegionGroups
+  ++ userGroupDefs
+  ++ generatedNodeGroups
+  ++ [ globalGroup ];
 
   mihomoConfig = {
     mixed-port = 7890;
@@ -910,8 +912,8 @@ let
     yamlFormat.generate "mihomo.yaml" mihomoMainConfig
   );
 
-  # meow-rs accepts the Mihomo document shape but explicitly ignores several
-  # upstream-only fields. Keep its feed separate and only emit supported keys.
+  # Meow keeps the Mihomo proxy/group structure, with only smart-only fields
+  # translated to url-test for compatibility. V2RayNG uses a separate logical feed.
   meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
     inherit (mihomoConfig) proxies;
     proxy-groups = map (
@@ -1074,36 +1076,46 @@ let
     }
   '';
 
-  # This endpoint publishes VLESS URIs; Shadowsocks remains in the Mihomo document.
-  v2rayText = lib.concatStringsSep "\n" (
-    map (
-      node:
-      let
-        server = publicServer node.server;
-        serverName = nodeServerName node;
-        safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
-        xhttpExtra = cfg.xhttpExtra // {
-          xPaddingObfsMode =
-            if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
-        };
-        transportQuery =
-          if cfg.transport == "xhttp" then
-            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${
-              lib.escapeURL (
-                # Keep share links to the interoperable padding fields; stream-one
-                # does not use the XMUX or packet-up tuning options.
-                builtins.toJSON xhttpExtra
-              )
-            }"
+  # V2RayNG consumes logical nodes, not Mihomo's family/ingress expansion.
+  # Emit exactly one REALITY/XHTTP TCP URI and one Hysteria2 QUIC/UDP URI per
+  # VLESS server node. Keep password placeholders literal so sops-nix replaces
+  # them after template rendering; proxy/passwd must be URL-safe for URI userinfo.
+  v2rayUrisForNode =
+    node:
+    let
+      server = publicServer node.server;
+      serverName = nodeServerName node;
+      safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
+      xhttpExtra = cfg.xhttpExtra // {
+        xPaddingObfsMode =
+          if (node.xPaddingObfsMode or null) == null then
+            cfg.xhttpExtra.xPaddingObfsMode
           else
-            "type=tcp&flow=xtls-rprx-vision";
-      in
-      "vless://${
+            node.xPaddingObfsMode;
+      };
+      transportQuery =
+        if cfg.transport == "xhttp" then
+          "type=xhttp&path=${
+            lib.escapeURL (node.xhttpPath or cfg.xhttpPath)
+          }&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON xhttpExtra)}"
+        else
+          "type=tcp&flow=xtls-rprx-vision";
+      realityUri = "vless://${
         config.sops.placeholder."xray/uuid"
       }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
         config.sops.placeholder."xray/public_key"
-      }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
-    ) (lib.filter (node: node.type == "vless") expandedNodes)
+      }&sid=${config.sops.placeholder."xray/short_id"}#${lib.escapeURL "${safeName}-TCP"}";
+      hysteriaUri = "hysteria2://${
+        config.sops.placeholder."proxy/passwd"
+      }@${server}:${toString node.port}/?security=tls&sni=${lib.escapeURL serverName}&alpn=h3&insecure=0#${lib.escapeURL "${safeName}-UDP"}";
+    in
+    [
+      realityUri
+      hysteriaUri
+    ];
+
+  v2rayText = lib.concatStringsSep "\n" (
+    lib.concatMap v2rayUrisForNode (lib.filter (node: node.type == "vless") cfg.nodes)
   );
 
   # honk accepts XHTTP share links, but rejects Xray/Mihomo-specific padding

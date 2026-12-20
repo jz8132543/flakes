@@ -36,7 +36,10 @@ in
 
   config = {
     users.users.${cfg.user}.extraGroups = [ "koofr" ];
-    programs.fuse.userAllowOther = true;
+    programs.fuse = {
+      enable = true;
+      userAllowOther = true;
+    };
     environment.systemPackages = [ pkgs.rclone ];
     environment.shellAliases.koofr = lib.escapeShellArgs (
       [
@@ -88,19 +91,23 @@ in
               cache-dir = "/var/lib/koofr-vfs";
               vfs-cache-mode = "full";
               vfs-cache-max-size = "10G";
-              vfs-cache-min-free-space = "2G";
+              vfs-cache-min-free-space = "5G";
               vfs-cache-max-age = "72h";
               vfs-write-back = "5s";
-              buffer-size = "0";
-              vfs-read-ahead = "16M";
-              vfs-read-chunk-size = "8M";
+              buffer-size = "16M";
+              vfs-read-ahead = "128M";
+              vfs-read-chunk-size = "32M";
               vfs-read-chunk-streams = 4;
               dir-cache-time = "5m";
               poll-interval = "0";
               # Permit root for local administration, but not other desktop users.
               allow-other = true;
               default-permissions = true;
-              umask = "077";
+              uid = config.users.users.${cfg.user}.uid;
+              gid = config.users.groups.koofr.gid;
+              dir-perms = "0770";
+              file-perms = "0660";
+              umask = "007";
               log-level = "NOTICE";
             }
             // cfg.options

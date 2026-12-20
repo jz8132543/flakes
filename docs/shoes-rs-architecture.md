@@ -192,7 +192,7 @@ file to pin, and adding one would neither match the active rules nor be
 necessary for this service.
 
 The current [Shoes module](../nixos/modules/services/xray.nix) SOPS template
-for `shoes-config.yaml` is rendered under `/run/secrets`, not
+for `shoes-config-current.yaml` is rendered under `/run/secrets`, not
 persisted as a plaintext Nix-store file. systemd's `LoadCredential` gives Shoes
 a service-scoped copy at `${CREDENTIALS_DIRECTORY}/config.yaml`, which is also
 under `/run`. This is volatile, memory-backed credential/configuration

@@ -63,7 +63,7 @@
         && cfg.services.restic.backups.koofr.paths == [ gateway.dataDir ]
         && cfg.services.restic.backups.koofr.timerConfig.OnCalendar == "daily"
         && cfg.services.restic.backups.koofr.timerConfig.Persistent
-        && cfg.services.restic.backups.koofr.repository == "rclone:koofr-webdav:restic/fra0"
+        && cfg.services.restic.backups.koofr.repository == "/mnt/koofr/Services/restic/fra0"
         && builtins.elem "magpie.service" gatewayKey.after
         && builtins.elem "magpie.service" gatewayKey.partOf
         && lib.hasPrefix "openai_api_key:" gatewayKey.serviceConfig.LoadCredential

@@ -9,7 +9,12 @@ let
         networking.domain = "example.test";
         ports.ssh = 1022;
         users.users.mihomo.uid = 998;
-        sops.placeholder."proxy/passwd" = "@proxy/passwd@";
+        sops.placeholder = {
+          "proxy/passwd" = "@proxy/passwd@";
+          "xray/uuid" = "@xray/uuid@";
+          "xray/public_key" = "@xray/public_key@";
+          "xray/short_id" = "@xray/short_id@";
+        };
         services = {
           mihomo = {
             enable = true;
@@ -210,6 +215,9 @@ let
   };
   balancedMihomo = balancedIngress.sops.templates."subscription/mihomo-smart.yaml".file;
   balancedMeow = balancedIngress.sops.templates."subscription/meow.yaml".file;
+  balancedV2rayLines = lib.filter (line: line != "") (
+    lib.splitString "\n" balancedIngress.sops.templates."subscription/v2ray.txt".content
+  );
   balancedProxies = balancedMihomo.proxies;
   balancedGroups = balancedMihomo.proxy-groups;
   balancedIngressGroup = lib.lists.findFirst (group: group.name == "fra0-cu") null balancedGroups;
@@ -463,6 +471,12 @@ in
         ];
       };
       meowContainsHysteria2 = true;
+      v2rayLineCount = 6;
+      v2rayTcpCount = 3;
+      v2rayHysteria2Count = 3;
+      v2rayUsesXhttpAndReality = true;
+      v2rayHysteriaUsesTlsAndH3 = true;
+      v2rayHasNoIngressLeafNames = true;
       cuGroup = {
         name = "cu";
         type = "smart";
@@ -478,6 +492,24 @@ in
         "cu"
       ];
       allGroupVisible = true;
+      globalMembers = [
+        "PROXY"
+        "DIRECT"
+      ];
+      visibleGroupOrder = [
+        "PROXY"
+        "ALL"
+        "cu"
+        "EU"
+        "GLOBAL"
+      ];
+      globalAvailableMembers = [
+        "PROXY"
+        "ALL"
+        "cu"
+        "EU"
+        "GLOBAL"
+      ];
       euGroupContainsLogicalNode = true;
     };
     result = {
@@ -524,6 +556,29 @@ in
         hasBrutalBandwidthCap = balancedHy2Proxy ? up || balancedHy2Proxy ? down;
       };
       meowContainsHysteria2 = balancedHy2MeowProxy != null;
+      v2rayLineCount = builtins.length balancedV2rayLines;
+      v2rayTcpCount = builtins.length (
+        lib.filter (line: lib.hasPrefix "vless://" line) balancedV2rayLines
+      );
+      v2rayHysteria2Count = builtins.length (
+        lib.filter (line: lib.hasPrefix "hysteria2://" line) balancedV2rayLines
+      );
+      v2rayUsesXhttpAndReality = lib.all (
+        line: lib.hasInfix "security=reality" line && lib.hasInfix "type=xhttp" line
+      ) (lib.filter (line: lib.hasPrefix "vless://" line) balancedV2rayLines);
+      v2rayHysteriaUsesTlsAndH3 = lib.all (
+        line: lib.hasInfix "security=tls" line && lib.hasInfix "alpn=h3" line
+      ) (lib.filter (line: lib.hasPrefix "hysteria2://" line) balancedV2rayLines);
+      v2rayHasNoIngressLeafNames =
+        !(lib.any (
+          line:
+          lib.any (marker: lib.hasInfix marker line) [
+            "cu-v4"
+            "cm-v4"
+            "cuv6"
+            "cmv6"
+          ]
+        ) balancedV2rayLines);
       allContainsLogicalNode =
         builtins.elem "fra0-cu"
           (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
@@ -536,6 +591,20 @@ in
       allMembers = (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
       allGroupVisible =
         !((lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).hidden or false);
+      globalMembers = (lib.lists.findFirst (group: group.name == "GLOBAL") null balancedGroups).proxies;
+      visibleGroupOrder = map (group: group.name) (
+        lib.filter (group: !(group.hidden or false)) balancedGroups
+      );
+      globalAvailableMembers = map (group: group.name) (
+        builtins.filter (
+          group:
+          group.name == "PROXY"
+          || group.name == "ALL"
+          || group.name == "cu"
+          || group.name == "EU"
+          || group.name == "GLOBAL"
+        ) balancedGroups
+      );
       euGroupContainsLogicalNode =
         builtins.elem "fra0-cu"
           (lib.lists.findFirst (group: group.name == "EU") null balancedGroups).proxies;

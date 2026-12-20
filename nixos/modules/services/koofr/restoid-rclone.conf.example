@@ -1,0 +1,22 @@
+# Import this file into Restoid after replacing the two placeholder values.
+# This uses Koofr's native rclone backend, not the WebDAV backend.
+
+[koofr-restoid]
+type = koofr
+provider = koofr
+user = YOUR_KOOFR_EMAIL
+pass = YOUR_OBSCURED_KOOFR_APP_PASSWORD
+
+# Koofr starting point: keep concurrency moderate and avoid request bursts.
+# disable_http2 is a Koofr-specific workaround worth keeping unless a benchmark
+# on the phone and its usual network proves that HTTP/2 is faster and stable.
+global.disable_http2 = true
+global.tpslimit = 10
+global.tpslimit_burst = 1
+global.transfers = 4
+global.checkers = 4
+global.retries = 5
+global.low_level_retries = 10
+global.retries_sleep = 30s
+global.contimeout = 15s
+global.timeout = 5m

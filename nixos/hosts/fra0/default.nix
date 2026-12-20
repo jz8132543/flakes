@@ -19,6 +19,8 @@ in
     ++ [
       ./hardware-configuration.nix
       nixosModules.services.traefik
+      nixosModules.services.koofr.mount
+      nixosModules.services.immich
     ]
     ++ [
       nixosModules.services.cortendesk.central
@@ -92,6 +94,7 @@ in
         "https://reader.dora.im"
         "https://metrics.dora.im"
         "https://api.dora.im"
+        "https://photos.dora.im"
       ])
     ) options.services.cluster-monitoring.server.publicEndpoints.default
     ++ [
@@ -100,6 +103,7 @@ in
       "https://api.dora.im/manifest.json"
       "https://metapi.dora.im/"
       "https://monitor.dora.im"
+      "https://photos.dora.im/"
     ]
   );
   services.cluster-monitoring.server.exemptedEndpoints =

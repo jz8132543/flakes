@@ -234,10 +234,6 @@
       "on": "fra0",
       "proxy": false
     },
-    "memos": {
-      "on": "fra0",
-      "proxy": false
-    },
     "metapi": {
       "on": "fra0",
       "proxy": false
@@ -271,6 +267,10 @@
       "proxy": false
     },
     "pb": {
+      "on": "fra0",
+      "proxy": false
+    },
+    "photos": {
       "on": "fra0",
       "proxy": false
     },

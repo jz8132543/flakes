@@ -757,7 +757,7 @@ in
     };
   };
 
-  sops.templates."shoes-config.yaml" = lib.mkIf isShoes {
+  sops.templates."shoes-config-current.yaml" = lib.mkIf isShoes {
     mode = "0400";
     restartUnits = [ "shoes.service" ];
     content = builtins.toJSON shoesConfig;
@@ -785,7 +785,7 @@ in
     serviceConfig = {
       ExecStart = "${lib.getExe shoesPackage} \${CREDENTIALS_DIRECTORY}/config.yaml";
       LoadCredential = [
-        "config.yaml:${config.sops.templates."shoes-config.yaml".path}"
+        "config.yaml:${config.sops.templates."shoes-config-current.yaml".path}"
       ]
       ++ lib.optionals hysteria2 [
         "hysteria2.crt:${config.security.acme.certs."main".directory}/fullchain.pem"

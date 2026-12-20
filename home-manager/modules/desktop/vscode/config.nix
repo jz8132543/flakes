@@ -48,12 +48,12 @@ in
       # TODO nix flake show broken due to IFD
       # ms-vscode.cpptools
     ];
-    profiles.default.userSettings = {
-      "window.menuBarVisibility" = "visible";
-      "window.titleBarStyle" = "custom";
+    profiles.default.userSettings."remote.SSH.remotePlatform" = {
+      "*" = "linux";
+      macos = "macOS";
+      "macos-kvm" = "macOS";
+      tahoe = "macOS";
     };
-    profiles.default.enableUpdateCheck = false;
-    profiles.default.enableExtensionUpdateCheck = false;
   };
 
   home.activation.patchVSCodeServer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

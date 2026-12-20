@@ -17,19 +17,20 @@ in
     };
     rcloneOptions = lib.mkOption {
       type = with lib.types; attrsOf (either str bool);
-      default = {
-        disable-http2 = true;
-        tpslimit = "10";
-        tpslimit-burst = "1";
-        transfers = "4";
-        checkers = "4";
-      };
+      default = { };
       description = "Conservative Koofr transport defaults; limits apply per process, not per account.";
     };
   };
 
   config = {
-    users.groups.koofr = { };
+    services.koofr.rcloneOptions = {
+      disable-http2 = lib.mkDefault true;
+      tpslimit = lib.mkDefault "10";
+      tpslimit-burst = lib.mkDefault "1";
+      transfers = lib.mkDefault "4";
+      checkers = lib.mkDefault "4";
+    };
+    users.groups.koofr.gid = lib.mkDefault 960;
     sops.secrets = lib.genAttrs [ "koofr/email" "koofr/password" ] (_: {
       restartUnits = [ "koofr-config.service" ];
     });

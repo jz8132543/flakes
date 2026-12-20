@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ config, lib, ... }:
 {
   # security.protectKernelImage = true;
   # security.sudo = {
@@ -22,7 +22,7 @@
       }
     });
   '';
-  services.qemuGuest.enable = lib.mkForce false;
+  services.qemuGuest.enable = lib.mkForce (config.networking.hostName == "tyo1");
   boot.blacklistedKernelModules = [
     "virtio_balloon" # 用于 KVM/QEMU
     "vmw_balloon" # 用于 VMware

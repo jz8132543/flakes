@@ -39,7 +39,7 @@ class CredentialsTest(unittest.TestCase):
         self.assertEqual(config["koofr-webdav"]["type"], "webdav")
         self.assertEqual(
             config["koofr-webdav"]["url"],
-            "https://app.koofr.net/dav/Koofr/Servers",
+            "https://app.koofr.net/dav/Koofr",
         )
         self.assertEqual(config["koofr-webdav"]["vendor"], "other")
         self.assertNotEqual(config["koofr"]["password"], self.password)

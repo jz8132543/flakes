@@ -1064,7 +1064,7 @@ Pi 通过两个独立 provider 使用模型，provider ID 和 API URL 不代表�
 
 Pi 配置仅由 arx8 的用户模块导入。`gateway` 使用 Pi credential store 中的 SOPS 运行时命令引用，扩展按认证上下文解析 key 后请求模型目录；禁止把密钥粘贴进 Nix 文件、项目配置或命令行参数。未设置 `defaultProvider`/`defaultModel`，避免将启动行为锁死在单个本地模型或远程模型；Pi 使用其自身默认选择，并可在 `/model` 手动切换。
 
-Magpie 在 fra0 的 `/var/lib/magpie` 同时进入 BorgBase 与 Koofr Restic 备份；Koofr 目标使用单独的 WebDAV remote，根目录为 `https://app.koofr.net/dav/Koofr/Servers`，仓库路径为 `restic/fra0`，每日运行。凭据沿用 SOPS `koofr/email` 和 `koofr/password`，不需要挂载 Koofr 文件系统。
+Magpie 在 fra0 的 `/var/lib/magpie` 同时进入 BorgBase 与 Koofr Restic 备份；Koofr 仓库位于挂载路径 `/mnt/koofr/Services/restic/fra0`，备份服务复用现有 `koofr-mount.service`，每日运行，不创建第二个挂载实例。Koofr 挂载凭据沿用 SOPS `koofr/email` 和 `koofr/password`。
 
 本地发现扩展以 `fetch` 的 AbortSignal 支持取消；非成功 HTTP 状态或非预期响应会使刷新明确失败，不返回伪造的模型条目。扩展自身代码位于 Nix store，但它在 Pi 进程中运行，因此拥有 Pi 沙箱内的权限；不可把项目信任提示当作扩展隔离机制。沙箱网络开启以允许模型 API 连接，且 Pi 访问 `/nix/var/nix/daemon-socket`，应仅在可信用户和工作目录下运行。
 

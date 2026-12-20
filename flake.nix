@@ -68,6 +68,10 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    uniclipboard = {
+      url = "github:UniClipboard/UniClipboard";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     zotero-pkg = {
       url = "github:retorquere/zotero-pkg";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -1804,6 +1804,7 @@
         "tcp-brutal": "tcp-brutal",
         "treefmt-nix": "treefmt-nix_3",
         "umbriel": "umbriel",
+        "uniclipboard": "uniclipboard",
         "winpodx": "winpodx",
         "zen-browser": "zen-browser",
         "zotero-pkg": "zotero-pkg"
@@ -2099,6 +2100,26 @@
         "owner": "noctalia-dev",
         "ref": "cachix",
         "repo": "umbriel",
+        "type": "github"
+      }
+    },
+    "uniclipboard": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797698166,
+        "narHash": "sha256-WBVe+N8dTzApPYCJoN5SMVx29Tn8dzlseFrrbzpDgHQ=",
+        "owner": "UniClipboard",
+        "repo": "UniClipboard",
+        "rev": "1762a5e84f3ddd8fd3a47bc142a11c308a1dcdcb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "UniClipboard",
+        "repo": "UniClipboard",
         "type": "github"
       }
     },

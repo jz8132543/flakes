@@ -69,7 +69,7 @@ for name, fixture in FIXTURES.items():
     assert fixture["singBoxEnabled"] == (core not in ["xray", "shoes"])
     assert fixture["templateMode"] == "0400"
     assert set(fixture["secretModes"].values()) == {"0400"}
-    template_name = "shoes-config.yaml" if core == "shoes" else f"{service_name}-config.json"
+    template_name = "shoes-config-current.yaml" if core == "shoes" else f"{service_name}-config.json"
     assert fixture["templateNames"] == [template_name]
     assert fixture["restartUnits"] == [f"{service_name}.service"]
     assert "sing-box-extended" not in fixture["serviceNames"]

@@ -34,7 +34,7 @@ def render(rclone, destination):
     }
     config["koofr-webdav"] = {
         "type": "webdav",
-        "url": "https://app.koofr.net/dav/Koofr/Servers",
+        "url": "https://app.koofr.net/dav/Koofr",
         "vendor": "other",
         "user": values["email"],
         "password": result.stdout.strip(),

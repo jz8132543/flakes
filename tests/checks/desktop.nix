@@ -13,6 +13,11 @@
           cfg = config.flake.nixosConfigurations.${name}.config;
           btrfsBalanceTimer = if name == "arx8" then cfg.systemd.timers.btrfsBalance.timerConfig else { };
           home = cfg.home-manager.users.tippy;
+          uniclipboardPackage = home.services.uniclipboard.package;
+          uniclipboardAutostart = home.xdg.configFile."autostart/app.uniclipboard.Unic.desktop";
+          managedCodeSettings = lib.filter (path: lib.hasInfix "Code/User/settings.json" path) (
+            builtins.attrNames home.home.file
+          );
           plasma = home.programs.plasma;
           touchpad = lib.findFirst (
             device: device.name == "SYNA2BA6:00 06CB:CEFE Touchpad"
@@ -55,6 +60,13 @@
         assert cfg.services.desktopManager.plasma6.enable && plasma.enable;
         assert cfg.services.displayManager.defaultSession == "plasma";
         assert sddm.enable && sddm.wayland.enable && sddm.wayland.compositor == "kwin";
+        assert home.services.uniclipboard.enable && home.services.uniclipboard.autostart;
+        assert lib.elem uniclipboardPackage home.home.packages;
+        assert uniclipboardAutostart.enable;
+        assert
+          uniclipboardAutostart.source
+          == "${uniclipboardPackage}/share/applications/app.uniclipboard.Unic.desktop";
+        assert managedCodeSettings == [ ];
         assert home.programs.chromium.enable;
         assert lib.any (package: lib.getName package == "chromium") home.home.packages;
         assert !(lib.any (package: lib.getName package == "google-chrome") home.home.packages);

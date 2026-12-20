@@ -2,6 +2,7 @@ import copy
 import importlib.util
 import json
 import os
+from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -36,8 +37,8 @@ class ReconcileTest(unittest.TestCase):
             mounts[0]["mount_id"] = 42
             self.mounts.extend(mounts)
         elif command == "files_external:config":
-            self.assertEqual(argv[-2:], ["/dev/stdin", "--value-from-file"])
-            self.mounts[0]["configuration"][argv[3]] = json.loads(input)
+            self.assertEqual(argv[-1], "--value-from-file")
+            self.mounts[0]["configuration"][argv[3]] = Path(argv[4]).read_text()
         elif command == "files_external:verify":
             output = json.dumps({"code": self.status})
         return subprocess.CompletedProcess(argv, 0, stdout=output, stderr="")
@@ -52,8 +53,21 @@ class ReconcileTest(unittest.TestCase):
         self.reconcile()
         self.assertEqual(len(self.mounts), 1)
         self.assertEqual(self.mounts[0]["configuration"]["password"], self.password)
-        self.assertIs(self.mounts[0]["configuration"]["secure"], True)
+        self.assertEqual(self.mounts[0]["configuration"]["secure"], "true")
         self.assertEqual(sum(call[1] == "files_external:import" for call in self.calls), 1)
+        self.assertTrue(
+            all(
+                not Path(call[4]).exists()
+                for call in self.calls
+                if call[1] == "files_external:config"
+            )
+        )
+
+    def test_existing_legacy_root_is_migrated(self):
+        self.reconcile()
+        self.mounts[0]["configuration"]["root"] = configure.LEGACY_ROOT
+        self.reconcile()
+        self.assertEqual(self.mounts[0]["configuration"]["root"], configure.ROOT)
 
     def test_numeric_password_stays_string(self):
         self.reconcile()

@@ -212,7 +212,8 @@ let
           "shoes"
         else
           "sing-box";
-      templateName = if core == "shoes" then "shoes-config.yaml" else "${serviceName}-config.json";
+      templateName =
+        if core == "shoes" then "shoes-config-current.yaml" else "${serviceName}-config.json";
       template = cfg.sops.templates.${templateName};
       service =
         if core == "shoes" then cfg.systemd.services.shoes else cfg.systemd.services.${serviceName};

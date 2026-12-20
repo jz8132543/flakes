@@ -54,6 +54,42 @@ become fair” is not implemented by the locked Mihomo-smart version. Clients
 need multiple concurrent flows to use both transports; one application flow
 always selects one proxy leaf.
 
+## V2RayNG Subscription
+
+The dedicated `v2ray.txt` feed is separate from Mihomo and Meow. For each
+logical VLESS server, it emits exactly two standard share URIs: one VLESS
+REALITY/XHTTP TCP URI and one Hysteria2 TLS/QUIC UDP URI. It does not include
+IPv4/IPv6 leaves, CU ingress variants, smart groups, or intermediate selector
+groups. `fra0-cu` therefore uses its logical CU hostname and relay port rather
+than the four Mihomo client ingress addresses.
+
+V2RayNG's subscription parser accepts newline-delimited share links (it tries
+base64 decoding first, then falls back to raw URI lines), and current V2RayNG
+supports both `vless://` and `hysteria2://`. The old feed iterated
+Mihomo-expanded leaves and rendered all of them as VLESS, including entries
+intended to use UDP; it emitted no Hysteria2 links. The new generator iterates
+logical server definitions instead. Hysteria2 URI userinfo carries the SOPS
+`proxy/passwd`; because template substitution must remain literal until
+sops-nix renders the file, that secret must be URL-safe.
+
+### Runtime Fix And Acceptance (2026-12-20)
+
+The first post-rotation V2Ray failures were caused by stale Shoes credentials,
+not URI syntax: the rendered SOPS template and V2Ray feed contained the new
+UUID/short ID/password, while the long-running Shoes credential copy still
+contained the previous values. A fresh SOPS render now uses the uniquely named
+`shoes-config-current.yaml` template and the systemd credential wiring restarts
+Shoes with the new copy. Hash-only comparisons matched the rendered template,
+loaded credential, and V2Ray feed for every identity and secret; no plaintext
+credential was printed or stored.
+
+The live `/v2ray.txt` endpoint returned HTTP 200 and contained 22 valid lines:
+11 `vless://` REALITY/XHTTP links and 11 `hysteria2://` TLS/h3 links. A parser
+check found 11 complete logical TCP/UDP pairs and no invalid URI fields.
+Mihomo-equivalent small HTTPS checks after refresh returned HTTP 204 for direct
+fra0 TCP, direct fra0 Hysteria2, fra0-cu TCP, and fra0-cu Hysteria2. The isolated
+test process and profiles were removed afterward.
+
 ## Congestion Control
 
 TCP Brutal is disabled on the proxy servers. The generated Hysteria2 profiles
