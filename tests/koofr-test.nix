@@ -27,7 +27,7 @@ let
       ++ modules;
     }).config;
   mount = ../nixos/modules/services/koofr/mount.nix;
-  restic = ../nixos/modules/services/koofr/restic.nix;
+  rustic = ../nixos/modules/services/restic.nix;
   cases = {
     neither = evaluate [ ];
     mountOnly = evaluate [ mount ];
@@ -35,18 +35,22 @@ let
       mount
       { services.koofr.rcloneOptions.tpslimit = "20"; }
     ];
-    resticOnly = evaluate [ restic ];
+    rusticOnly = evaluate [
+      rustic
+      { services.rustic.backups.borgbase.paths = [ "/var/lib/test" ]; }
+    ];
     both = evaluate [
       mount
-      restic
+      rustic
+      { services.rustic.backups.borgbase.paths = [ "/var/lib/test" ]; }
     ];
     systemdSecrets = evaluate [
       mount
       { sops.useSystemdActivation = true; }
     ];
     disabledBackup = evaluate [
-      restic
-      { services.restic.backups = lib.mkForce { }; }
+      rustic
+      { services.rustic.backups = lib.mkForce { }; }
     ];
   };
   home = inputs.home-manager.lib.homeManagerConfiguration {
@@ -77,10 +81,15 @@ let
         service = configurations.fra0.config.systemd.services.nextcloud-config-koofr;
       in
       service.serviceConfig.User == "nextcloud"
-      && !(lib.elem "koofr-mount.service" service.requires)
+      && lib.elem "koofr-mount.service" service.requires
       && !(lib.elem "koofr-config.service" service.requires)
       && lib.elem "nextcloud-setup.service" service.requires
-      && lib.elem "secret_file:${configurations.fra0.config.services.nextcloud.secretFile}" service.serviceConfig.LoadCredential;
+      && lib.elem "koofr" configurations.fra0.config.users.users.nextcloud.extraGroups
+      && configurations.fra0.config.services.nextcloud.datadir == "/var/lib/nextcloud"
+      && lib.elem "koofr-mount.service" configurations.fra0.config.systemd.services.phpfpm-nextcloud.requires
+      && lib.elem "koofr-mount.service" configurations.fra0.config.systemd.services.phpfpm-nextcloud.after
+      && !(lib.hasInfix "webdav" service.description)
+      && !(lib.any (credential: lib.hasPrefix "koofr-" credential) service.serviceConfig.LoadCredential);
     secretOrdering =
       cases.mountOnly.systemd.services.koofr-config.requires == [ ]
       && cases.systemdSecrets.systemd.services ? sops-install-secrets
@@ -105,12 +114,12 @@ let
         ];
     isolated =
       !(cases.neither.systemd.services ? koofr-config)
-      && !(cases.disabledBackup.systemd.services ? restic-backups-koofr)
-      && !(cases.mountOnly.services.restic.backups ? koofr)
-      && !(cases.resticOnly.systemd.services ? koofr-mount)
+      && !(cases.disabledBackup.systemd.services ? rustic-backups-koofr)
+      && !(cases.mountOnly.services ? rustic && cases.mountOnly.services.rustic.backups ? koofr)
+      && !(cases.rusticOnly.systemd.services ? koofr-mount)
       && !(
-        cases.resticOnly.users.users ? tippy
-        && lib.elem "koofr" cases.resticOnly.users.users.tippy.extraGroups
+        cases.rusticOnly.users.users ? tippy
+        && lib.elem "koofr" cases.rusticOnly.users.users.tippy.extraGroups
       );
     mount =
       lib.all
@@ -142,55 +151,60 @@ let
       && lib.hasInfix "--checkers=4" execStart;
     backup =
       let
-        direct = cases.resticOnly;
+        direct = cases.rusticOnly;
         mounted = cases.both;
-        directRcloneArgs = builtins.head (
-          lib.filter (
-            option: lib.hasPrefix "rclone.args=" option
-          ) direct.services.restic.backups.koofr.extraOptions
-        );
-        directExecStart = builtins.toJSON direct.systemd.services.restic-backups-koofr.serviceConfig.ExecStart;
+        directService = direct.systemd.services.rustic-backups-koofr;
+        mountedService = mounted.systemd.services.rustic-backups-koofr;
         common =
           cfg:
-          cfg.services.restic.backups.koofr.timerConfig == null
-          && cfg.services.restic.backups.koofr.pruneOpts == [ ]
-          && !(lib.elem "koofr-mount.service" cfg.systemd.services.restic-backups-koofr.bindsTo)
-          && !(lib.elem "koofr-mount.service" cfg.systemd.services.restic-backups-koofr.partOf);
+          cfg.services.rustic.backups.koofr.timerConfig.OnCalendar == "05:00:00"
+          && cfg.services.rustic.backups.koofr.timerConfig.Persistent
+          && cfg.services.rustic.backups.koofr.forgetOptions == { }
+          && !(lib.elem "koofr-mount.service" cfg.systemd.services.rustic-backups-koofr.bindsTo)
+          && !(lib.elem "koofr-mount.service" cfg.systemd.services.rustic-backups-koofr.partOf);
       in
       common direct
       && common mounted
-      && lib.hasPrefix "rclone:koofr:Services/restic/" direct.services.restic.backups.koofr.repository
-      && direct.services.restic.backups.koofr.rcloneConfigFile == direct.services.koofr.configFile
-      && lib.elem "rclone.connections=4" direct.services.restic.backups.koofr.extraOptions
-      && lib.hasInfix "serve restic --stdio --b2-hard-delete" directRcloneArgs
-      && lib.hasInfix "--disable-http2" directRcloneArgs
-      && lib.hasInfix "--tpslimit=10" directRcloneArgs
-      && lib.hasInfix "--tpslimit-burst=1" directRcloneArgs
-      && lib.hasInfix "--transfers=4" directRcloneArgs
-      && lib.hasInfix "--checkers=4" directRcloneArgs
-      && lib.hasInfix "rclone.args=" directExecStart
-      && lib.hasInfix "serve restic --stdio --b2-hard-delete" directExecStart
-      && lib.hasInfix "--disable-http2" directExecStart
-      && lib.hasInfix "--tpslimit=10" directExecStart
-      && lib.hasInfix "--tpslimit-burst=1" directExecStart
-      && lib.hasInfix "--transfers=4" directExecStart
-      && lib.hasInfix "--checkers=4" directExecStart
+      && lib.hasPrefix "rclone:koofr:Services/restic/" direct.services.rustic.backups.koofr.repository
+      && direct.services.rustic.backups.koofr.rcloneConfigFile == direct.services.koofr.configFile
+      && direct.services.rustic.backups.koofr.rcloneOptions == direct.services.koofr.rcloneOptions
+      && direct.services.rustic.backups.koofr.repositoryVersion == 2
+      && direct.services.rustic.backups.koofr.runCheck
+      && directService.environment.RCLONE_CONFIG == direct.services.koofr.configFile
+      && directService.environment.RCLONE_DISABLE_HTTP2 == "true"
+      && directService.environment.RCLONE_TPSLIMIT == "10"
+      && directService.environment.RCLONE_TPSLIMIT_BURST == "1"
+      && directService.environment.RCLONE_TRANSFERS == "4"
+      && directService.environment.RCLONE_CHECKERS == "4"
       &&
-        direct.systemd.services.restic-backups-koofr.environment.RCLONE_CONFIG
-        == direct.services.koofr.configFile
-      && !(direct.systemd.services.restic-backups-koofr.environment ? RCLONE_DISABLE_HTTP2)
-      && !(direct.systemd.services.restic-backups-koofr.environment ? RCLONE_TPSLIMIT)
-      && !(direct.systemd.services.restic-backups-koofr.environment ? RCLONE_TPSLIMIT_BURST)
-      && !(direct.systemd.services.restic-backups-koofr.environment ? RCLONE_TRANSFERS)
-      && !(direct.systemd.services.restic-backups-koofr.environment ? RCLONE_CHECKERS)
-      && lib.hasPrefix "/mnt/koofr/Services/restic/" mounted.services.restic.backups.koofr.repository
-      && !(lib.any (name: lib.hasPrefix "RCLONE_" name) (
-        builtins.attrNames mounted.systemd.services.restic-backups-koofr.environment
-      ))
-      && !(lib.elem "rclone.connections=4" mounted.services.restic.backups.koofr.extraOptions);
+        directService.environment.RUSTIC_PASSWORD_FILE == direct.services.rustic.backups.koofr.passwordFile
+      && lib.elem pkgs.rustic configurations.fra0.config.environment.systemPackages
+      && !(lib.any (
+        package: lib.getName package == "restic"
+      ) configurations.fra0.config.environment.systemPackages)
+      && lib.hasPrefix "/mnt/koofr/Services/restic/" mounted.services.rustic.backups.koofr.repository
+      && !(lib.any (name: lib.hasPrefix "RCLONE_" name) (builtins.attrNames mountedService.environment))
+      && lib.hasInfix "/bin/rustic-backups-koofr" mountedService.serviceConfig.ExecStart;
+    rusticTools =
+      let
+        packages = map lib.getName configurations.fra0.config.environment.systemPackages;
+      in
+      lib.all (name: lib.elem name packages) [
+        "rustic-borgbase"
+        "rustic-koofr"
+        "rustic-restore"
+        "rustic-restore-all"
+        "rustic-restore-postgres"
+        "rrustic"
+      ]
+      && (!configurations.fra0.config.services.mysql.enable || lib.elem "rustic-restore-mysql" packages)
+      && !(lib.elem "restic-borgbase" packages)
+      && !(lib.elem "restic-koofr" packages)
+      && !(configurations.fra0.config.systemd.services ? restic-backups-borgbase)
+      && !(configurations.fra0.config.systemd.services ? restic-backups-koofr);
     mountedBackup =
-      lib.elem "koofr-mount.service" cases.both.systemd.services.restic-backups-koofr.requires
-      && lib.elem "koofr-mount.service" cases.both.systemd.services.restic-backups-koofr.after;
+      lib.elem "koofr-mount.service" cases.both.systemd.services.rustic-backups-koofr.requires
+      && lib.elem "koofr-mount.service" cases.both.systemd.services.rustic-backups-koofr.after;
     immichDirectory =
       let
         script = configurations.fra0.config.systemd.services.koofr-immich-directory.script;
@@ -201,10 +215,6 @@ let
       && lib.hasInfix "Refusing to merge existing Immich directories" script;
     secrets =
       cases.both.sops.secrets."koofr/password".mode == "0400"
-      && configurations.fra0.config.sops.secrets."koofr/nextcloud_webdav_app_password".mode == "0400"
-      && lib.any (
-        credential: lib.hasPrefix "koofr-webdav-app-password:" credential
-      ) configurations.fra0.config.systemd.services.nextcloud-config-koofr.serviceConfig.LoadCredential
       && cases.both.systemd.services.koofr-config.serviceConfig.PrivateNetwork;
     zotero =
       let
@@ -239,10 +249,16 @@ pkgs.runCommand "koofr-test"
     KOOFR_RENDERER = ../nixos/modules/services/koofr/scripts/render-config.py;
     NEXTCLOUD_KOOFR = ../nixos/modules/nextcloud/scripts/configure-koofr.py;
     RCLONE = lib.getExe pkgs.rclone;
+    RUSTIC_KOOFR_SERVICE = cases.both.systemd.services.rustic-backups-koofr.serviceConfig.ExecStart;
+    RUSTIC_BORGBASE_SERVICE =
+      configurations.fra0.config.systemd.services.rustic-backups-borgbase.serviceConfig.ExecStart;
     evaluation = builtins.toJSON results;
   }
   ''
     python3 -B ${./koofr-credentials-test.py} -v
     python3 -B ${./nextcloud-koofr-test.py} -v
+    grep -F -- '--init --set-version 2' "$RUSTIC_KOOFR_SERVICE"
+    grep -F -- 'backup --init --set-version 2' "$RUSTIC_BORGBASE_SERVICE"
+    grep -F -- 'run_rustic check' "$RUSTIC_KOOFR_SERVICE"
     printf '%s\n' "$evaluation" > "$out"
   ''

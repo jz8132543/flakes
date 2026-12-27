@@ -1,4 +1,7 @@
-{ lib }:
+{
+  lib,
+  pingapSharedRecipient ? null,
+}:
 let
   main = "23232A6D050ACE46DF02D72B84A772A8519FC163";
   yubikeys = {
@@ -42,6 +45,41 @@ let
     };
   };
   allHostKeys = lib.mapAttrsToList (_: cfg: cfg.key) hosts;
+  namespaceFiles = [
+    "alist"
+    "cortendesk"
+    "dkim"
+    "dsh"
+    "hydra"
+    "matrix"
+    "mastodon"
+    "media"
+    "openclaw"
+    "ssh"
+    "telegram"
+    "traefik"
+    "xray"
+  ];
+
+  mkSharedCreationRule = pathRegex: {
+    path_regex = pathRegex;
+    key_groups = [
+      {
+        pgp = [ main ];
+        age = yubikeyKeys ++ allHostKeys ++ [ github ];
+      }
+    ];
+  };
+
+  mkPingapCreationRule = {
+    path_regex = "^secrets/pingap\\.yaml$";
+    key_groups = [
+      {
+        pgp = [ ];
+        age = [ pingapSharedRecipient ];
+      }
+    ];
+  };
 
   mkHostCreationRule = host: key: {
     path_regex = "^secrets/(terraform/)?hosts/${host}(.plain)?.yaml$";
@@ -113,6 +151,15 @@ in
       ];
     }
     {
+      path_regex = "secrets/komari-network-quality\\.yaml$";
+      key_groups = [
+        {
+          pgp = [ main ];
+          age = yubikeyKeys ++ allHostKeys ++ [ github ];
+        }
+      ];
+    }
+    {
       path_regex = "^/tmp/encrypt.*$";
       key_groups = [
         {
@@ -122,5 +169,9 @@ in
       ];
     }
   ]
+  # Do not silently authorize every host while the shared Pingap identity has
+  # not been bootstrapped. The bootstrap procedure pins this explicitly.
+  ++ lib.optional (pingapSharedRecipient != null) mkPingapCreationRule
+  ++ map (name: mkSharedCreationRule "^secrets/${name}\\.yaml$") namespaceFiles
   ++ lib.mapAttrsToList (host: cfg: mkHostCreationRule host cfg.key) hosts;
 }

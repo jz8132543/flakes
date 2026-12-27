@@ -21,6 +21,7 @@ in
   sops.secrets = {
     "mail/ldap" = { };
     dkim = {
+      sopsFile = config.sops-file.namespace "dkim";
       owner = "rspamd";
       path = "/var/lib/rspamd/dkim.key";
     };

@@ -68,7 +68,7 @@ in
 {
   imports = [
     nixosModules.services.acme
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
   # systemd.tmpfiles.rules = [
   #   "d ' /var/lib/private/lldap/' 0700 lldap lldap - -"
@@ -605,10 +605,10 @@ in
       Restart = lib.mkForce "always";
     };
   };
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     "/var/lib/389ds/"
   ];
-  systemd.services."restic-backups-borgbase" = {
+  systemd.services."rustic-backups-borgbase" = {
     # requires = ["lldap.service"];
     # after = [ "lldap.service" ];
     after = [ "podman-dirsrv.service" ];

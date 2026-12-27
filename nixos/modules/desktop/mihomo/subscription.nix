@@ -14,11 +14,11 @@ let
       pkgs.curl
       pkgs.coreutils
       pkgs.diffutils
+      pkgs.yq-go
       cfg.package
       pkgs.systemd
     ];
-    # The fork's executable is mihomo-smart, not mihomo, so the script cannot
-    # rely on a PATH lookup of the upstream name.
+    # Use the running kernel, including forks with a different executable name.
     runtimeEnv.MIHOMO_BIN = lib.getExe cfg.package;
     runtimeEnv.MIHOMO_DATA_DIR = builtins.dirOf (toString cfg.configFile);
     text = builtins.readFile ./scripts/mihomo-subscription.sh;

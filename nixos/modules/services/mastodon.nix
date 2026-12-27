@@ -60,21 +60,27 @@
     };
 
     "mastodon/VAPID_PUBLIC_KEY" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
     "mastodon/VAPID_PRIVATE_KEY" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
     "mastodon/SECRET_KEY_BASE" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
     "mastodon/OTP_SECRET" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
     "mastodon/oidc-secret" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
     "mastodon/deepl" = {
+      sopsFile = config.sops-file.namespace "mastodon";
       owner = config.services.mastodon.user;
     };
   };
@@ -130,7 +136,7 @@
     target = "http://localhost:${toString config.ports.nginx}";
   };
 
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     "/var/lib/mastodon/secrets"
   ];
 }

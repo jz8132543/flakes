@@ -4,20 +4,24 @@
   pkgs,
   ...
 }:
-let
-  server = import ../../profiles/server.nix nixosModules;
-in
 {
   imports =
-    server.base
-    ++ [ ./hardware-configuration.nix ]
-    ++ server.minimalExt4Edge
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
     ++ [
+      ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
+      ./infected-filesystems.nix
+      nixosModules.optimize.minimal
+      nixosModules.optimize.ext4
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
+      nixosModules.services.traefik
       nixosModules.services.derp
       # nixosModules.services.stun
-      (import nixosModules.services.xray {
-        # needProxy = true;
-      })
+      nixosModules.services.tsubasa
+      (import nixosModules.services.xray { core = "shoes"; })
       # nixosModules.services.tuic
       # nixosModules.services.perplexica
       # nixosModules.media.jellyfin
@@ -26,9 +30,14 @@ in
       nixosModules.nextcloud.talk-edge
     ];
 
+  optimize.brutal.enable = false;
+
   services.nextcloud-talk-edge = {
     enable = true;
   };
+
+  # The provider expects the QEMU guest agent to be available on this VM.
+  services.qemuGuest.enable = lib.mkOverride 0 true;
 
   environment.networkTune = {
     enable = true;

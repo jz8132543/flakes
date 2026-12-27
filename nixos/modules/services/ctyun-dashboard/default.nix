@@ -12,7 +12,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.ctyun-dashboard = {
@@ -118,6 +118,6 @@ in
 
     systemd.tmpfiles.rules = [ "d ${cfg.dataDir} 0700 root root -" ];
     environment.global-persistence.directories = [ cfg.dataDir ];
-    services.restic.backups.borgbase.paths = [ cfg.dataDir ];
+    services.rustic.backups.borgbase.paths = [ cfg.dataDir ];
   };
 }

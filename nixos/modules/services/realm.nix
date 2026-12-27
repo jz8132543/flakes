@@ -4,7 +4,7 @@
   ...
 }:
 {
-  imports = [ nixosModules.services.restic ];
+  imports = [ nixosModules.services.rustic ];
 
   # Realm relay service
   # Configuration is read from /etc/realm/*.toml (or any config format realm supports)
@@ -73,5 +73,5 @@
     ];
   };
 
-  services.restic.backups.borgbase.paths = [ "/etc/realm" ];
+  services.rustic.backups.borgbase.paths = [ "/etc/realm" ];
 }

@@ -6,6 +6,8 @@ result*
 .history
 .data
 .sass-cache
+__pycache__/
+*.py[cod]
 .pre-commit-config.yaml
 terraform.tfstate*
 terraform.plan

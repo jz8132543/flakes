@@ -18,6 +18,10 @@ let
     "cf_tunnel_token"
   ];
   fixtureSops = {
+    options.ports = lib.mkOption {
+      type = lib.types.attrsOf lib.types.port;
+      default = { };
+    };
     options.sops = lib.mkOption {
       type = lib.types.submodule {
         options = {
@@ -56,6 +60,7 @@ let
       };
     };
     config = {
+      ports.proxy-public = 8555;
       security.acme.certs."main".domain = "*.dora.im";
       sops.placeholder = lib.genAttrs (map (name: "xray/${name}") secretNames) (name: "@${name}@") // {
         "proxy/passwd" = "@proxy/passwd@";
@@ -106,14 +111,6 @@ let
         "fra0-cu.speedtest.dora.im"
         "fra0-fra1-cu.speedtest.dora.im"
       ];
-    };
-    shoesHysteria2 = {
-      core = "shoes";
-      hysteria2 = true;
-    };
-    singBoxHysteria2 = {
-      core = "sing-box-extended";
-      hysteria2 = true;
     };
     shoesNoBinaryLock = {
       core = "shoes";
@@ -190,6 +187,7 @@ let
             fixtureSops
             (import ../nixos/modules/services/xray.nix args)
             {
+              ports.proxy-public = 8555;
               networking.nftables.enable = name != "default";
               systemd.services.${serviceName} = lib.mkIf (name == "resourceOverride") {
                 serviceConfig = {
@@ -264,7 +262,8 @@ let
         extraCommands = cfg.networking.firewall.extraCommands;
         extraInputRules = cfg.networking.firewall.extraInputRules;
       };
-      traefik = cfg.services.traefik.dynamicConfigOptions.tcp;
+      traefik = cfg.services.traefik.dynamicConfigOptions.tcp or { };
+      tsubasaEnabled = cfg.services.tsubasa.enable or false;
     };
   fixtures = builtins.toJSON (lib.mapAttrs evaluate cases);
 in

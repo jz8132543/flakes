@@ -59,7 +59,14 @@
     # Shared SOBs Secrets definitions
     sops.secrets =
       let
-        mkSecret = mode: name: { inherit mode; } // { inherit name; };
+        mkSecret = mode: name: {
+          inherit mode name;
+          sopsFile =
+            if lib.hasPrefix "media/" name then
+              config.sops-file.namespace "media"
+            else
+              config.sops-file.get "common.yaml";
+        };
         mkArr =
           mode: names:
           builtins.listToAttrs (

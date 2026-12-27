@@ -34,10 +34,18 @@
       bgp = 179;
       https = 443;
       https-alternative = 8443;
+      etcd-client = 2379;
+      etcd-peer = 2380;
+      pingap-config = 12379;
+      pingap-admin = 3018;
+      pingap-stream = 19443;
+      pingap-http = 19080;
+      pingap-metrics = 9132;
       ipsec-ike = 500;
       ssh = 1022;
       homepage = 3005;
       homepage-machine = 3006;
+      pi-web = 30141;
       komari = 25774;
       open-webui = 8081;
       pastebin = 3000;
@@ -48,6 +56,10 @@
       grafana = 3040;
       alertmanager = 3050;
       hydra = 3070;
+      dsh = 3080;
+      dsh-oauth = 3081;
+      dsh-admin = 3082;
+      dsh-kaogong = 3083;
       harmonia = 5000;
       matrix = 3090;
       matrix-manhole = 3091;
@@ -61,6 +73,7 @@
       proxy-socks = 3141;
       proxy-mixed = 3142;
       proxy-tproxy = 3143;
+      proxy-public = 8555; # VLESS/XHTTP (TCP) and Tsubasa (UDP)
       sing-box-controller = 3150;
       transmission-rpc = 3160;
       elasticsearch = 3170;
@@ -93,7 +106,9 @@
       vlmcsd = 40044;
       qrcp = 3270;
       tailscale = 41641;
+      cu-relay-tyo1 = 50563;
       tailscale-peer-relay-cu = 50565;
+      cu-relay-hkg5 = 50566;
       wireguard = 51820;
       rustdesk-signal = 21116;
       rustdesk-relay = 21117;

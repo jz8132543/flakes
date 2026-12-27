@@ -6,18 +6,37 @@
   ...
 }:
 let
-  server = import ../../profiles/server.nix nixosModules;
+  tyo1Relay = {
+    listenPort = config.ports.cu-relay-tyo1;
+    remoteAddr = "tyo1.dora.im";
+    remotePort = config.ports.proxy-public;
+  };
+  hkg5Relay = {
+    listenPort = config.ports.cu-relay-hkg5;
+    remoteAddr = "hkg5.dora.im";
+    remotePort = config.ports.proxy-public;
+  };
+  # The relay module opens its own TCP and UDP listeners.
+  otherMappedPorts = [
+    50560
+    config.ports.tailscale-peer-relay-cu
+    50567
+    50568
+    50569
+  ];
 in
 {
   imports =
-    server.base
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
       nixosModules.optimize.minimal
-    ]
-    ++ server.tuning
-    ++ [
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
       nixosModules.nextcloud.talk-edge
       # nixosModules.optimize.infini
       # nixosModules.services.derp
@@ -39,96 +58,104 @@ in
   boot.loader.grub.devices = lib.mkForce [ "nodev" ];
 
   # Public TCP/UDP 50560-50569 mapping plan:
-  # 50560: SSH management; 50561-50564: per-region TCP/UDP relays;
-  # 50566: reserved/unused; 50567: EasyTier bootstrap; 50568: DN42 NAT-T;
+  # 50560: SSH management; 50561-50564 and 50566: per-region TCP/UDP relays;
+  # 50567: EasyTier bootstrap; 50568: DN42 NAT-T;
   # 50569: alternate HTTPS; UDP 50565: Tailscale peer relay.
   # Keep each provider-mapped port assigned to exactly one service.
-  services.kernel-relay = lib.mkMerge [
-    {
-      tcpFamily = "best"; # Default for TCP mappings without balancing; UDP remains IPv4.
-      raceIPv6Sources = map (a: a.address) config.networking.interfaces.eth0.ipv6.addresses;
-      tcpBalancePaths = [
+  services.kernel-relay = {
+    enable = true;
+    dnsInterval = "3min";
+    ipFamily = "ipv4";
+    haproxy.stats = {
+      enable = true;
+      port = 8404; # Tailscale only
+    };
+    tcpFamily = "best"; # Default for TCP mappings without balancing.
+    raceIPv6Sources = map (a: a.address) config.networking.interfaces.eth0.ipv6.addresses;
+    tcpBalancePaths = [
+      {
+        name = "unicom-v4";
+        ipFamily = "ipv4";
+        sourceAddress = "10.105.0.56";
+      }
+      {
+        name = "unicom-v6";
+        ipFamily = "ipv6";
+        sourceAddress = "2408:8207:25b1:2701:6666:16:3efc:9adf";
+      }
+      {
+        name = "mobile-v6";
+        ipFamily = "ipv6";
+        sourceAddress = "2409:8a00:272a:2361:6666:16:3efc:9adf";
+      }
+    ];
+    udpStreamRelay = {
+      enable = true;
+      routes = [
         {
-          name = "unicom-v4";
-          ipFamily = "ipv4";
-          sourceAddress = "10.105.0.56";
+          name = "tsubasa_fra0";
+          listenPort = 50561;
+          remoteAddr = "fra0.dora.im";
+          remotePort = config.ports.proxy-public;
         }
         {
-          name = "unicom-v6";
-          ipFamily = "ipv6";
-          sourceAddress = "2408:8207:25b1:2701:6666:16:3efc:9adf";
+          name = "tsubasa_fra1";
+          listenPort = 50562;
+          remoteAddr = "fra1.dora.im";
+          remotePort = config.ports.proxy-public;
         }
+        (tyo1Relay // { name = "tsubasa_tyo1"; })
         {
-          name = "mobile-v6";
-          ipFamily = "ipv6";
-          sourceAddress = "2409:8a00:272a:2361:6666:16:3efc:9adf";
+          name = "tsubasa_sjc2";
+          listenPort = 50564;
+          remoteAddr = "sjc2.dora.im";
+          remotePort = config.ports.proxy-public;
         }
+        (hkg5Relay // { name = "tsubasa_hkg5"; })
       ];
-      udpStreamRelay = {
-        enable = true;
-        routes = [
-          {
-            name = "hysteria_fra0";
-            listenPort = 50561;
-            remoteAddr = "fra0.dora.im";
-            remotePort = 8555;
-          }
-          {
-            name = "hysteria_fra1";
-            listenPort = 50562;
-            remoteAddr = "fra1.dora.im";
-            remotePort = 8555;
-          }
-          {
-            name = "hysteria_fra0_via_fra1";
-            listenPort = 50563;
-            remoteAddr = "fra1.dora.im";
-            remotePort = 8554;
-          }
-          {
-            name = "hysteria_sjc2";
-            listenPort = 50564;
-            remoteAddr = "sjc2.dora.im";
-            remotePort = 8555;
-          }
-        ];
-      };
-      dualStackListen = true;
-      segmentMetrics = true;
-    }
-    (server.kernelRelay [
+    };
+    dualStackListen = true;
+    segmentMetrics = true;
+    mappings = [
       {
         listenPort = 50561;
         remoteAddr = "fra0.dora.im";
-        remotePort = 8555;
+        remotePort = config.ports.proxy-public;
         tcpLoadBalance = "roundrobin";
         protocol = "tcp";
       }
       {
         listenPort = 50562;
         remoteAddr = "fra1.dora.im";
-        remotePort = 8555;
+        remotePort = config.ports.proxy-public;
         tcpLoadBalance = "roundrobin";
         protocol = "tcp";
       }
-      {
-        listenPort = 50563;
-        remoteAddr = "fra1.dora.im";
-        remotePort = 8554;
-        tcpLoadBalance = "roundrobin";
-        protocol = "tcp";
-      }
+      (
+        tyo1Relay
+        // {
+          tcpLoadBalance = "roundrobin";
+          protocol = "tcp";
+        }
+      )
       {
         listenPort = 50564;
         remoteAddr = "sjc2.dora.im";
-        remotePort = 8555;
+        remotePort = config.ports.proxy-public;
         tcpFamily = "ipv4";
         tcpLoadBalance = "roundrobin";
         tcpBalancePathNames = [ "unicom-v4" ];
         protocol = "tcp";
       }
-    ])
-  ];
+      (
+        hkg5Relay
+        // {
+          tcpLoadBalance = "roundrobin";
+          protocol = "tcp";
+        }
+      )
+    ];
+  };
 
   services.openssh.ports = [
     config.ports.ssh
@@ -170,12 +197,8 @@ in
     natTPort = 50568; # Provider-mapped public NAT-T port.
   };
 
-  # Provider-mapped 50560-50569 TCP/UDP allocation:
-  # 50560 SSH management, 50561-50564 regional relays, 50566 reserved/unused,
-  # 50567 EasyTier bootstrap, 50568 DN42 NAT-T,
-  # 50569 shared HTTPS/WSS, and UDP 50565 Tailscale peer relay.
-  networking.firewall.allowedTCPPorts = lib.remove 50566 (lib.range 50560 50569);
-  networking.firewall.allowedUDPPorts = lib.remove 50566 (lib.range 50560 50569);
+  networking.firewall.allowedTCPPorts = otherMappedPorts;
+  networking.firewall.allowedUDPPorts = otherMappedPorts;
   environment.networkTune = {
     enable = true;
     bandwidth = 1000; # Mbps 单向

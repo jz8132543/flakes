@@ -130,7 +130,7 @@ in
   };
 
   environment.global-persistence.directories = [ config.services.syncthing.configDir ];
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     config.services.syncthing.configDir
     "/var/lib/syncthing/data/Obsidian"
   ];

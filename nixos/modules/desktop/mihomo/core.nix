@@ -6,8 +6,7 @@
 }:
 let
   inherit (import ./_shared.nix { inherit config lib pkgs; }) sshPorts geoDataLinks;
-  mihomoPackage =
-    if config.mihomoKernel == "mihomo-smart" then pkgs.nur.repos.zerozawa.mihomo-smart else pkgs.mihomo;
+  mihomoPackage = if config.mihomoKernel == "aster-core" then pkgs.aster-core else pkgs.mihomo;
   preparePublicSsh = config.services.mihomo.routing.proxyPublicSsh;
   policy = pkgs.writeText "mihomo-public-ssh-policy.json" (
     builtins.toJSON {
@@ -46,18 +45,17 @@ let
   };
 in
 {
-  # Direct imports need both modules too. The desktop profile deduplicates these paths.
+  # Keep the routing and subscription modules together when importing Mihomo directly.
   imports = [
     ./routing.nix
     ./subscription.nix
   ];
 
   # Selectable so a fork kernel can be trialled without editing this module.
-  # "mihomo" is the upstream kernel; "mihomo-smart" is the NUR fork.
   options.mihomoKernel = lib.mkOption {
     type = lib.types.enum [
       "mihomo"
-      "mihomo-smart"
+      "aster-core"
     ];
     default = "mihomo";
     description = "Kernel binary used by mihomo.service.";
@@ -103,10 +101,7 @@ in
         DynamicUser = lib.mkForce false;
         User = "mihomo";
         Group = "mihomo";
-        # mihomo-smart 把学习状态（cache.db）、模型（Model.bin）、
-        # ASN.mmdb 与采样 CSV 全部写在 -d 指定的工作目录。
-        # 该目录必须是持久化的，否则每次重启都退回冷启动状态、
-        # 已收敛的节点权重全部丢失，因此指向 /etc/mihomo。
+        # Keep selections and geodata in the existing persistent work directory.
         ExecStart = lib.mkForce "${lib.getExe mihomoPackage} -d /etc/mihomo -f ${configPath} -ext-ui ${pkgs.metacubexd}";
         # ProtectSystem=strict also applies to ExecStartPre; chmod alone cannot fix EROFS.
         ReadWritePaths = [ "/etc/mihomo" ];

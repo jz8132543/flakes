@@ -2,9 +2,7 @@
 set -euo pipefail
 umask 077
 
-# Only the subscription is managed here. GeoIP/GeoSite/ASN and the LightGBM
-# model come from nixpkgs or mihomo-smart's own geo/lgbm auto-update, so this
-# script must not touch them.
+# Only the subscription is managed here. Leave geodata to Nix and the kernel.
 
 download() {
         local url="$1" output="$2"
@@ -22,7 +20,7 @@ validate_config() {
 }
 
 fetch_subscription() {
-        local url temporary
+        local url fallback_url temporary
         url="$(<"$CREDENTIALS_DIRECTORY/url")"
         if [[ ! $url =~ ^https://[^[:space:]\"\\]+$ ]]; then
                 echo "Invalid Mihomo subscription URL" >&2
@@ -31,9 +29,57 @@ fetch_subscription() {
 
         temporary="$(mktemp "$RUNTIME_DIRECTORY/.subscription.XXXXXX")"
         if ! download "$url" "$temporary" 2>/dev/null; then
-                rm -f "$temporary"
-                echo "Mihomo subscription download failed; keeping the current configuration" >&2
-                return 1
+                if [[ $url == */aster.yaml ]]; then
+                        fallback_url="${url%aster.yaml}mihomo.yaml"
+                        if download "$fallback_url" "$temporary" 2>/dev/null; then
+                                # During migration the dedicated Aster path may
+                                # not be published yet. Convert only this legacy
+                                # fallback and keep the proxy listeners private.
+                                if ! yq -i '
+                                        ."allow-lan" = false |
+                                        ."bind-address" = "127.0.0.1" |
+                                        .proxies |= map(
+                                                if .type == "hysteria2" then
+                                                        del(.sni) |
+                                                        .type = "tsubasa" |
+                                                        .paths = 1 |
+                                                        .mtu = 1452 |
+                                                        .fec = true |
+                                                        .obfs = false |
+                                                        .transport = "udp" |
+                                                        .udp = true
+                                                else . end
+                                        ) |
+                                        ."proxy-groups" |= map(
+                                                del(."policy-priority", ."prefer-asn", .uselightgbm, .collectdata, ._mihomoSmartPolicyPriority) |
+                                                if .type == "smart" then .type = "url-test" else . end
+                                        )
+                                ' "$temporary" 2>/dev/null; then
+                                        rm -f "$temporary"
+                                        echo "Aster compatibility conversion failed; keeping the current configuration" >&2
+                                        return 1
+                                fi
+                                if ! yq -e '
+                                        (."allow-lan" == false) and
+                                        (."bind-address" == "127.0.0.1") and
+                                        (([.proxies[] | select(.type == "hysteria2" or .type == "smart")] | length) == 0) and
+                                        (([."proxy-groups"[] | select(.type == "smart")] | length) == 0)
+                                ' "$temporary" >/dev/null 2>&1; then
+                                        rm -f "$temporary"
+                                        echo "Aster compatibility conversion failed; keeping the current configuration" >&2
+                                        return 1
+                                fi
+                                echo "Dedicated Aster feed unavailable; converted the compatible Mihomo feed" >&2
+                        else
+                                rm -f "$temporary"
+                                echo "Aster and compatible Mihomo subscription downloads failed; keeping the current configuration" >&2
+                                return 1
+                        fi
+                else
+                        rm -f "$temporary"
+                        echo "Mihomo subscription download failed; keeping the current configuration" >&2
+                        return 1
+                fi
         fi
         if ! validate_config "$temporary"; then
                 rm -f "$temporary"

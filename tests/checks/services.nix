@@ -91,4 +91,239 @@
         python3 -c 'import json,os; v=json.load(open(os.environ["dashboard"]))["templating"]["list"][0]; assert v["type"] == "query"; assert v["query"] == "label_values(up{job=\"node\"}, instance)"; assert v["options"] == []; assert v["refresh"] == 1; assert v["datasource"]["uid"] == "prometheus-default"'
         touch "$out"
       '';
+
+  komari-theme-bootstrap-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      service = fra0.systemd.services.komari;
+      preStart = service.serviceConfig.ExecStartPre;
+      themeBootstrap = builtins.elemAt preStart 1;
+      pingBootstrap = builtins.elemAt preStart 2;
+      nodeBootstrap = builtins.elemAt preStart 3;
+      routeProbePluginBootstrap = builtins.elemAt preStart 4;
+      themeArchive = fra0.environment.etc."komari/themes/komari-theme-Transit-v1.4.5.zip".source;
+      routeProbePluginArchive = fra0Pkgs.komari-transit-route-probe;
+    in
+    assert builtins.length preStart >= 5;
+    assert lib.hasSuffix "komari-theme-Transit-v1.4.5.zip" (toString themeArchive);
+    assert !(fra0.services ? komariNetworkProbe);
+    fra0Pkgs.runCommand "komari-theme-bootstrap-test"
+      {
+        nativeBuildInputs = [
+          fra0Pkgs.sqlite
+          fra0Pkgs.unzip
+          fra0Pkgs.jq
+        ];
+        inherit
+          themeBootstrap
+          themeArchive
+          pingBootstrap
+          nodeBootstrap
+          routeProbePluginBootstrap
+          routeProbePluginArchive
+          ;
+      }
+      ''
+        set -euo pipefail
+
+        database_for() {
+          local directory="$1"
+          mkdir -p "$directory/data/theme"
+          sqlite3 "$directory/komari.db" <<'SQL'
+          CREATE TABLE configs (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+          CREATE TABLE theme_configurations (short TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL DEFAULT '{}');
+          CREATE TABLE clients (uuid TEXT PRIMARY KEY, name TEXT, version TEXT, hidden NUMERIC DEFAULT false);
+        CREATE TABLE ping_tasks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, weight INTEGER NOT NULL DEFAULT 0,
+          name TEXT NOT NULL, clients TEXT, all_clients NUMERIC NOT NULL DEFAULT false,
+          type TEXT NOT NULL, target TEXT NOT NULL, interval INTEGER NOT NULL
+        );
+        SQL
+        }
+
+        run_bootstrap() {
+          STATE_DIRECTORY="$1" bash "$themeBootstrap"
+          STATE_DIRECTORY="$1" bash "$pingBootstrap"
+          STATE_DIRECTORY="$1" bash "$nodeBootstrap"
+          STATE_DIRECTORY="$1" bash "$routeProbePluginBootstrap"
+        }
+
+        fresh="$TMPDIR/fresh"
+        database_for "$fresh"
+        sqlite3 "$fresh/komari.db" "INSERT INTO configs VALUES ('theme', '\"default\"');"
+        run_bootstrap "$fresh"
+        test "$(sqlite3 "$fresh/komari.db" "SELECT value FROM configs WHERE key='theme';")" = '"Transit"'
+        test "$(sqlite3 "$fresh/komari.db" "SELECT data FROM theme_configurations WHERE short='Transit';")" = '{}'
+        test -s "$fresh/data/theme/Transit/komari-theme.json"
+        test "$(jq -r '.short + "|" + .version + "|" + (.permissions.allowRoutes|tostring) + "|" + ((.permissions.allowExec // false)|tostring)' "$fresh/data/plugin/transit-route-probe/komari-plugin.json")" = 'transit-route-probe|1.4.5|true|false'
+        test "$(jq -r '.plugins["transit-route-probe"].enabled' "$fresh/data/plugin/state.json")" = true
+        test "$(jq -r '.plugins["transit-route-probe"].approved_permissions_hash' "$fresh/data/plugin/state.json")" = 'sha256:c530891c54a2e953302825e2f95fbb3a1495b90108c004822a4777658110e3ab'
+        run_bootstrap "$fresh"
+        test "$(sqlite3 "$fresh/komari.db" "SELECT count(*) FROM theme_configurations;")" = 1
+        test "$(sqlite3 "$fresh/komari.db" "SELECT count(*) FROM ping_tasks WHERE clients='[]' AND all_clients=1;")" = 3
+        jq '.plugins["transit-route-probe"].enabled = false' "$fresh/data/plugin/state.json" > "$fresh/data/plugin/state.json.tmp"
+        mv "$fresh/data/plugin/state.json.tmp" "$fresh/data/plugin/state.json"
+        run_bootstrap "$fresh"
+        test "$(jq -r '.plugins["transit-route-probe"].enabled' "$fresh/data/plugin/state.json")" = false
+        test "$(jq -r '.plugins["komari-network-quality"].enabled' "$fresh/data/plugin/state.json")" = null
+
+        unconfigured="$TMPDIR/unconfigured"
+        database_for "$unconfigured"
+        sqlite3 "$unconfigured/komari.db" <<'SQL'
+        INSERT INTO configs VALUES ('theme', '"Glassmorphism"');
+        INSERT INTO theme_configurations VALUES ('Glassmorphism', '{"alertEnabled":false,"alertTitle":"","alertContent":"","threeNetPingEnabled":true,"customSetting":"keep"}');
+        INSERT INTO clients(uuid,version,hidden) VALUES ('b','1.6.20',0), ('a','1.6.20',0), ('unused',NULL,0), ('hidden','1.6.20',1);
+        SQL
+        mkdir -p "$unconfigured/data/theme/Glassmorphism"
+        printf 'preserved\n' > "$unconfigured/data/theme/Glassmorphism/marker"
+        mkdir -p "$unconfigured/data/plugin/komari-network-quality"
+        printf 'preserved\n' > "$unconfigured/data/plugin/komari-network-quality/marker"
+        jq -n '{plugins:{"komari-network-quality":{enabled:false,approved_permissions_hash:"existing-approval",last_error:"",updated_at:"2026-01-01T00:00:00Z"}}}' > "$unconfigured/data/plugin/state.json"
+        run_bootstrap "$unconfigured"
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT value FROM configs WHERE key='theme';")" = '"Transit"'
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT json_extract(data, '$.alertEnabled') FROM theme_configurations WHERE short='Glassmorphism';")" = 0
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT json_extract(data, '$.threeNetPingEnabled') FROM theme_configurations WHERE short='Glassmorphism';")" = 1
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT json_extract(data, '$.customSetting') FROM theme_configurations WHERE short='Glassmorphism';")" = keep
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT name,target FROM ping_tasks ORDER BY weight;")" = '北京电信|220.181.38.150
+        北京联通|202.106.50.1
+        北京移动|221.130.33.52'
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT count(*) FROM ping_tasks WHERE clients='[\"a\",\"b\"]' AND type='icmp' AND interval=30 AND all_clients=1;")" = 3
+        sqlite3 "$unconfigured/komari.db" "UPDATE ping_tasks SET interval=90 WHERE name='北京移动'; DELETE FROM ping_tasks WHERE name='北京电信';"
+        run_bootstrap "$unconfigured"
+        test "$(sqlite3 "$unconfigured/komari.db" 'SELECT count(*),max(interval) FROM ping_tasks;')" = '2|90'
+        test "$(sqlite3 "$unconfigured/komari.db" "SELECT count(*) FROM theme_configurations;")" = 2
+        test -s "$unconfigured/data/theme/Glassmorphism/marker"
+        test ! -e "$unconfigured/data/plugin/komari-network-quality"
+        test -s "$unconfigured/data/plugin-disabled/komari-network-quality/marker"
+        test "$(jq -r '.plugins["komari-network-quality"].approved_permissions_hash' "$unconfigured/data/plugin/state.json")" = existing-approval
+        test "$(jq -r '.plugins["transit-route-probe"].enabled' "$unconfigured/data/plugin/state.json")" = true
+
+        customized="$TMPDIR/customized"
+        database_for "$customized"
+        sqlite3 "$customized/komari.db" <<'SQL'
+        INSERT INTO configs VALUES ('theme', '"Glassmorphism"');
+        INSERT INTO theme_configurations VALUES ('Glassmorphism', '{"alertEnabled":false,"alertTitle":"Custom title","alertContent":"Custom content","threeNetPingEnabled":false}');
+        INSERT INTO ping_tasks(weight,name,clients,type,target,interval) VALUES (9,'北京联通','["a"]','tcp','example.org:443',60);
+        SQL
+        run_bootstrap "$customized"
+        test "$(sqlite3 "$customized/komari.db" 'SELECT count(*),min(weight) FROM ping_tasks;')" = '3|9'
+        test "$(sqlite3 "$customized/komari.db" "SELECT type,target,interval,all_clients,clients FROM ping_tasks WHERE name='北京联通';")" = 'tcp|example.org:443|60|0|["a"]'
+        test "$(sqlite3 "$customized/komari.db" "SELECT value FROM configs WHERE key='theme';")" = '"Transit"'
+        test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.alertEnabled') FROM theme_configurations WHERE short='Glassmorphism';")" = 0
+        test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.alertTitle') FROM theme_configurations WHERE short='Glassmorphism';")" = 'Custom title'
+        test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.alertContent') FROM theme_configurations WHERE short='Glassmorphism';")" = 'Custom content'
+        test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.threeNetPingEnabled') FROM theme_configurations WHERE short='Glassmorphism';")" = 0
+        test "$(sqlite3 "$customized/komari.db" "SELECT count(*) FROM theme_configurations WHERE short='Transit';")" = 1
+
+        node_scope="$TMPDIR/node-scope"
+        database_for "$node_scope"
+        sqlite3 "$node_scope/komari.db" <<'SQL'
+        INSERT INTO clients(uuid,name,version,hidden) VALUES
+          ('arx8','Auto-arx8','1.6.20',0),
+          ('surface','Auto-surface','1.6.20',0),
+          ('cu','Auto-cu','1.6.20',0),
+          ('fra0','Auto-fra0','1.6.20',0),
+          ('old','Auto-old',NULL,0);
+        INSERT INTO ping_tasks(weight,name,clients,all_clients,type,target,interval)
+        VALUES (1,'carrier','["arx8","surface","cu","fra0"]',1,'icmp','192.0.2.1',30);
+        SQL
+        sqlite3 "$node_scope/komari.db" "CREATE TRIGGER fail_node_scope BEFORE UPDATE ON clients BEGIN SELECT raise(FAIL, 'interrupted'); END;"
+        if STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap" 2>/dev/null; then exit 1; fi
+        test ! -e "$node_scope/data/.komari-agent-node-scope-v1"
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT clients FROM ping_tasks WHERE name='carrier';")" = '["arx8","surface","cu","fra0"]'
+        sqlite3 "$node_scope/komari.db" 'DROP TRIGGER fail_node_scope;'
+        STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap"
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='cu';")" = 'cu|0'
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='fra0';")" = 'fra0|0'
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='arx8';")" = 'Auto-arx8|1'
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='surface';")" = 'Auto-surface|1'
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name FROM clients WHERE uuid='old';")" = 'Auto-old'
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT clients FROM ping_tasks WHERE name='carrier';")" = '["cu","fra0"]'
+        sqlite3 "$node_scope/komari.db" "UPDATE clients SET name='Custom cu' WHERE uuid='cu';"
+        STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap"
+        test "$(sqlite3 "$node_scope/komari.db" "SELECT name FROM clients WHERE uuid='cu';")" = 'Custom cu'
+
+        retry="$TMPDIR/retry"
+        database_for "$retry"
+        sqlite3 "$retry/komari.db" "CREATE TRIGGER fail BEFORE INSERT ON ping_tasks WHEN NEW.name='北京移动' BEGIN SELECT raise(FAIL, 'interrupted'); END;"
+        if STATE_DIRECTORY="$retry" bash "$pingBootstrap" 2>/dev/null; then exit 1; fi
+        test "$(sqlite3 "$retry/komari.db" 'SELECT count(*) FROM ping_tasks;')" = 0
+        sqlite3 "$retry/komari.db" 'DROP TRIGGER fail;'
+        run_bootstrap "$retry"
+        test "$(sqlite3 "$retry/komari.db" 'SELECT count(*) FROM ping_tasks;')" = 3
+        touch "$out"
+      '';
+
+  monitoring-alert-policy-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      rules = lib.concatLists (
+        map (group: group.rules) fra0.services.cluster-monitoring.alertRules.groups
+      );
+      alertNames = map (rule: rule.alert) rules;
+      coreServiceAlert = lib.findFirst (rule: rule.alert == "CoreServiceFailed") null rules;
+      telegram = builtins.head fra0.services.prometheus.alertmanager.configuration.receivers;
+      dashboardPath =
+        (builtins.head fra0.services.grafana.provision.dashboards.settings.providers).options.path
+        + "/network-quality.json";
+      dashboard = lib.importJSON dashboardPath;
+      machineRow = builtins.head dashboard.panels;
+      latencyPanel = builtins.head machineRow.panels;
+    in
+    assert
+      alertNames == [
+        "HostDown"
+        "CoreServiceFailed"
+      ];
+    assert lib.hasInfix "postgresql" coreServiceAlert.expr;
+    assert lib.hasInfix "koofr-mount" coreServiceAlert.expr;
+    assert lib.hasInfix "alist" coreServiceAlert.expr;
+    assert lib.hasInfix "rustic-backups" coreServiceAlert.expr;
+    assert fra0.services.prometheus.alertmanager.configuration.route.repeat_interval == "24h";
+    assert !(builtins.head telegram.telegram_configs).send_resolved;
+    assert machineRow.repeat == "host";
+    assert latencyPanel.title == "TCP 建连延迟";
+    assert !(lib.hasInfix "failure ratio" dashboard.description);
+    assert !(lib.any (panel: panel.title == "TCP 失败率") machineRow.panels);
+    fra0Pkgs.runCommand "monitoring-alert-policy-test" { } ''touch "$out"'';
+
+  network-quality-probe-script-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      probeCommand = fra0.systemd.services.network-quality-probe.serviceConfig.ExecStart;
+      probeScript = builtins.elemAt (lib.splitString " " probeCommand) 1;
+    in
+    fra0Pkgs.runCommand "network-quality-probe-script-test"
+      {
+        nativeBuildInputs = [ fra0Pkgs.python3 ];
+      }
+      ''
+        python3 -c 'import pathlib,sys; path=sys.argv[1]; compile(pathlib.Path(path).read_text(), path, "exec")' ${lib.escapeShellArg probeScript}
+        touch "$out"
+      '';
+
+  vertex-delete-rule-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      vertexService = fra0.systemd.services.podman-vertex;
+      preStart = vertexService.serviceConfig.ExecStartPre;
+      syncRule = builtins.readFile (builtins.elemAt preStart 1);
+      qb = fra0.nixflix.torrentClients.qbittorrent;
+    in
+    assert lib.any (script: lib.hasInfix "vertex-sync-upload-first-rule" (toString script)) preStart;
+    assert lib.hasInfix ".minFreeSpace = \"50\"" syncRule;
+    assert lib.hasInfix ".minFreeSpaceUnit = \"GiB\"" syncRule;
+    assert qb.serverConfig.BitTorrent.Session.DHTEnabled == false;
+    assert qb.serverConfig.BitTorrent.Session.PeXEnabled == false;
+    assert qb.serverConfig.BitTorrent.Session.LSDEnabled == false;
+    assert qb.serverConfig.Network.Proxy.Type == "SOCKS5";
+    fra0Pkgs.runCommand "vertex-delete-rule-test"
+      {
+        nativeBuildInputs = [ fra0Pkgs.nodejs ];
+        rule = ../../nixos/modules/services/media/vertex-delete-rule.js;
+      }
+      ''
+        node ${../vertex-delete-rule-test.mjs} "$rule"
+        touch "$out"
+      '';
 }

@@ -8,8 +8,8 @@ let
   mysqlBackupLocation = config.services.mysqlBackup.location or "/var/backup/mysql";
 
   # MySQL / MariaDB 数据库恢复脚本：从 /var/backup/mysql 导入
-  resticRestoreMysql = pkgs.writeShellApplication {
-    name = "restic-restore-mysql";
+  rusticRestoreMysql = pkgs.writeShellApplication {
+    name = "rustic-restore-mysql";
     runtimeInputs = with pkgs; [
       (if config.services.mysql.enable then config.services.mysql.package else pkgs.mariadb)
       zstd
@@ -143,10 +143,10 @@ let
   };
 in
 {
-  imports = [ nixosModules.services.restic ];
+  imports = [ nixosModules.services.rustic ];
 
   environment.systemPackages = [
-    resticRestoreMysql
+    rusticRestoreMysql
   ];
 
   services.mysql = {
@@ -164,10 +164,10 @@ in
     calendar = "01:15:00"; # 备份时间调度（如 postgresqlBackup.startAt，支持 systemd OnCalendar 表达式）
   };
 
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     "/var/backup/mysql"
   ];
-  systemd.services."restic-backups-borgbase" = {
+  systemd.services."rustic-backups-borgbase" = {
     after = [ "automysqlbackup.service" ];
   };
 

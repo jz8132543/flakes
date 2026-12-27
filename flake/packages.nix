@@ -90,6 +90,8 @@
         mactahoe-gdm = mactahoe.gdmTheme;
         cmcc-jtydn = inputs.nur-packages.packages.${system}.cmcc-jtydn;
         inherit (localPackages)
+          aster-core
+          tsubasa
           corplink-rs
           fluxdown
           hdr-wallpaper
@@ -98,12 +100,23 @@
           komari
           komari-agent
           komari-theme-enhanced
+          komari-theme-transit
+          komari-transit-route-probe
+          komari-transit-route-probe-helper
+          pi-goal
+          pi-web
           ssh-race
           ziwei-doushu
           ;
       }
+      // lib.optionalAttrs (localPackages ? "komari-network-probe") {
+        inherit (localPackages)
+          komari-network-probe
+          komari-network-quality
+          ;
+      }
       // lib.optionalAttrs (system == "x86_64-linux") {
-        inherit (localPackages) bitwig-studio;
+        inherit (localPackages) bitwig-studio pingap;
         bitwig-studio-patched = localPackages.bitwig-studio.override { applyJarPatch = true; };
       }
       // can0LowmemKexec;

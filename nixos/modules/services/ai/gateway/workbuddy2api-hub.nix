@@ -13,7 +13,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.workbuddy2api-hub = {
@@ -125,6 +125,6 @@ in
       "d ${cfg.dataDir}/subbridge-data 0700 root root -"
     ];
     environment.global-persistence.directories = [ cfg.dataDir ];
-    services.restic.backups.borgbase.paths = [ cfg.dataDir ];
+    services.rustic.backups.borgbase.paths = [ cfg.dataDir ];
   };
 }

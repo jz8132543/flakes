@@ -99,7 +99,7 @@ let
         type = "dashboard";
       }
     ];
-    description = "TCP connect latency and failure ratio from each monitored node to Shanxi carrier endpoints.";
+    description = "TCP connect latency and classified routes from each monitored node to Shanxi carrier endpoints.";
     editable = true;
     graphTooltip = 1;
     panels = [

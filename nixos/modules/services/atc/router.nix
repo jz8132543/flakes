@@ -10,12 +10,15 @@ let
   domain = config.networking.domain;
   data = (builtins.fromJSON (builtins.readFile ../../../../lib/data/data.json)).cdn;
   controls = filter builtins.isAttrs (data.controlNodes or [ ]);
-  # Ignore stale generated entries without a public IPv4; those cannot serve as DNS edges.
-  edgeNodes = filter (n: (n.ipv4 or null) != null) (data.edgeNodes or [ ]);
+  pingap = import ../pingap/settings.nix { inherit lib; };
+  edgeNodes = mapAttrsToList (name: edge: {
+    inherit name;
+    inherit (edge) weight;
+    host = "${name}.${domain}";
+  }) pingap.activeEdges;
   origins = controls ++ (filter builtins.isAttrs (data.originNodes or [ ]));
   nsHosts = data.nsHosts or [ data.nsHost ];
-  controlNode = findFirst (n: n.name == config.networking.hostName) null controls;
-  selfNode = findFirst (n: n.name == config.networking.hostName) controlNode edgeNodes;
+  selfNode = findFirst (n: n.name == config.networking.hostName) null controls;
   selfIpv4 = if selfNode != null then selfNode.ipv4 or null else null;
   selfIpv6 = if selfNode != null then selfNode.ipv6 or null else null;
   addresses = n: {
@@ -31,7 +34,12 @@ let
       nameservers = map (n: "${n}.${domain}") nsHosts;
       admin = "admin.${domain}";
       ttl = cfg.dns.ttl;
-      edges = map (n: (addresses n) // { inherit (n) name weight; }) edgeNodes;
+      edges = edgeNodes;
+      probe = {
+        host = "${pingap.probe.service}.${domain}";
+        inherit (pingap.probe) path;
+        port = config.ports.https;
+      };
       origins = listToAttrs (map (n: nameValuePair n.name (addresses n)) origins);
       inherit (data) services;
       apex_origin = cfg.steering.apexOrigin;
@@ -73,7 +81,7 @@ in
       listenAddresses = mkOption {
         type = types.listOf types.str;
         default = (optional (selfIpv4 != null) selfIpv4) ++ (optional (selfIpv6 != null) selfIpv6);
-        description = "Public addresses from cdn.controlNodes/edgeNodes to bind.";
+        description = "Public addresses of this authoritative control node.";
       };
       port = mkOption {
         type = types.port;
@@ -115,23 +123,23 @@ in
       };
       pollInterval = mkOption {
         type = types.ints.between 1 60;
-        default = 5;
+        default = 15;
         description = "Seconds between background health snapshots.";
       };
       pollBudget = mkOption {
         type = types.ints.between 1 30;
-        default = 3;
+        default = 6;
         description = "Total wall-clock seconds allowed for one bounded-concurrency snapshot poll.";
       };
       httpTimeout = mkOption {
         type = types.ints.between 1 10;
-        default = 1;
-        description = "HTTP socket timeout in seconds within the total poll budget.";
+        default = 4;
+        description = "TLS and application probe timeout within the total poll budget.";
       };
       maxAge = mkOption {
         type = types.ints.between 5 120;
-        default = 20;
-        description = "Maximum age of CrStates lastPoll, edge cdn.sampled_at and in-memory snapshots; missing/malformed/stale data always fail closed.";
+        default = 40;
+        description = "Maximum age in seconds of a verified address and its application response.";
       };
       recoverySuccesses = mkOption {
         type = types.ints.between 1 20;
@@ -149,8 +157,8 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion = edgeNodes != [ ] || origins != [ ];
-        message = "services.atc.router: an origin is required when no addressed CDN edges are available.";
+        assertion = all (name: any (n: n.name == name) origins) (attrValues data.services);
+        message = "services.atc.router: every service requires an origin for failover.";
       }
       {
         assertion =
@@ -160,15 +168,19 @@ in
       }
       {
         assertion = selfNode != null && cfg.dns.listenAddresses != [ ];
-        message = "services.atc.router: current host must have public addresses in cdn.controlNodes/edgeNodes.";
+        message = "services.atc.router: current host must have public addresses in cdn.controlNodes.";
       }
       {
-        assertion = nsHosts != [ ] && all (h: any (n: n.name == h) (controls ++ edgeNodes)) nsHosts;
-        message = "services.atc.router: nameservers must be configured control/edge nodes.";
+        assertion = nsHosts != [ ] && all (h: any (n: n.name == h) controls) nsHosts;
+        message = "services.atc.router: only control nodes serve authoritative DNS.";
       }
       {
         assertion = cfg.steering.apexOrigin == null || any (n: n.name == cfg.steering.apexOrigin) controls;
         message = "services.atc.router: apexOrigin must be an explicitly configured control node.";
+      }
+      {
+        assertion = all (s: elem s cfg.steering.originBypassServices) data.originOnlyServices;
+        message = "services.atc.router: origin-only services have no Pingap SNI route and must bypass edges.";
       }
       {
         assertion = all (
@@ -204,7 +216,7 @@ in
     environment.etc."traffic_router/steering.json".source = steeringConfig;
 
     systemd.services.atc-dns-steering = {
-      description = "ATC authoritative DNS and background health sampler";
+      description = "CDN authoritative DNS and Pingap end-to-end probes";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
@@ -214,6 +226,7 @@ in
         User = "trafficrouter";
         Group = "trafficrouter";
         ExecStart = "${python}/bin/python3 ${./steering.py} /etc/traffic_router/steering.json";
+        Environment = "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
         Restart = "always";
         RestartSec = "2s";
         TimeoutStopSec = "5s";
@@ -227,6 +240,7 @@ in
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
+          "AF_UNIX"
         ];
       };
       restartTriggers = [

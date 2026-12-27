@@ -85,12 +85,30 @@ locals {
       endpoints_v4 = []
       endpoints_v6 = []
     }
+    lax0 = {
+      records = {
+        a = {
+          proxied = false
+          type    = "A"
+          value   = "68.164.14.193"
+        }
+        aaaa = {
+          proxied = false
+          type    = "AAAA"
+          value   = "2602:f32b:2:35ff:8941:ad70:d779:1d11"
+        }
+      }
+      ddns_records = {}
+      host_indices = [32]
+      endpoints_v4 = []
+      endpoints_v6 = []
+    }
     tyo1 = {
       records = {
         a = {
           proxied = false
           type    = "A"
-          value   = "216.23.85.218"
+          value   = "13.141.79.159"
         }
         aaaa = {
           proxied = false
@@ -108,7 +126,7 @@ locals {
         a = {
           proxied = false
           type    = "A"
-          value   = "103.231.56.56"
+          value   = "154.51.28.186"
         }
       }
       ddns_records = {}

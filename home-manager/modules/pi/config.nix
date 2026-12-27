@@ -11,6 +11,8 @@ let
       builtins.readFile ./llama-swap.ts
     )
   );
+  resilienceExtension = pkgs.writeText "pi-resilience.ts" (builtins.readFile ./resilience.ts);
+  piGoal = pkgs.callPackage ../../../pkgs/pi-goal { };
 in
 {
   home.file.".pi/agent/settings.json" = {
@@ -18,9 +20,25 @@ in
       extensions = [
         "${gatewayExtension}"
         "${llamaSwapExtension}"
+        "${piGoal}/.pi/extensions/pi-goal/index.ts"
+        "${resilienceExtension}"
       ];
+      retry = {
+        enabled = true;
+        maxRetries = 8;
+        baseDelayMs = 3000;
+        maxAgentDelayMs = 60000;
+        provider = {
+          # Let the parsed-stream watchdog fire first; keep a final HTTP timeout as a backstop.
+          timeoutMs = 660000;
+          maxRetries = 0;
+          maxRetryDelayMs = 60000;
+        };
+      };
     };
   };
+
+  home.file.".pi/agent/skills/pi-goal-writer".source = "${piGoal}/skills/pi-goal-writer";
 
   home.global-persistence.directories = [ ".pi" ];
 

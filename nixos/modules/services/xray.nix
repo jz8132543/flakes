@@ -8,7 +8,7 @@
   singBoxLockExecutable ? true,
   shoesLockExecutable ? true,
   needProxy ? false,
-  xrayPort ? 8555,
+  xrayPort ? null,
   proxyHosts ? [
     "fra0.dora.im"
     "tyo0.dora.im"
@@ -44,7 +44,6 @@
   healthCheckUrl ? "https://www.gstatic.com/generate_204",
   socks ? true,
   socksPort ? 1080,
-  hysteria2 ? false,
 }:
 {
   config,
@@ -56,15 +55,10 @@ let
   isXray = core == "xray";
   isExtended = core == "sing-box-extended";
   isShoes = core == "shoes";
-  supportsHysteria2 = isShoes || isExtended;
+  tsubasaEnabled = config.services.tsubasa.enable or false;
+  listenPort = if xrayPort == null then config.ports.proxy-public else xrayPort;
   serviceName = if isXray then "xray" else "sing-box";
-  hysteriaCredentialDir = if isShoes then "shoes.service" else "sing-box.service";
   restartServiceName = if isShoes then "shoes" else serviceName;
-  effectiveSingBoxBuildTags =
-    if hysteria2 && isExtended then
-      lib.unique ((if singBoxBuildTags == null then [ ] else singBoxBuildTags) ++ [ "with_quic" ])
-    else
-      singBoxBuildTags;
   binaryLockEnabled = (isExtended && singBoxLockExecutable) || (isShoes && shoesLockExecutable);
   binaryLockServiceName = if isShoes then "shoes-binary-lock" else "sing-box-binary-lock";
   binaryLockMemoryLimit = if isShoes then "33M" else "64M";
@@ -102,12 +96,12 @@ let
   };
   upstreamSingBoxPackage = pkgs.nur.repos.ataraxiasjel.sing-box-extended;
   singBoxPackage =
-    if effectiveSingBoxBuildTags == null && singBoxGoAMD64 == null then
+    if singBoxBuildTags == null && singBoxGoAMD64 == null then
       upstreamSingBoxPackage
     else
       upstreamSingBoxPackage.overrideAttrs (
         _:
-        (lib.optionalAttrs (effectiveSingBoxBuildTags != null) { tags = effectiveSingBoxBuildTags; })
+        (lib.optionalAttrs (singBoxBuildTags != null) { tags = singBoxBuildTags; })
         // (lib.optionalAttrs (singBoxGoAMD64 != null) { GOAMD64 = singBoxGoAMD64; })
       );
   binaryLock = pkgs.writeShellApplication {
@@ -255,7 +249,7 @@ let
       global_settings.max_connections = 1024;
     }
     {
-      address = "[::]:${toString xrayPort}";
+      address = "[::]:${toString listenPort}";
       protocol = {
         type = "tls";
         reality_targets = lib.listToAttrs (
@@ -298,22 +292,6 @@ let
       ];
     }
   ]
-  ++ lib.optionals (hysteria2 && isShoes) [
-    {
-      address = "[::]:${toString xrayPort}";
-      transport = "quic";
-      quic_settings = {
-        cert = "/run/credentials/${hysteriaCredentialDir}/hysteria2.crt";
-        key = "/run/credentials/${hysteriaCredentialDir}/hysteria2.key";
-        alpn_protocols = [ "h3" ];
-      };
-      protocol = {
-        type = "hysteria2";
-        password = config.sops.placeholder."proxy/passwd";
-        udp_enabled = true;
-      };
-    }
-  ]
   ++ lib.optionals socks [
     {
       address = "[::]:${toString socksPort}";
@@ -341,7 +319,7 @@ let
       {
         tag = "vless-in";
         listen = "::";
-        port = xrayPort;
+        port = listenPort;
         protocol = "vless";
         settings = {
           clients = [ { id = config.sops.placeholder."xray/uuid"; } ];
@@ -394,7 +372,7 @@ let
         protocol = "vless";
         settings = {
           address = host;
-          port = 8555;
+          port = config.ports.proxy-public;
           id = config.sops.placeholder."xray/uuid";
           encryption = "none";
         };
@@ -501,10 +479,6 @@ in
       message = "xray.nix: additional REALITY names require Xray or Shoes server core";
     }
     {
-      assertion = !hysteria2 || supportsHysteria2;
-      message = "xray.nix: the integrated Hysteria2 listener requires Shoes or sing-box-extended";
-    }
-    {
       assertion = !needProxy || proxyHosts != [ ];
       message = "xray.nix: needProxy requires at least one proxy host";
     }
@@ -525,31 +499,30 @@ in
       message = "xray.nix: health checks must use HTTPS";
     }
     {
-      assertion = !socks || socksPort != xrayPort;
+      assertion = !socks || socksPort != listenPort;
       message = "xray.nix: SOCKS and primary inbound ports must differ";
     }
   ];
   sops.secrets = {
     "xray/uuid" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
     };
     "xray/private_key" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
     };
     "xray/short_id" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
     };
     "xray/cf_tunnel_token" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
     };
     "xray/public_key" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
-    };
-  }
-  // lib.optionalAttrs (supportsHysteria2 && hysteria2) {
-    "proxy/passwd" = {
-      mode = "0400";
-      restartUnits = [ "${restartServiceName}.service" ];
     };
   };
 
@@ -583,7 +556,7 @@ in
             type = "vless";
             tag = "vless-in";
             listen = "::";
-            listen_port = xrayPort;
+            listen_port = listenPort;
             users = [
               (
                 {
@@ -619,27 +592,6 @@ in
           }
         )
       ]
-      ++ lib.optionals (hysteria2 && isExtended) [
-        {
-          type = "hysteria2";
-          tag = "hysteria2-in";
-          listen = "::";
-          listen_port = xrayPort;
-          users = [
-            {
-              name = "default";
-              password = config.sops.placeholder."proxy/passwd";
-            }
-          ];
-          tls = {
-            enabled = true;
-            server_name = serverName;
-            certificate_path = "/run/credentials/sing-box.service/hysteria2.crt";
-            key_path = "/run/credentials/sing-box.service/hysteria2.key";
-            alpn = [ "h3" ];
-          };
-        }
-      ]
       ++ lib.optionals socks [
         {
           type = "socks";
@@ -673,7 +625,7 @@ in
             tag = "proxy-${toString i}";
             type = "vless";
             server = host;
-            server_port = 8555;
+            server_port = config.ports.proxy-public;
             uuid = config.sops.placeholder."xray/uuid";
             tls = {
               enabled = true;
@@ -772,10 +724,6 @@ in
     package = lib.mkIf isExtended singBoxPackage;
   };
 
-  security.acme.certs."main".reloadServices = lib.mkIf (hysteria2 && supportsHysteria2) [
-    "${restartServiceName}.service"
-  ];
-
   systemd.services.shoes = lib.mkIf isShoes {
     description = "shoes proxy server";
     wantedBy = [ "multi-user.target" ];
@@ -786,10 +734,6 @@ in
       ExecStart = "${lib.getExe shoesPackage} \${CREDENTIALS_DIRECTORY}/config.yaml";
       LoadCredential = [
         "config.yaml:${config.sops.templates."shoes-config-current.yaml".path}"
-      ]
-      ++ lib.optionals hysteria2 [
-        "hysteria2.crt:${config.security.acme.certs."main".directory}/fullchain.pem"
-        "hysteria2.key:${config.security.acme.certs."main".directory}/key.pem"
       ];
       Restart = "on-failure";
       RestartSec = "2s";
@@ -859,10 +803,6 @@ in
     // lib.optionalAttrs (!isXray && !isShoes) {
       LoadCredential = [
         "config.json:${config.sops.templates."sing-box-config.json".path}"
-      ]
-      ++ lib.optionals (hysteria2 && isExtended) [
-        "hysteria2.crt:${config.security.acme.certs."main".directory}/fullchain.pem"
-        "hysteria2.key:${config.security.acme.certs."main".directory}/key.pem"
       ];
       ExecStart = lib.mkForce [
         ""
@@ -877,22 +817,7 @@ in
     };
   };
 
-  # 5. Traefik SNI Passthrough 保持对接
-  services.traefik.dynamicConfigOptions.tcp = {
-    routers.xray = {
-      entryPoints = [
-        "https"
-        "https-alt"
-      ];
-      service = "xray";
-      tls.passthrough = true;
-      rule = lib.concatStringsSep " || " (map (name: "HostSNI(`${name}`)") realityServerNames);
-    };
-
-    services.xray.loadbalancer.servers = [ { address = "127.0.0.1:${toString xrayPort}"; } ];
-  };
-
-  # 6. 定时重启
+  # 5. 定时重启
   systemd.timers = {
     proxy-restart = {
       wantedBy = [ "timers.target" ];
@@ -915,13 +840,13 @@ in
     allowedTCPPorts = [
       8443
       8444
-      xrayPort
+      listenPort
     ];
     allowedUDPPorts = [
       8443
       8444
-      xrayPort
-    ];
+    ]
+    ++ lib.optional tsubasaEnabled listenPort;
     # SOCKS binds the wildcard, so the firewall is the only thing keeping it off
     # the public interfaces. The port is deliberately NOT in allowedTCPPorts /
     # allowedUDPPorts; these interfaces are trusted wholesale instead, which

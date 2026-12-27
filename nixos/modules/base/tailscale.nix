@@ -10,7 +10,7 @@ let
   relayCfg = config.services.tailscalePeerRelay;
 in
 {
-  imports = [ nixosModules.services.restic ];
+  imports = [ nixosModules.services.rustic ];
   options.services.tailscalePeerRelay = {
     enable = lib.mkEnableOption "Tailscale peer relay server" // {
       default = true;
@@ -217,7 +217,7 @@ in
           TimeoutStartSec = "30s";
         };
       };
-      services.restic.backups.borgbase.paths = [
+      services.rustic.backups.borgbase.paths = [
         "/var/lib/tailscale/tailscaled.state"
       ];
     }

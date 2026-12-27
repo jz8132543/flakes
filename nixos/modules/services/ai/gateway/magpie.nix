@@ -217,7 +217,7 @@ in
 {
   imports = [
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.magpie = {
@@ -449,14 +449,14 @@ in
       "d ${cfg.dataDir} 0700 magpie magpie -"
     ];
     environment.global-persistence.directories = [ cfg.dataDir ];
-    services.restic.backups.borgbase.paths = [ cfg.dataDir ];
-    services.restic.backups.borgbase.exclude = lib.mkAfter [
+    services.rustic.backups.borgbase.paths = [ cfg.dataDir ];
+    services.rustic.backups.borgbase.exclude = lib.mkAfter [
       "${cfg.dataDir}/cache/**"
       "${cfg.dataDir}/magpie/icons/**"
       "${cfg.dataDir}/magpie/plugin-icons.json"
       "${cfg.dataDir}/magpie/*.lock"
     ];
-    services.restic.backups.koofr = {
+    services.rustic.backups.koofr = {
       paths = lib.mkForce [ cfg.dataDir ];
       timerConfig.OnCalendar = lib.mkForce "daily";
     };

@@ -48,8 +48,12 @@ in
     }
   ];
 
-  sops.secrets = lib.genAttrs (builtins.attrValues secretNames) (_: {
-    sopsFile = config.sops-file.get "common.yaml";
+  sops.secrets = lib.genAttrs (builtins.attrValues secretNames) (name: {
+    sopsFile =
+      if lib.hasPrefix "cortendesk/" name then
+        config.sops-file.namespace "cortendesk"
+      else
+        config.sops-file.get "common.yaml";
     restartUnits = [ "${containerUnit}.service" ];
   });
 

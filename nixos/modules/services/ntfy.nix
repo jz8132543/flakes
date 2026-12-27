@@ -4,7 +4,7 @@
   ...
 }:
 {
-  imports = [ nixosModules.services.restic ];
+  imports = [ nixosModules.services.rustic ];
 
   services.ntfy-sh = {
     enable = true;
@@ -42,7 +42,7 @@
   # };
   #
   # systemd.services.ntfy-sh.serviceConfig.RuntimeDirectory = ["ntfy-sh"];
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     config.services.ntfy-sh.settings.auth-file
   ];
 

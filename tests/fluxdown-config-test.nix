@@ -13,10 +13,12 @@ let
     in
     assert fluxdown.enable;
     assert fluxdown.autostart;
+    assert fluxdown.package.version == "0.6.14";
     assert home.home.sessionVariables.FLUXDOWN_SAVE_DIR == downloadDir;
     assert lib.elem fluxdown.package home.home.packages;
     assert extensions."fluxdown@fluxdown.app".installation_mode == "force_installed";
     assert lib.hasPrefix "file:///nix/store/" extensions."fluxdown@fluxdown.app".install_url;
+    assert lib.hasSuffix "FluxDown-0.6.14-firefox.xpi" extensions."fluxdown@fluxdown.app".install_url;
     assert extensions."aria2-integration".installation_mode == "blocked";
     assert lib.elem "meleenglfggcmcajknpeeeiobnpfmahc" host.config.programs.chromium.extensions;
     assert !lib.elem "mpkodccbngfoacfalldjimigihfbocjn" host.config.programs.chromium.extensions;

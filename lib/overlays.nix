@@ -218,7 +218,6 @@
       qdrant = inputs.nixos-2605.legacyPackages.${final.stdenv.hostPlatform.system}.qdrant;
       # Keep ATS 9 and its matching PCRE1 dependency from the locked stable input.
       trafficserver = inputs.nixos-2605.legacyPackages.${final.stdenv.hostPlatform.system}.trafficserver;
-      nectarlink = inputs.nectarlink.packages.${final.stdenv.hostPlatform.system}.default;
       rime-wanxiang-gram = inputs.rime-wanxiang-gram.outPath;
       mactahoe = import ./mactahoe-packages.nix {
         pkgs = final;

@@ -2,6 +2,7 @@
 {
   sops.secrets = {
     "matrix/turn_shared_secret" = {
+      sopsFile = config.sops-file.namespace "matrix";
       mode = "0440";
       group = "acme";
     };

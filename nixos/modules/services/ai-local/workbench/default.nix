@@ -76,6 +76,8 @@ in
     sops.secrets."openai_api_key" = { };
 
     sops.templates."pi/gateway-key" = {
+      # The host Pi Web process and the jailed CLI share the same auth command.
+      path = jailKey;
       owner = "tippy";
       group = "users";
       mode = "0400";

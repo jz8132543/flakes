@@ -6,7 +6,7 @@
 
 本系统基于 **NixOS Flakes** 现代化声明式基础设施与容器化编排，为自建数字生活基建（Life-OS）打造了一套完整的全栈 AI、知识工程与拟人化情感陪伴中枢。
 
-系统贯彻**单一事实来源（Single Source of Truth）**、**100% 声明式开箱即用（Zero-Config Post-Deploy）**与**数据/状态严格持久化（Impermanence + 5GB Restic 严苛灾备）**三大工程原则：
+系统贯彻**单一事实来源（Single Source of Truth）**、**100% 声明式开箱即用（Zero-Config Post-Deploy）**与**数据/状态严格持久化（Impermanence + 5GB Rustic 严苛灾备）**三大工程原则：
 
 1. **单一事实来源与零手动配置**：身份认证（Keycloak OIDC 与原生密码登录）、API 路由（New-API）、模型映射及反向代理（Traefik）由声明式代码管理；本地 MCP bridges 独立提供工具接口，不依赖中心聚合网关。
 
@@ -525,12 +525,12 @@ KILO_DISABLE_PROJECT_CONFIG=1 "$KILO" run --dir /tmp \
 
 ---
 
-## 五、 5GB Restic 严苛备份与持久化防爆设计
+## 五、 5GB Rustic 严苛备份与持久化防爆设计
 
 针对云服务器 5GB 远程冷备存储配额，在 `nixos/modules/services/ai/companion/backup.nix` 中设计了精细的排除策略：
 
 ```nix
-services.restic.backups.borgbase = {
+services.rustic.backups.borgbase = {
   paths = lib.mkAfter [
     "${cfg.dataDir}/personas"
     "${cfg.dataDir}/memory"
@@ -560,9 +560,11 @@ services.restic.backups.borgbase = {
 };
 ```
 
+系统备份与恢复由 Rustic 执行，仓库继续使用已验证可兼容的 repository version 2；切换引擎不复制、不转换现有备份数据。Restic version 2 与 Rustic version 2 使用兼容的仓库布局，“Rustic 原生”表示由 Rustic 管理及使用其配置/功能，并非另一种必须搬迁数据的不兼容格式。Rustic 支持读取这些旧快照和检查索引/pack，新快照继续写入原仓库目录。
+
 - **防爆效果**：
   - NapCat 在大型活跃群聊中运行数周会积累数 GB 的高清图片与短视频（存放在 `ChatMsg`、`Audio`、`Video`、`Pic`），这些属于易失性展示数据，排除后**备份体积从 3GB+ 直接降低至 35MB 左右**。
-  - 灾备恢复时，只需 `restic restore` 恢复核心凭据与 SQLite 数据库，NapCat 即可免扫码秒级上线。
+  - 灾备恢复时，只需 `rustic restore` 恢复核心凭据与 SQLite 数据库，NapCat 即可免扫码秒级上线。
 
 ---
 
@@ -845,9 +847,9 @@ OpenHands Web/API 入口由独立 oauth2-proxy 作为 Keycloak OIDC 反向代理
 
 ## 八、 AstrBot `/var/lib/dafeiyu/astrbot/data/` 目录全景、持久化与灾备字典
 
-为了确保在启用 Impermanence 内存根系统与 5GB Restic 严格限制时心中有数，以下为 AstrBot 数据目录下全部 18 项文件与子目录的完整功能解析与备份策略：
+为了确保在启用 Impermanence 内存根系统与 5GB Rustic 严格限制时心中有数，以下为 AstrBot 数据目录下全部 18 项文件与子目录的完整功能解析与备份策略：
 
-| 目录 / 文件名         | 类型 | 存储内容与功能说明                                                           | 是否建议 Persist (Impermanence) | 是否建议 Restic 远程备份 | 体积与排除考量                                         |
+| 目录 / 文件名         | 类型 | 存储内容与功能说明                                                           | 是否建议 Persist (Impermanence) | 是否建议 Rustic 远程备份 | 体积与排除考量                                         |
 | --------------------- | ---- | ---------------------------------------------------------------------------- | ------------------------------- | ------------------------ | ------------------------------------------------------ |
 | **`cmd_config.json`** | 文件 | **核心全局配置文件**（平台连接、LLM 提供商、Dashboard 账密、流控、安全设置） | **必须持久化**                  | **必须备份**             | ~8 KB，体积极小，整套机器人的核心配置资产              |
 | **`data_v4.db`**      | 文件 | **SQLite 核心业务数据库**（用户会话上下文、插件状态、使用统计、全局偏好）    | **必须持久化**                  | **必须备份**             | ~300 KB，聊天记忆与状态核心，压缩后极小                |
@@ -1015,9 +1017,9 @@ nix build --no-link .#nixosConfigurations.arx8.pkgs.openhands-desktop
 | `/var/lib/openhands/outputs`               | 用户交付产物目录                                                           |
 | `/var/lib/openhands/state`                 | OpenHands settings、会话、记忆、自动化数据库与内部加密状态                 |
 
-`/var/lib/openhands` 由 Impermanence 与 Restic 持久化/备份。旧 `/var/lib/dify` 与 Qdrant 数据不会自动删除；清理前须独立确认备份、保留策略及数据库消费者。
+`/var/lib/openhands` 由 Impermanence 与 Rustic 持久化/备份。旧 `/var/lib/dify` 与 Qdrant 数据不会自动删除；清理前须独立确认备份、保留策略及数据库消费者。
 
-Restic 覆盖 OpenHands state、knowledge、skills、outputs 与 workspace，并排除常见缓存。工作区、大型产物与容器镜像可能增长，应按现有 5GB 配额检查实际备份大小；不能假定启用备份就一定满足容量限制。
+Rustic 覆盖 OpenHands state、knowledge、skills、outputs 与 workspace，并排除常见缓存。工作区、大型产物与容器镜像可能增长，应按现有 5GB 配额检查实际备份大小；不能假定启用备份就一定满足容量限制。
 
 日常检查：
 
@@ -1064,7 +1066,13 @@ Pi 通过两个独立 provider 使用模型，provider ID 和 API URL 不代表�
 
 Pi 配置仅由 arx8 的用户模块导入。`gateway` 使用 Pi credential store 中的 SOPS 运行时命令引用，扩展按认证上下文解析 key 后请求模型目录；禁止把密钥粘贴进 Nix 文件、项目配置或命令行参数。未设置 `defaultProvider`/`defaultModel`，避免将启动行为锁死在单个本地模型或远程模型；Pi 使用其自身默认选择，并可在 `/model` 手动切换。
 
-Magpie 在 fra0 的 `/var/lib/magpie` 同时进入 BorgBase 与 Koofr Restic 备份；Koofr 仓库位于挂载路径 `/mnt/koofr/Services/restic/fra0`，备份服务复用现有 `koofr-mount.service`，每日运行，不创建第二个挂载实例。Koofr 挂载凭据沿用 SOPS `koofr/email` 和 `koofr/password`。
+Pi Web（`http://127.0.0.1:30141`）以 `tippy` 运行，与沙箱内的 Pi CLI 共享 `~/.pi/agent`。SOPS 在宿主机提供只允许 `tippy` 读取的 `/run/pi/gateway-key`，CLI 将其只读挂载到沙箱内同一路径。Pi Web 的用户服务无需在 `/run` 创建挂载点。
+
+用户级 `pi-web-model-catalog.timer` 在用户管理器启动 2 分钟后首次触发，此后每 12 小时调用 Pi Web 的 `POST /api/models/refresh`，仅刷新 `gateway`（Remote Gateway）。扩展按完整 ID 去重，用非空结果更新 Pi 的 `models-store.json`，不改写 `models.json`。认证未解析时，接口也可能返回成功，因此任务还检查缓存时间和模型数量。失败时保留上次有效目录，间隔 5 分钟重试，每小时最多启动 3 次。可用 `systemctl --user start pi-web-model-catalog.service` 立即刷新。
+
+Pi 的长任务韧性由固定版本 `pi-goal` 与本地 `pi-resilience` 扩展配合：原生 agent retry 上限为 8，provider 内层 retry 关闭；provider 请求超时为 11 分钟，扩展按已解析的 provider stream 事件和 assistant 增量刷新 10 分钟静默看门狗。看门狗只监测模型请求，不自动杀正在执行的 shell/tool，以免重复有副作用的操作。瞬态请求错误在 Pi 原生重试结束后使用 5 秒起步、上限 5 分钟的指数退避，连续扩展恢复最多 30 次；达到上限会暂停活动 Goal。普通对话默认不会在错误后自动发起新一轮，可通过运行环境变量 `PI_RESILIENCE_AUTOCONTINUE=1` 显式启用。重启后恢复到包含 active Goal 的同一 Pi 会话时会自动续跑；Pi 扩展热重载仍按 pi-goal 上游行为暂停 Goal，需要 `/goal resume`。已核实 pi-goal `0.1.7` 和 Pi `1.8.0` 扩展加载；未采用 `pi-resilient-retry`，其默认 unlimited continuation 不符合本机有界重试要求，且其自身没有流静默 watchdog。
+
+Magpie 在 fra0 的 `/var/lib/magpie` 同时进入 BorgBase 与 Koofr Rustic 备份；Koofr 仓库位于挂载路径 `/mnt/koofr/Services/restic/fra0`，备份服务复用现有 `koofr-mount.service`，每日运行，不创建第二个挂载实例。Koofr 挂载凭据沿用 SOPS `koofr/email` 和 `koofr/password`。
 
 本地发现扩展以 `fetch` 的 AbortSignal 支持取消；非成功 HTTP 状态或非预期响应会使刷新明确失败，不返回伪造的模型条目。扩展自身代码位于 Nix store，但它在 Pi 进程中运行，因此拥有 Pi 沙箱内的权限；不可把项目信任提示当作扩展隔离机制。沙箱网络开启以允许模型 API 连接，且 Pi 访问 `/nix/var/nix/daemon-socket`，应仅在可信用户和工作目录下运行。
 
@@ -1084,7 +1092,7 @@ ss -lnt '( sport = :8080 )'
 
 确认 `/model` 中出现 `strata/<llama-swap 返回的 ID>` 与 `gateway/<Magpie 返回的 ID>`。分别选取一个已发现模型，执行受控的短文本 completion；本地请求应在 llama-swap 日志中被路由，远程请求应在 Magpie 网关日志中可见。随后测试 `/model` 刷新和短暂上游不可用时的行为：本地目录反映当前路由器响应，远程目录保留 Pi 上次成功缓存。模型服务并非都能承诺无中断；部署后应逐项记录，而不能仅以 Pi 进程启动成功作为模型验收。
 
-截至本文本次更新，代码中的 provider 与配置已声明，尚未证明目标主机已部署或真实请求成功。部署记录必须按下文安全审查边界更新，不得把静态检查或系统构建写成运行时验收。
+2026-12-26 在 arx8 手动触发上述同步任务后，Pi Web 已启用列表和项目选择器中的 48 个远程模型 ID 均与网关实时目录一致，另保留 1 个本地模型。Pi CLI 离线列出了相同数量的模型。本次验证覆盖目录同步和可见性，未逐个调用模型生成内容。
 
 ### 10.1 SOPS 密钥维护
 
@@ -1107,7 +1115,7 @@ OpenHands 复用现有顶层 `openai_api_key`，本脚本不会再生成重复�
 
 Keycloak 启动时的 Realm 导入只用于新建 Realm。对于 `fra0` 上既有的 `users` Realm，在管理控制台添加 confidential client `openhands`，启用 Standard flow，关闭 Direct access grants，设置唯一回调 `https://openhands.dora.im/oauth2/callback`，并将其专属 client secret 写入对应 SOPS 键。入口仅允许 Keycloak 返回已验证的 `i@dora.im` 邮箱。确认旧客户端 `dify` 已停用后，可在该控制台将其移除。
 
-升级前确认旧 Canvas 状态和工作区的 Restic 快照可恢复。上一代使用 `openhands-data` OCI 卷和 `/var/lib/openhands-agent-canvas/projects`。如需保留会话历史，在维护窗口停止写入，从完整快照恢复应用状态及其内部加密材料到新 `state`，项目文件恢复到新 `workspace`。验证新会话密钥和模型令牌后再恢复服务。先保留旧卷和目录作为回滚来源。
+升级前确认旧 Canvas 状态和工作区的 Rustic 快照可恢复。上一代使用 `openhands-data` OCI 卷和 `/var/lib/openhands-agent-canvas/projects`。如需保留会话历史，在维护窗口停止写入，从完整快照恢复应用状态及其内部加密材料到新 `state`，项目文件恢复到新 `workspace`。验证新会话密钥和模型令牌后再恢复服务。先保留旧卷和目录作为回滚来源。
 
 ### 10.2 部署前检查
 

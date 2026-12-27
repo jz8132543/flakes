@@ -24,12 +24,22 @@ in
     terraform = lib.mkOption {
       type = lib.types.path;
     };
+    namespace = lib.mkOption {
+      type = with lib.types; functionTo path;
+      description = "SOPS file for a namespace, falling back to common.yaml during migration.";
+    };
   };
   config = {
     sops-file.directory = lib.mkDefault ../../../../secrets;
     sops-file.get = p: "${config.sops-file.directory}/${p}";
     sops-file.host = config.sops-file.get "hosts/${hostName}.yaml";
     sops-file.terraform = config.sops-file.get "terraform/hosts/${hostName}.yaml";
+    sops-file.namespace =
+      name:
+      let
+        file = config.sops-file.get "${name}.yaml";
+      in
+      if builtins.pathExists file then file else config.sops-file.get "common.yaml";
 
     sops = {
       defaultSopsFile = config.sops-file.get "common.yaml";

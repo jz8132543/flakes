@@ -477,6 +477,14 @@ in
     '';
   };
 
-  sops.secrets."homepage/headscale_key" = { };
-  sops.secrets."homepage/nextcloud_token" = { };
+  sops.secrets = {
+    "homepage/headscale_key" = { };
+    "homepage/nextcloud_token" = { };
+    "media/sonarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/radarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/prowlarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/lidarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/jellyseerr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/jellyfin_api_key".sopsFile = config.sops-file.namespace "media";
+  };
 }

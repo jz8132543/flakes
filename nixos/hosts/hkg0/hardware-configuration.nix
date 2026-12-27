@@ -8,12 +8,12 @@
     (modulesPath + "/profiles/qemu-guest.nix")
   ];
 
-  # disko.devices.disk.main.imageSize = "8G";
   boot.initrd.availableKernelModules = [
     "ata_piix"
     "uhci_hcd"
     "virtio_pci"
     "virtio_scsi"
+    "sd_mod"
   ];
   boot.initrd.kernelModules = [ ];
   boot.kernelModules = [ "kvm-intel" ];
@@ -26,21 +26,20 @@
       useDHCP = false;
       ipv4.addresses = [
         {
-          address = "103.231.56.56";
+          address = "154.51.28.186";
           prefixLength = 24;
         }
       ];
     };
 
     defaultGateway = {
-      address = "103.231.56.1";
+      address = "154.51.28.1";
       interface = "eth0";
     };
   };
 
-  # Setup the disk for deployment (assume /dev/vda for qemu virtio_blk)
-  # Though the actual format etc is done by dd over the raw image.
-  # utils.disk = "/dev/sda";
+  utils.disk = "/dev/sda";
+  cloud.btrfsSwapPartition.enable = true;
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   nix.gc.automatic = lib.mkForce true;
 }

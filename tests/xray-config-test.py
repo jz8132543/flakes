@@ -174,14 +174,12 @@ for name, fixture in FIXTURES.items():
     assert all(not credential.endswith("/nix/store") for credential in credentials)
     port = args.get("xrayPort", 8555)
     assert {8443, 8444, port} <= set(fixture["firewall"]["tcp"])
-    assert {8443, 8444, port} <= set(fixture["firewall"]["udp"])
+    assert {8443, 8444} <= set(fixture["firewall"]["udp"])
+    assert (port in fixture["firewall"]["udp"]) == fixture["tsubasaEnabled"]
     assert 1080 not in fixture["firewall"]["tcp"]
-    assert fixture["traefik"]["services"]["xray"]["loadbalancer"]["servers"] == [
-        {"address": f"127.0.0.1:{port}"}
-    ]
-    assert fixture["traefik"]["routers"]["xray"]["tls"]["passthrough"]
+    assert "xray" not in fixture["traefik"].get("services", {})
+    assert "xray" not in fixture["traefik"].get("routers", {})
     reality_names = args.get("realityServerNames", [args.get("serverName", "speedtest.dora.im")])
-    assert all(name in fixture["traefik"]["routers"]["xray"]["rule"] for name in reality_names)
     if core == "shoes":
         config_text = json.dumps(config).lower()
         assert "geoip" not in config_text

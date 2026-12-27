@@ -71,8 +71,8 @@ in
     '';
   };
   sops.secrets = {
-    "alist/app/username" = { };
-    "alist/app/password-rclone" = { };
+    "alist/app/username".sopsFile = config.sops-file.namespace "alist";
+    "alist/app/password-rclone".sopsFile = config.sops-file.namespace "alist";
   };
   systemd.packages = with pkgs; [ rclone ];
 }

@@ -1,22 +1,32 @@
 { nixosModules, ... }:
-let
-  server = import ../../profiles/server.nix nixosModules;
-in
 {
   imports =
-    server.base
-    ++ [ ./hardware-configuration.nix ]
-    ++ server.infiniEdge
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
     ++ [
-      (server.shoesFor [
-        "speedtest.dora.im"
-        "sjc2-cu.speedtest.dora.im"
-      ])
+      ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
+      nixosModules.optimize.infini
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
+      nixosModules.services.traefik
+      nixosModules.services.tsubasa
+      (import nixosModules.services.xray {
+        core = "shoes";
+        realityServerNames = [
+          "speedtest.dora.im"
+          "sjc2-cu.speedtest.dora.im"
+        ];
+      })
     ];
+
+  optimize.brutal.enable = false;
 
   environment.networkTune = {
     enable = true;
     ram = 961;
     cpus = 1;
   };
+
 }

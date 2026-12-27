@@ -4,7 +4,7 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    services.restic.backups.borgbase = {
+    services.rustic.backups.borgbase = {
       paths = lib.mkAfter [
         "${cfg.dataDir}/state"
         "${cfg.dataDir}/knowledge"

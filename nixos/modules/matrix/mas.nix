@@ -32,6 +32,7 @@ in
   ];
 
   sops.secrets."matrix/turn_shared_secret" = {
+    sopsFile = config.sops-file.namespace "matrix";
     mode = "0440";
     owner = "matrix-synapse";
     group = "acme";
@@ -154,6 +155,7 @@ in
   };
 
   sops.secrets."matrix/mas-encryption" = {
+    sopsFile = config.sops-file.namespace "matrix";
     owner = "matrix-authentication-service";
   };
 

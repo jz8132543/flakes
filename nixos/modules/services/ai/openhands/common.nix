@@ -11,7 +11,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.ai.openhands = {

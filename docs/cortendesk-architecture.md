@@ -89,7 +89,7 @@ SQLite 使用容器 `/data/database.sqlite`，对应宿主 `/var/lib/cortendesk/
 | cu       | TCP 50569，`cu.dora.im/ws/relay`        | Traefik 仅 `https-alt`，保留 path，到 `127.0.0.1:21119`                      |
 | 两端内部 | console 21114、FPM 9000、WS 21118/21119 | 对各自不应公开的端口施加所属服务 nft guard，不能只依赖未列入 allowedTCPPorts |
 
-fra0 拒绝非回环的 TCP 21115、21116、21118 和 UDP 21116。cu 拒绝非回环的 TCP 21117、21119，已撤销 50566 转发及 TCP/UDP 放行。TLS 在两端各自的 Traefik 终止，回环后端使用 HTTP/WS。网络运营方仍可观察目的 IP、连接时间和流量大小，也可能看到 DNS 和 TLS 握手中的主机名。
+fra0 拒绝非回环的 TCP 21115、21116、21118 和 UDP 21116。cu 拒绝非回环的 TCP 21117、21119；50566 已分配给 hkg5 的 TCP/UDP 代理中转，不再是 CortenDesk 端口。TLS 在两端各自的 Traefik 终止，回环后端使用 HTTP/WS。网络运营方仍可观察目的 IP、连接时间和流量大小，也可能看到 DNS 和 TLS 握手中的主机名。
 
 仅真实本机 loopback 代理在 hbbs/hbbr 和相关 Traefik entrypoint 信任列表中，关闭对应 `forwardedHeaders.insecure` 与 `proxyProtocol.insecure`。不信任公网 XFF/PROXY，也不粗放信任整个容器私网。共享 Traefik 的其他站点和有限握手/read 防慢请求能力不应被全局关闭。fra0 不透明反代 `/ws/relay` 到 cu，不把媒体跨国回流控制面；cu 不承载 API 或 `/ws/id`。
 
@@ -197,7 +197,7 @@ UDP50560–50564 与 TCP50565 在盘点时没有监听，只是候选，不是�
 3. 在切换前获得独立备份授权并制作一致性恢复材料：旧 PostgreSQL `rustdesk` custom-format dump；hbbs SQLite 在线 backup 或停写快照（正确处理 WAL/SHM）；原版本/系统代际、公钥指纹、nft/Traefik 配置；身份私钥只进入受限加密备份。目录0700、文件0600，验证可恢复性，不只确认文件存在。
 4. 对新 console 的 `/var/lib/cortendesk`、SQLite 业务库及稳定 APP_KEY/相关 SOPS 版本建立配套恢复材料。使用 SQLite 在线 backup 或停写快照，正确处理 WAL/SHM，不能只复制正在写入的单个文件。旧 PostgreSQL backupAll 不会覆盖该库。
 5. 完成焦点检查，涵盖真实同版本协议、approved 首绑门禁、身份拒绝覆盖、凭据序列化/轮换、nft original destination 与内网端口、OIDC 幂等和客户端 WS 转换。先通过访问控制/网络风险测试，再考虑生产切换。
-6. 先切 cu，验证 50569 WSS 和管理链路，确认 50566 已释放。再切 fra0，验证 console、SQLite、bootstrap、hbbs、443 WSS 和原生端口隔离。禁止两个 hbbs 同时写同一注册库。
+6. 先切 cu，验证 50569 WSS 和管理链路。再切 fra0，验证 console、SQLite、bootstrap、hbbs、443 WSS 和原生端口隔离。禁止两个 hbbs 同时写同一注册库。
 7. 对每台获准主机使用仓库受控部署流程执行必要的一次 build+switch；`nixos-rebuild switch` 自带构建，不再例行重复 full build。失败不能激活旧未验证 result 冒充新成功。不使用会附带 apply/commit 的 Terraform 包装器，本次无 DNS 变更。
 8. 使用两台测试设备完成本地 i 登录、设备审批、原生 direct/relay 和浏览器 fallback，再逐台推广。取得短期管理 token 后显式执行 Keycloak reconcile，核实邮箱/issuer/sub 并分别验收浏览器与原生 SSO；在本地恢复登录验证前不关闭本地密码。
 
@@ -227,7 +227,7 @@ UDP50560–50564 与 TCP50565 在盘点时没有监听，只是候选，不是�
 
 停写备份位于 fra0 的 `/var/lib/private/cortendesk-rollback-kzF4ez2d/backup.age`，仅 root 可读，解密依赖该机对应的 SSH Ed25519 主机私钥。已验证解包、身份文件一致性、两个 SQLite 库完整性和 `pg_restore` 完整解析。未做 PostgreSQL 实库恢复。旧 PostgreSQL 库保留，原 hbbs 注册库验收前后均为 8 条。隔离构建当时复用了 `contextforge/mcp_api_key`、`contextforge/secret_key`、`livekit/master_secret`、`memos/oidc_client_secret` 的生产基线密文。ContextForge 与 LiveKit 随后已从 NixOS 配置退役，其旧加密值不再是当前系统构建依赖；SOPS 密文由用户自行审查和清理。
 
-公网 `/health/live` 和 `/login` 返回 200，未认证的 `/api/server/policy` 返回 401。SQLite 仅有管理员 `i`，策略为 `approved`，要求设备审批且禁用自动审批和 IP 匹配。`/ws/id` 经 TLS 1.3 升级为 WebSocket，返回有效 `TestNatResponse`。原生 21116 的两条独立连接均通过签名校验和加密往返。同一未注册连接连续两次请求时遇到断连，未验证注册后长连接。cu 的 TCP 50566 与 WSS 50569 混合配对通过 64、16384、65536 字节双向传输。测试使用协议程序，未写入测试设备。
+公网 `/health/live` 和 `/login` 返回 200，未认证的 `/api/server/policy` 返回 401。SQLite 仅有管理员 `i`，策略为 `approved`，要求设备审批且禁用自动审批和 IP 匹配。`/ws/id` 经 TLS 1.3 升级为 WebSocket，返回有效 `TestNatResponse`。原生 21116 的两条独立连接均通过签名校验和加密往返。同一未注册连接连续两次请求时遇到断连，未验证注册后长连接。测试使用协议程序，未写入测试设备。
 
 OIDC 登录入口以授权码和 PKCE S256 跳转到 `users` realm。现有 `cortendesk` 客户端允许 `https://rustdesk.dora.im/*`，仍启用了 implicit、direct grants 和 service accounts。未执行管理端 reconcile，`i` 未绑定已验证邮箱。真实登录、设备审批及双机画面、音频和输入仍待验收。
 

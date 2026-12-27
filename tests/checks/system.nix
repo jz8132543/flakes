@@ -142,6 +142,8 @@
       pkgs = config.flake.nixosConfigurations.arx8.pkgs;
       fakeAgent = pkgs.writeShellScriptBin "komari-agent" ''
         set -euo pipefail
+        [[ " $* " == *" --disable-web-ssh "* ]]
+        [[ " $* " == *" --disable-auto-update "* ]]
         config="$(dirname "$0")/auto-discovery.json"
         if [[ -f "$config" ]]; then
           test "$(<"$config")" = test-registration
@@ -149,22 +151,100 @@
           printf '%s\n' test-registration > "$config"
         fi
       '';
-      module = import ../../nixos/modules/base/komari-agent.nix {
+      module = import ../../nixos/modules/services/komari/agent.nix {
         inherit lib;
         pkgs = pkgs // {
           komari-agent = fakeAgent;
         };
         config = {
           services.komariAgent = {
-            enable = true;
             endpoint = "http://unused.invalid";
             reportInterval = 15;
           };
+          sops-file.get = _: "/unused";
           sops.secrets."komari/agent-auto-discovery-key".path = "/unused";
         };
       };
-      start = module.config.content.systemd.services.komari-agent.serviceConfig.ExecStart;
+      start = module.config.systemd.services.komari-agent.serviceConfig.ExecStart;
+      agent = config.flake.nixosConfigurations.fra0.config.systemd.services.komari-agent.serviceConfig;
+      routeProbe =
+        config.flake.nixosConfigurations.fra0.config.systemd.services.transit-route-probe.serviceConfig;
     in
+    assert lib.all
+      (
+        host:
+        builtins.hasAttr "komari-agent" config.flake.nixosConfigurations.${host}.config.systemd.services
+      )
+      [
+        "cu"
+        "fra0"
+        "fra1"
+        "hkg0"
+        "hkg5"
+        "lax0"
+        "sjc0"
+        "sjc1"
+        "sjc2"
+        "tyo0"
+        "tyo1"
+      ];
+    assert lib.all
+      (
+        host:
+        !(builtins.hasAttr "komari-agent" config.flake.nixosConfigurations.${host}.config.systemd.services)
+      )
+      [
+        "arx8"
+        "surface"
+      ];
+    assert lib.all
+      (
+        host:
+        builtins.hasAttr "transit-route-probe"
+          config.flake.nixosConfigurations.${host}.config.systemd.services
+      )
+      [
+        "cu"
+        "fra0"
+        "fra1"
+        "hkg0"
+        "hkg5"
+        "lax0"
+        "sjc0"
+        "sjc1"
+        "sjc2"
+        "tyo0"
+        "tyo1"
+      ];
+    assert lib.all
+      (
+        host:
+        !(builtins.hasAttr "transit-route-probe"
+          config.flake.nixosConfigurations.${host}.config.systemd.services
+        )
+      )
+      [
+        "arx8"
+        "surface"
+      ];
+    assert agent.DynamicUser && agent.NoNewPrivileges;
+    assert agent.AmbientCapabilities == [ "CAP_NET_RAW" ];
+    assert agent.CapabilityBoundingSet == agent.AmbientCapabilities;
+    assert lib.elem "AF_INET" agent.RestrictAddressFamilies;
+    assert lib.elem "AF_INET6" agent.RestrictAddressFamilies;
+    assert !(lib.elem "AF_PACKET" agent.RestrictAddressFamilies);
+    assert routeProbe.User == "transit-route-probe" && routeProbe.Group == "transit-route-probe";
+    assert routeProbe.NoNewPrivileges && routeProbe.PrivateDevices;
+    assert routeProbe.AmbientCapabilities == [ "CAP_NET_RAW" ];
+    assert routeProbe.CapabilityBoundingSet == routeProbe.AmbientCapabilities;
+    assert
+      routeProbe.RestrictAddressFamilies == [
+        "AF_INET"
+        "AF_INET6"
+      ];
+    assert
+      builtins.head config.flake.nixosConfigurations.fra0.config.systemd.services.transit-route-probe.path
+      == config.flake.nixosConfigurations.fra0.pkgs.traceroute;
     pkgs.runCommand "komari-agent-startup-test" { } ''
       export RUNTIME_DIRECTORY="$TMPDIR/runtime"
       export STATE_DIRECTORY="$TMPDIR/state"

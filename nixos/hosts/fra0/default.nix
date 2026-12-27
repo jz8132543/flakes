@@ -2,15 +2,13 @@
   lib,
   nixosModules,
   options,
+  config,
   ...
 }:
-let
-  server = import ../../profiles/server.nix nixosModules;
-  inherit (nixosModules.services) homepage observability storage;
-in
 {
   imports =
-    server.base
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
     ++ nixosModules.services.media.all
     ++ nixosModules.services.ctyun-dashboard.all
     ++ nixosModules.matrix.all
@@ -18,17 +16,16 @@ in
     ++ nixosModules.services.ai.all # AI 服务器全栈：gateway, mcp, companion, openhands
     ++ [
       ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
       nixosModules.services.traefik
       nixosModules.services.koofr.mount
       nixosModules.services.immich
-    ]
-    ++ [
       nixosModules.services.cortendesk.central
       (import nixosModules.services.hydra { PG = "127.0.0.1"; })
       nixosModules.optimize.dev
-    ]
-    ++ server.tuning
-    ++ [
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
       nixosModules.services.headscale
       # nixosModules.services.derp
       nixosModules.services.postgres
@@ -37,22 +34,26 @@ in
       (import nixosModules.services.atuin { })
       nixosModules.services.vscode
       # nixosModules.services.ollama
-      storage.syncthing
+      nixosModules.services.storage.syncthing
       # nixosModules.services.lobechat  # Disabled; chat.dora.im redirects to OpenHands
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
       # nixosModules.services.reader
-      (server.shoesFor [
-        "speedtest.dora.im"
-        "fra0-cu.speedtest.dora.im"
-        "fra0-fra1-cu.speedtest.dora.im"
-      ])
+      nixosModules.services.tsubasa
+      (import nixosModules.services.xray {
+        core = "shoes";
+        realityServerNames = [
+          "speedtest.dora.im"
+          "fra0-cu.speedtest.dora.im"
+          "fra0-fra1-cu.speedtest.dora.im"
+        ];
+      })
       nixosModules.services.sub
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
-      homepage.dashboard
+      nixosModules.services.homepage.dashboard
       # nixosModules.services.home-assistant
-      observability.komari
+      nixosModules.services.observability.komari
       # nixosModules.services.plex # Replaced by Jellyfin/Infuse stack
       # nixosModules.services.authentik
       # (import nixosModules.services.ebook-sender { })
@@ -75,15 +76,16 @@ in
       nixosModules.services.tailscale-proxy-pool
 
       # 📊 监控服务 (alertmanager 已合并到 prometheus, postgres-exporter 已合并到 postgres)
-      observability.telegraf
-      observability.monitoring
-      observability.grafana.service
-      homepage.machine
+      nixosModules.services.observability.telegraf
+      nixosModules.services.observability.monitoring
+      nixosModules.services.observability.grafana.service
+      nixosModules.services.homepage.machine
       nixosModules.services.adguard-mosdns
     ];
 
   services.moviepilot.enable = true;
   services.ctyun-dashboard.enable = true;
+  services.ai.deepseek-harness.enable = true;
   systemd.services.btrfsBalance.enable = lib.mkForce false;
   systemd.timers.btrfsBalance.enable = lib.mkForce false;
   services.cluster-monitoring.server.publicEndpoints = lib.mkForce (
@@ -104,6 +106,7 @@ in
       "https://metapi.dora.im/"
       "https://monitor.dora.im"
       "https://photos.dora.im/"
+      "https://dsh.dora.im/"
     ]
   );
   services.cluster-monitoring.server.exemptedEndpoints =
@@ -192,8 +195,9 @@ in
       {
         name = "fra0";
         server = "fra0";
-        port = 8555;
+        port = config.ports.proxy-public;
         xPaddingObfsMode = false;
+        transports = [ "tcp" ];
         regions = [ "EU" ];
       }
       {
@@ -216,8 +220,9 @@ in
       {
         name = "fra1";
         server = "fra1";
-        port = 8555;
+        port = config.ports.proxy-public;
         xPaddingObfsMode = false;
+        transports = [ "tcp" ];
         regions = [ "EU" ];
       }
       {
@@ -233,24 +238,64 @@ in
       {
         name = "tyo0";
         server = "tyo0";
-        port = 8555;
+        port = config.ports.proxy-public;
         xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
       {
-        name = "fra0-fra1-cu";
+        name = "tyo1";
+        server = "tyo1";
+        port = config.ports.proxy-public;
+        xPaddingObfsMode = false;
+        regions = [ "JP" ];
+      }
+      {
+        name = "tyo1-cu";
         server = "cu";
         summaryGroup = "cu";
-        port = 50563;
+        port = config.ports.cu-relay-tyo1;
         serverName = "speedtest.dora.im";
         entryBalance = true;
         xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
       {
+        name = "hkg5";
+        server = "hkg5";
+        port = config.ports.proxy-public;
+        xPaddingObfsMode = false;
+        regions = [ "HK" ];
+      }
+      {
+        name = "hkg0";
+        server = "hkg0";
+        port = config.ports.proxy-public;
+        ipFamilies = [ "ipv4" ];
+        xPaddingObfsMode = false;
+        transports = [ "tcp" ];
+        regions = [ "HK" ];
+      }
+      {
+        name = "hkg5-cu";
+        server = "cu";
+        summaryGroup = "cu";
+        port = config.ports.cu-relay-hkg5;
+        serverName = "speedtest.dora.im";
+        entryBalance = true;
+        xPaddingObfsMode = false;
+        regions = [ "HK" ];
+      }
+      {
+        name = "sjc0";
+        server = "sjc0";
+        port = config.ports.proxy-public;
+        xPaddingObfsMode = false;
+        regions = [ "US" ];
+      }
+      {
         name = "sjc1";
         server = "sjc1";
-        port = 8555;
+        port = config.ports.proxy-public;
         xPaddingObfsMode = false;
         regions = [ "US" ];
         # mihomo-smart policy-priority 系数：仅在策略组 type = "smart" 时生效。
@@ -280,9 +325,17 @@ in
       {
         name = "sjc2";
         server = "sjc2";
-        port = 8555;
+        port = config.ports.proxy-public;
         xPaddingObfsMode = false;
         regions = [ "US" ];
+      }
+      {
+        name = "lax0";
+        server = "lax0";
+        port = config.ports.proxy-public;
+        xPaddingObfsMode = false;
+        regions = [ "US" ];
+        smartFactor = 2.1;
       }
     ];
     entryBalancePaths = [
@@ -346,5 +399,4 @@ in
   ];
 
   optimize.brutal.enable = false;
-  security.acme.certs."main".reloadServices = [ "shoes.service" ];
 }

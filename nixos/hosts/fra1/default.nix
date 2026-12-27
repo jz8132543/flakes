@@ -1,36 +1,40 @@
 {
   nixosModules,
+  config,
   lib,
   ...
 }:
-let
-  server = import ../../profiles/server.nix nixosModules;
-in
 {
   imports =
     nixosModules.cloud.all
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
       nixosModules.users.tippy-server
       nixosModules.optimize.infini
-    ]
-    ++ server.tuning
-    ++ [
-      (server.shoesFor [
-        "speedtest.dora.im"
-        "fra1-cu.speedtest.dora.im"
-      ])
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
+      nixosModules.services.tsubasa
+      (import nixosModules.services.xray {
+        core = "shoes";
+        realityServerNames = [
+          "speedtest.dora.im"
+          "fra1-cu.speedtest.dora.im"
+        ];
+      })
       nixosModules.services.haproxy-proxy.relay
     ];
 
+  optimize.brutal.enable = false;
   cloud.btrfsCompression = "no";
 
   # The fra1 system closure exceeds the shared 6 GiB image default.
   disko.devices.disk.main.imageSize = lib.mkForce "10G";
 
   services.dnsmasq.settings.server = lib.mkBefore [ "10.10.10.10" ];
-  # Relay TCP and QUIC/UDP to fra0 on separate sockets sharing port 8554.
+  # Relay TCP and Tsubasa/UDP to fra0 on separate sockets sharing port 8554.
   services.kernel-relay = {
     enable = true;
     ipFamily = "ipv4";
@@ -39,10 +43,10 @@ in
       enable = true;
       routes = [
         {
-          name = "hysteria_fra0";
+          name = "tsubasa_fra0";
           listenPort = 8554;
           remoteAddr = "fra0.dora.im";
-          remotePort = 8555;
+          remotePort = config.ports.proxy-public;
         }
       ];
     };
@@ -50,7 +54,7 @@ in
       {
         listenPort = 8554;
         remoteAddr = "fra0.dora.im";
-        remotePort = 8555;
+        remotePort = config.ports.proxy-public;
         protocol = "tcp";
         ipFamily = "both";
       }

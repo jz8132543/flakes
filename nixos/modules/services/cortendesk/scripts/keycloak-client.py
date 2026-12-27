@@ -1,9 +1,10 @@
-"""Reconcile one Keycloak client through the supported Admin REST API.
+"""Reconcile one Keycloak OIDC client through the supported Admin REST API.
 
 An operator must separately obtain a short-lived bearer token authorized to
-query/manage clients and view client scopes in the existing users realm. No
-bootstrap password, database access, user creation, or token acquisition occurs
-here. Inputs containing credentials are private runtime files, never arguments.
+query/manage clients and, when requested, view client scopes in the existing
+users realm. No bootstrap password, database access, user creation, or token
+acquisition occurs here. Inputs containing credentials are private runtime
+files, never arguments.
 """
 
 import argparse
@@ -165,9 +166,27 @@ def same_setting(key, current, desired):
     return current == desired
 
 
-def reconcile(api, origin, client_id, secret):
+def reconcile(
+    api,
+    origin,
+    client_id,
+    secret,
+    *,
+    client_name="CortenDesk",
+    redirect_uris=None,
+    reconcile_scopes=True,
+    validate_only=False,
+    include_logout_redirect=True,
+):
     if not client_id or not secret:
         raise ReconcileError("Client identifier and secret must be nonempty")
+    if redirect_uris is None:
+        redirect_uris = [
+            origin + "/login/oidc/callback",
+            origin + "/login/oidc/client-callback",
+        ]
+    if not redirect_uris or not all(isinstance(uri, str) and uri for uri in redirect_uris):
+        raise ReconcileError("At least one redirect URI is required")
     query = "/clients?" + parse.urlencode(
         {"clientId": client_id, "search": "false", "max": 2}
     )
@@ -183,19 +202,8 @@ def reconcile(api, origin, client_id, secret):
             )
         return matches[0] if matches else None
 
-    # openid is the OIDC protocol scope, not a realm client-scope object. Resolve
-    # email/profile before mutating the client, never create missing realm scopes.
-    scopes = objects(api.call("GET", "/client-scopes"))
-    required_scopes = {}
-    for name in ("email", "profile"):
-        matches = [scope for scope in scopes if scope.get("name") == name]
-        if len(matches) != 1 or matches[0].get("protocol") != "openid-connect":
-            raise ReconcileError("Required OIDC realm scope is missing or ambiguous")
-        required_scopes[name] = object_id(matches[0])
-
     desired = {
         "clientId": client_id,
-        "name": "CortenDesk",
         "enabled": True,
         "protocol": "openid-connect",
         "clientAuthenticatorType": "client-secret",
@@ -208,32 +216,46 @@ def reconcile(api, origin, client_id, secret):
         "fullScopeAllowed": False,
         "rootUrl": origin,
         "baseUrl": origin,
-        "redirectUris": [
-            origin + "/login/oidc/callback",
-            origin + "/login/oidc/client-callback",
-        ],
+        "redirectUris": redirect_uris,
         "webOrigins": [origin],
     }
+    if client_name is not None:
+        desired["name"] = client_name
     attributes = {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": origin + "/login",
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false",
     }
+    if include_logout_redirect:
+        attributes["post.logout.redirect.uris"] = origin + "/login"
+    required_scopes = {}
+    if reconcile_scopes:
+        # openid is the OIDC protocol scope, not a realm client-scope object.
+        # Resolve email/profile before mutating the client; never create scopes.
+        scopes = objects(api.call("GET", "/client-scopes"))
+        for name in ("email", "profile"):
+            matches = [scope for scope in scopes if scope.get("name") == name]
+            if len(matches) != 1 or matches[0].get("protocol") != "openid-connect":
+                raise ReconcileError("Required OIDC realm scope is missing or ambiguous")
+            required_scopes[name] = object_id(matches[0])
     client = find()
+    if validate_only and client is None:
+        raise ReconcileError("Client is missing; validation cannot create it")
     if client is None:
         try:
-            api.call(
-                "POST",
-                "/clients",
-                {
-                    **desired,
-                    "secret": secret,
-                    "attributes": attributes,
-                    "defaultClientScopes": ["email", "profile"],
-                    "optionalClientScopes": [],
-                },
-            )
+            create_body = {
+                **desired,
+                "secret": secret,
+                "attributes": attributes,
+            }
+            if reconcile_scopes:
+                create_body.update(
+                    {
+                        "defaultClientScopes": ["email", "profile"],
+                        "optionalClientScopes": [],
+                    }
+                )
+            api.call("POST", "/clients", create_body)
         except ApiError as exc:
             if exc.status != 409:
                 raise
@@ -274,6 +296,8 @@ def reconcile(api, origin, client_id, secret):
         )
     )
     if changed:
+        if validate_only:
+            raise ReconcileError("Client configuration is not reconciled")
         # Minimal supported ClientRepresentation update, not a database write.
         api.call(
             "PUT",
@@ -284,18 +308,23 @@ def reconcile(api, origin, client_id, secret):
                 "attributes": {**current_attributes, **attributes},
             },
         )
-    for kind in ("optional", "default"):
-        scope_path = path + f"/{kind}-client-scopes"
-        assigned = objects(api.call("GET", scope_path))
-        target = set(required_scopes.values()) if kind == "default" else set()
-        existing = {object_id(scope) for scope in assigned}
-        for identifier in sorted(existing - target):
-            api.call("DELETE", scope_path + "/" + identifier)
-        for identifier in sorted(target - existing):
-            api.call("PUT", scope_path + "/" + identifier)
-        actual = {object_id(scope) for scope in objects(api.call("GET", scope_path))}
-        if actual != target:
-            raise ReconcileError("Keycloak did not retain the required client scopes")
+    if reconcile_scopes:
+        for kind in ("optional", "default"):
+            scope_path = path + f"/{kind}-client-scopes"
+            assigned = objects(api.call("GET", scope_path))
+            target = set(required_scopes.values()) if kind == "default" else set()
+            existing = {object_id(scope) for scope in assigned}
+            if validate_only:
+                if existing != target:
+                    raise ReconcileError("Client scopes are not reconciled")
+                continue
+            for identifier in sorted(existing - target):
+                api.call("DELETE", scope_path + "/" + identifier)
+            for identifier in sorted(target - existing):
+                api.call("PUT", scope_path + "/" + identifier)
+            actual = {object_id(scope) for scope in objects(api.call("GET", scope_path))}
+            if actual != target:
+                raise ReconcileError("Keycloak did not retain the required client scopes")
     final = api.call("GET", path)
     if not isinstance(final, dict) or any(
         not same_setting(key, final.get(key), value) for key, value in desired.items()
@@ -322,6 +351,23 @@ def main(argv=None):
     parser.add_argument("--issuer", required=True)
     parser.add_argument("--origin", required=True)
     parser.add_argument("--client-id", default="cortendesk")
+    parser.add_argument("--client-name", default="CortenDesk")
+    parser.add_argument("--redirect-uri", action="append", dest="redirect_uris")
+    parser.add_argument(
+        "--preserve-client-scopes",
+        action="store_true",
+        help="Leave existing realm client-scope assignments unchanged",
+    )
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Read and validate the desired state without making writes",
+    )
+    parser.add_argument(
+        "--omit-post-logout-redirect-uri",
+        action="store_true",
+        help="Do not manage the post-logout redirect attribute",
+    )
     parser.add_argument("--client-secret-file", required=True)
     parser.add_argument("--admin-token-file", required=True)
     parser.add_argument("--attempts", type=int, default=12)
@@ -333,17 +379,29 @@ def main(argv=None):
         token = private_text(args.admin_token_file).rstrip("\r\n")
         secret = private_text(args.client_secret_file)
         api = AdminAPI(base, token, args.attempts, args.interval, args.timeout)
-        reconcile(api, origin, args.client_id, secret)
+        reconcile(
+            api,
+            origin,
+            args.client_id,
+            secret,
+            client_name=args.client_name,
+            redirect_uris=args.redirect_uris,
+            reconcile_scopes=not args.preserve_client_scopes,
+            validate_only=args.validate_only,
+            include_logout_redirect=not args.omit_post_logout_redirect_uri,
+        )
     except (ReconcileError, ValueError):
         # Do not interpolate server errors, URLs, JSON, filenames or exception
         # details: a hostile server may echo the client secret or bearer token.
         print(
-            "CortenDesk Keycloak reconciliation failed; check access, readiness and client configuration",
+            "Keycloak client reconciliation failed; check access, readiness and client configuration",
             file=sys.stderr,
         )
         return 1
     print(
-        "CortenDesk Keycloak client reconciled; real browser/native SSO login is not verified"
+        "Keycloak client validated; real browser/native SSO login is not verified"
+        if args.validate_only
+        else "Keycloak client reconciled; real browser/native SSO login is not verified"
     )
     return 0
 

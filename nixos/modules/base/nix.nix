@@ -75,7 +75,7 @@ in
       keep-outputs = true;
       keep-derivations = true;
       # Avoid falling back to local source builds when a cached substitute fails transiently.
-      fallback = false;
+      fallback = true;
       allowed-users = [ "@users" ];
       trusted-users = [
         "root"

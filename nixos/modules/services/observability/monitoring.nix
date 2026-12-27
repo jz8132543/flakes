@@ -267,6 +267,7 @@ in
 
     # ── 4. Alertmanager ──
     sops.secrets."telegram/grafana_token" = {
+      sopsFile = config.sops-file.namespace "telegram";
       mode = "0400";
     };
 
@@ -285,9 +286,9 @@ in
             "alertname"
             "instance"
           ];
-          group_wait = "30s";
-          group_interval = "5m";
-          repeat_interval = "4h";
+          group_wait = "1m";
+          group_interval = "15m";
+          repeat_interval = "24h";
         };
         receivers = [
           {
@@ -297,7 +298,7 @@ in
                 bot_token_file = "/run/credentials/alertmanager.service/telegram_token";
                 chat_id = -5282327602;
                 parse_mode = "HTML";
-                send_resolved = true;
+                send_resolved = false;
                 message = ''
                   {{ if eq .Status "firing" }}🔥 <b>[FIRING] {{ .GroupLabels.alertname }}</b>{{ else }}✅ <b>[RESOLVED] {{ .GroupLabels.alertname }}</b>{{ end }}
                   {{ if .GroupLabels.instance }}<b>Target:</b> {{ .GroupLabels.instance }}

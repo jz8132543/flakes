@@ -33,6 +33,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     kaogong.url = "github:jz8132543/kaogong";
+    dsh = {
+      url = "github:deepseek-ai/deepseek-harness/dsh-v0.3.0-rc.4";
+      flake = false;
+    };
     flake-utils.url = "github:numtide/flake-utils";
     blank.url = "github:divnix/blank";
     nix-index-database = {
@@ -68,16 +72,12 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    uniclipboard = {
-      url = "github:UniClipboard/UniClipboard";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     zotero-pkg = {
       url = "github:retorquere/zotero-pkg";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     zen-browser = {
-      url = "github:0xc000022070/zen-browser-flake/3fbf7eed3c215aba7a64e37d4e75a28538d080b8";
+      url = "github:0xc000022070/zen-browser-flake";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };
@@ -87,18 +87,10 @@
       inputs.home-manager.follows = "home-manager";
     };
     better-blur-dx = {
-      url = "github:xarblu/kwin-effects-better-blur-dx/v2.6.0";
+      url = "github:xarblu/kwin-effects-better-blur-dx";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.utils.follows = "flake-utils";
     };
-    lix = {
-      url = "github:lix-project/lix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    # Keep upstream's locked nixpkgs for the officially cached desktop builds.
-    umbriel.url = "github:noctalia-dev/umbriel/cachix";
-    noctalia.url = "github:noctalia-dev/noctalia/cachix";
-    noctalia-greeter.url = "github:noctalia-dev/noctalia-greeter";
     devshell = {
       url = "github:numtide/devshell";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -193,12 +185,6 @@
     office365 = {
       url = "github:Tombert/office365_flake";
       inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nectarlink = {
-      # Upstream Linux --minimized fix (#336), pending the next tagged release.
-      url = "github:thtbee/nectarlink/61972e3ad756e52b72a31ec8a5a5bd90ff256256";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.flake-utils.follows = "flake-utils";
     };
     tcp-brutal = {
       url = "github:HyNetworks/tcp-brutal";

@@ -38,7 +38,7 @@ let
 in
 {
   imports = [
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.obsidianLiveSync = {
@@ -122,7 +122,7 @@ in
       '';
     };
 
-    services.restic.backups.borgbase.paths = [
+    services.rustic.backups.borgbase.paths = [
       couchdbDataDir
     ];
 

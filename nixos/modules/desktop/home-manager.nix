@@ -11,7 +11,7 @@ in
     };
   };
 
-  # Importing the desktop profile opts its managed users into desktop settings.
+  # Importing the desktop module group opts its managed users into desktop settings.
   config = {
     environment.variables.WPS_QT_SCALE_FACTOR = builtins.toJSON (cfg.dpi / 96.0);
     home-manager.users.tippy.wayland.dpi = cfg.dpi;

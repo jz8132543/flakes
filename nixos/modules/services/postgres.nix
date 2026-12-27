@@ -8,7 +8,7 @@ let
   STATIC_IP = "10.222.222.1";
 in
 {
-  imports = [ nixosModules.services.restic ];
+  imports = [ nixosModules.services.rustic ];
   networking.firewall.allowedTCPPorts = [ 5432 ];
   services.postgresql = {
     enable = true;
@@ -51,10 +51,10 @@ in
     backupAll = true;
     compression = "zstd";
   };
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     config.services.postgresqlBackup.location
   ];
-  systemd.services."restic-backups-borgbase" = {
+  systemd.services."rustic-backups-borgbase" = {
     # requires = ["postgresqlBackup.service"];
     after = [ "postgresqlBackup.service" ];
   };

@@ -1,4 +1,96 @@
-# ATC CDN 架构、hkg5 故障根因与健康调度运维指南
+# CDN 架构：Pingap 透传、etcd 与权威 DNS
+
+**迁移状态（2026-12-26）：代码和隔离测试已准备，生产未切换。** `nixos/modules/services/pingap/settings.nix` 中 `prepared = [ ];`、`published = [ ];`。`fra0` 保留原 Ops、Monitor 和权威 DNS，边缘不启动 Pingap；没有已发布节点时业务解析到配置的源站。本文后半部分的 ATS 缓存、故障演练和旧节点清单是历史记录，不是本次部署指令。
+
+## 迁移拓扑
+
+`fra0` 是唯一控制面、权威 DNS 和当前业务源站。`flake/hosts.nix` 为 NixOS 和 Colmena 选择同一组角色。`prepared` 决定导入哪些角色，非空时必须含控制面；`published` 只能包含已准备的边缘，决定 DNS **候选池**，不跳过健康检查。两个列表都只在部署相应主机后生效。仅准备控制面就会停用旧 Ops/Monitor，不能把它当成无影响的预装。
+
+| 边缘   | 入口 | 基准权重 | Pingap MemoryHigh / MemoryMax | 需保留的本机入口                           |
+| ------ | ---- | -------: | ----------------------------- | ------------------------------------------ |
+| `hkg0` | 共享 |        1 | 72 / 96 MiB                   | Traefik、Nginx、Talk                       |
+| `lax0` | 直连 |        2 | 72 / 96 MiB                   | 准备后才关闭 Traefik、证书 dumper 和 Nginx |
+| `sjc0` | 共享 |        5 | 112 / 160 MiB                 | Traefik、Nginx、Talk、DERP                 |
+| `sjc1` | 直连 |        4 | 112 / 160 MiB                 | 保留 `8556` 中继，原系统已关闭 Web 入口    |
+
+```text
+共享：客户端 TCP 443 -> Traefik HostSNI passthrough -> 127.0.0.1:19443 Pingap
+直连：客户端 TCP 443 -> Pingap [::]:443
+两者：Pingap -> 源站 IPv4:443 -> fra0 Traefik 终结客户端 TLS -> 业务
+配置：边缘 -> fra0.dora.im:12379 (Nginx mTLS) -> 127.0.0.1:2379 (etcd)
+DNS：业务 CNAME -> <服务>.cdn.dora.im -> route-<服务>.cdn.dora.im -> A/AAAA
+```
+
+- `settings.nix` 从 `cdn.services` 去掉 `originOnlyServices`，目前为 11 个 SNI，`chat` 直达源站。客户端必须使用原业务域名，如 `m.dora.im`，不能把 CNAME 目标当成新的 HTTPS 地址。共享入口只把匹配的 SNI 交给 Pingap，其他主机名仍由 Traefik 处理；Pingap 流没有默认上游，缺失或未知 SNI 拒绝握手。
+- Pingap 0.18.0 的 stream 直接转发 ClientHello 和后续字节，不重建 TLS、不解密、不缓存 HTTP、不发送 PROXY protocol。源站看到边缘地址，按来源 IP 限流、审计和登录策略需要逐业务验收。上游是 `cdn.controlNodes` 导出的 IPv4 字面量，目前为 `94.249.174.75:443`，不解析业务别名，避免回环。不要为消除 HTTP 上游的 `:443` 通用警告设置 `sni = "$host"`。IPv6 接入仍依赖边缘到源站的 IPv4。这不是 UDP/QUIC 转发。
+- 直连 HTTP 在 `[::]:80` 按业务 Host 重定向，只有直连节点获得 `CAP_NET_BIND_SERVICE`。共享入口的 `80` 仍由 Traefik 重定向；Pingap HTTP 仅在 `127.0.0.1:19080`。共享 HTTP/HTTPS 入口对 PROXY 和转发头只信任 loopback。移除 Xray 的 Traefik 路由不受 CDN 门控保护；切换前确认客户端改用直接监听或中继，当前工作树中 `8555` 为 Shoes TCP 和 Tsubasa UDP。
+- 每个边缘一个工作线程，最多 4 个阻塞线程，流连接上限 256，空闲超时 15 分钟，`TasksMax=48`、`LimitNOFILE=4096`。内存预算按 `networkTune.ram < 1024` 分档，不是已测容量。`127.0.0.1:9132/ping` 和 `/metrics` 只表示本地状态，不能代替真实 SNI 探测。
+
+## 配置与凭据
+
+`control.nix` 使用单成员 etcd，数据目录 `/var/lib/etcd`，自动压缩保留 24 小时，后端限额 128 MiB。客户端 `2379`、peer `2380` 仅监听 IPv4 loopback；nftables 将前者限制为 root、pingap、nginx，后者限制为 root、etcd。Nginx 的 `12379/tcp` 是唯一对外配置端口，使用 `main` ACME 证书提供服务端身份，使用专用客户端 CA 验证边缘。`gateway.nix` 只代理 gRPC `KV/Range` 和 `Watch/Watch`，拒绝写入和 JSON API。**这是方法级只读，不是前缀隔离。** 持证边缘能读全部键和历史，Nginx 本机进程也能访问可写端口；此实例不得保存秘密或与其他应用共用。
+
+由操作者使用 SOPS 在独立 `secrets/pingap.yaml` 添加以下 PEM 字段，不能把明文放入 Git、Nix 表达式、命令行或日志。当前工作树尚无该文件，也未提供证书材料；生产门控保持关闭：
+
+| 位置                  | 键                        | 内容与使用者                                                      |
+| --------------------- | ------------------------- | ----------------------------------------------------------------- |
+| `secrets/pingap.yaml` | `pingap/etcd_ca`          | 仅客户端 CA 公共证书或轮换期间的 CA 证书包，fra0 上 nginx 0400    |
+| 同一文件              | `pingap/etcd_client_cert` | 所有 Pingap 边缘共用的客户端证书，必要时附中间证书链，pingap 0400 |
+| 同一文件              | `pingap/etcd_client_key`  | 与共享证书匹配的 PEM 私钥，所有 Pingap 边缘以 pingap 0400 读取    |
+| 同一文件              | `pingap/etcd_client_csr`  | 用户要求保留的共享 CSR；服务运行时不读取                          |
+
+共享客户端私钥意味着任一边缘失陷都可冒充其他边缘，这是用户选定的凭据模型；CA 签名私钥离线保管，不下发。SOPS 使用另一套独立的共享 age identity：`secrets/pingap.yaml` 只加密给一个 age recipient，所有 Pingap 节点在安全 provisioning 时把对应 identity 追加到既有 `sops.age.keyFile`。这避免每新增边缘就改 recipients 和重加密，但任一安装该 identity 的机器都能解密 Pingap 文件；不要把它用于其他 SOPS 文件。首次创建后将公钥固定到 `nixago/sops-yaml.nix` 的 `pingapSharedRecipient` 并重新生成 `.sops.yaml`。可用 `openssl verify -purpose sslclient -CAfile ca.pem client.pem` 验证证书链。CA 私钥、age identity 和客户端私钥都不得进入仓库。轮换时先让网关信任新旧 CA，再更新共享客户端材料并验证，最后移除旧 CA。变更 CA 触发 Nginx reload，变更客户端材料触发 Pingap 重启。
+
+指定的 `traefik`、`matrix`、`mastodon`、`hydra`、`alist`、`xray`、`cortendesk`、`ssh`、`dkim`、`media`、`telegram` 和 `openclaw` namespace 使用 `secrets/<namespace>.yaml`。迁移期选择器在目标文件存在时使用新文件，否则继续从 `common.yaml` 读取；密文仍由操作者安全迁移并重新加密，确认新文件可由所有实际消费者解密后再从 `common.yaml` 删除对应 namespace。文件存在不能代替接收方核对。
+
+`pingap-seed` 先执行 `pingap -t --strict`，`scripts/publish.py` 再按 MultiByItem 写 `/pingap/basic.toml` 和 `/pingap/<类别>/<名称>.toml`。单个 etcd 事务比较 `/releases/pingap` 的修订号，更新摘要、受管键清单，写入并删除过期受管键。它保留字面量 `$ENV:PINGAP_EDGE_ADDR`、`$ENV:PINGAP_HTTP_ADDR`，避免把共享节点的监听地址写死到直连节点。相同声明摘要不会覆盖在线编辑，**也不会自动修复误删的键**；声明变化将替换受管项，未受管项不会自动清除。并发发布冲突时检查失败原因和实际内容，不能强行覆盖。
+
+`pingap-admin` 仅通过本机 `http://127.0.0.1:3018/pingap/` 管理，账号 `i`，使用现有 SOPS `password` 和 systemd `LoadCredential`。禁止公网发布。边缘使用 `--autoreload --strict`，可热更新既有 stream 的 SNI 表；增删监听器、改地址、换证书需要逐台检查是否重启。增减业务还要同步共享 Traefik 路由和 DNS，不能只改 Admin。配置网关中断时已运行的进程继续使用内存配置，恢复后重新同步；冷启动没有本地快照兜底，不要在中断时重启边缘。单机 etcd、权威 DNS 和源站均不具备跨机容灾能力。
+
+## 权威调度与回退
+
+`terraform/cdn.tf` 保留 `cdn_ns["fra0"]`、`cdn_service_cname[<业务名>]` 和 `traffic_ops` 的 Cloudflare 资源地址、TTL 和目标。`cloudflare.tf` 排除 CDN 标签，机器 A/AAAA 由 `hosts.tf` 管理。`lib/data/template.yq` 继续提取 `cdn_data`，兼容 Ops、Talk 和 DN42 的 `controlHost`、`controlDomain`、`nsHost`、`edgeNodes=[]`、`edgeNodeNames=[]` 等字段。**不能把 Pingap 节点填进旧 ATS 列表。** 已移除 `null_resource.traffic_control_sync`、旧 `ops_*` 变量及其专用 `data.sops_file.common`；旧 Ops 初始化仍从业务映射生成 SQL。保留 null provider 供旧状态收尾。静态比对不等于 plan：操作者检查外部 `-var` 参数、同步资源退出状态和其他并行变更，若出现非预期 DNS 删除或替换则停止。仅由操作者执行 Terraform 和输出提取，禁止手改 `lib/data/data.json`。
+
+`traffic-router` 是公网 UDP/TCP 53 的 CoreDNS，转发给 `127.0.0.1:5354` 上的 `atc-dns-steering`。后台按机器 FQDN 分别解析两族公网地址，不解析业务别名。用实际候选 IP 建连，TLS 校验及 HTTP Host 都使用 `m.dora.im`，要求 `/_matrix/client/versions` 返回 200、正文不超过 64 KiB 且 `versions` 含 `v1.*`。单次探测预算内可尝试多个地址，只发布通过探测的地址。当前 `lax0`、`sjc0` 有 A/AAAA，`hkg0`、`sjc1` 只有 A，不合成 AAAA。Matrix 是公共路径探针，不保证其他应用都可用。
+
+最多 8 个并发任务，每 15 秒一轮，整轮等待最多 6 秒，单探测预算 4 秒。失败、无证据或快照过期（40 秒）时对应族停止发布；地址变化或恢复需连续 3 轮成功，之后 60 秒逐步放量。基准权重按探测延迟平滑降权，以重复并打乱的 A/AAAA 表达。递归服务器可能去重，不能保证分流比例；没有 GeoIP、ECS 或三网择优。权威 TTL 30 秒，递归缓存、serve-stale 和已建立的连接可能延后摘除效果。
+
+业务某族没有合格边缘时仅返回该族的配置源站，无对应地址则 NODATA；`chat` 和区域 apex 始终直达源站。源站回退不是源站健康认证，权威 DNS 整机故障时也无法产生新回答。`127.0.0.1:9131/status` 和 `/metrics` 可对照地址、状态、成功次数及记录数。不要用本地递归器的答案代替权威查询。
+
+## 验收与回滚
+
+仓库根目录的定向检查（无需生产凭据）：
+
+```bash
+nix build --no-update-lock-file --builders '' --no-link -L \
+  'path:.#checks.x86_64-linux.pingap-roles' \
+  'path:.#checks.x86_64-linux.pingap-integration' \
+  'path:.#checks.x86_64-linux.atc-cdn-dns'
+```
+
+角色检查模拟启用，不改变生产列表。集成测试在仅有 loopback 的 Nix 沙箱运行真实 Pingap、etcd、Nginx、Traefik，临时生成证书和 Admin 凭据；校验阶段也要设置 `SSL_CERT_FILE`，否则 Pingora 会读到沙箱的 `/no-cert-file.crt`。覆盖原子发布、在线修改、mTLS 读写边界、双栈高端口、未知/缺失 SNI、HTTP 跳转、指标、Admin 认证读取、热更新以及网关中断和恢复补发。DNS 检查单独覆盖 CoreDNS UDP/TCP 和分族回退。它们不验证线上证书、低端口权限、实际 nftables UID、生产网络和负载。
+
+1. **准备前**：核对每台机器的 `/run/current-system`、系统 profile 和可恢复代际，保留独立管理通道及旧 Ops 数据库。两者可能不一致，不能只记 profile 编号。核对各目标闭包和 SOPS manifest、ACME SAN/有效期、源站容量，以及代理订阅的直接端口。
+2. **先控制面**：经授权后仅将 `fra0` 放入 `prepared` 并部署它，`published` 保持空。确认 `etcd`、`pingap-seed`、`pingap-admin`、Nginx、CoreDNS、调度器及原有 HTTPS 业务正常。验证匿名和写请求被拒、有效客户端可 Range/Watch，原生 etcd、Admin 和指标不对外。检查此时所有业务仍指向源站。
+3. **逐台准备边缘**：每次只增加并部署一台，先不发布。逐族用实际机器 IP 覆盖连接目标，保留业务 SNI；比较源站和边缘证书、响应和 HTTP 跳转，逐项复测原有 Talk 信令、DERP、Shoes、Tsubasa 及中继。检查内存压力、连接上限和错误日志，不能只看服务 active。
+4. **逐台发布**：只将验收通过的边缘加入 `published` 并重新部署 `fra0`。对照 `/status` 和公网权威 A/AAAA、UDP/TCP，观察连续成功、慢启动、故障摘除和 `chat` 不入池。不要用全量中断生产服务来做故障演练。
+5. **回滚**：先从 `published` 摘除问题节点并更新 `fra0`，核实权威回退及存量连接排空，再从 `prepared` 移除该边缘并恢复旧入口。全量回滚先清空发布，最后清空准备列表并恢复 `fra0` 的 Ops/Monitor；验证原业务和权威服务。保留 `ops` 记录、旧数据库、etcd 数据及已知可用代际，门控回滚不会重建历史 ATS 节点或恢复已删除的 Xray 转发。若需恢复旧二进制或旧入口，使用已核实的回滚代际。
+
+验收示例，`EDGE_IP` 由操作者指定，IPv6 地址加方括号。`dig` 使用当前公网权威地址：
+
+```bash
+curl --noproxy '*' --fail --max-time 10 --resolve "m.dora.im:443:${EDGE_IP}" \
+  https://m.dora.im/_matrix/client/versions | jq -e '.versions | any(startswith("v1."))'
+dig @94.249.174.75 m.cdn.dora.im A +norecurse +noall +answer
+dig @94.249.174.75 m.cdn.dora.im AAAA +tcp +norecurse +noall +answer
+dig @94.249.174.75 chat.cdn.dora.im A +norecurse +noall +answer
+```
+
+---
+
+## 历史档案：ATC CDN 与 hkg5 故障
+
+**以下第 1 至 8 节为 2026 年 11 月的现场记录。** 文中的“当前”、拓扑、参数及操作命令均指当时的 ATS 架构。Pingap 迁移请只使用上文流程。
 
 本文记录 2026-11-02 至 2026-11-03 排查得到的生产故障证据，以及对应的声明式代码修复。**历史现场证据不等于所有节点的新代码均已生效**：最初修复只修改代码并做本地验证；操作者更新 Terraform 并授权上线后，才开始分阶段部署。当前功能验收限定为 fra0 控制面和 sjc0 边缘，全部功能通过前不继续部署或测试 hkg5。Terraform apply 和生成输出仍由操作者执行，禁止手改 `data.json`。
 

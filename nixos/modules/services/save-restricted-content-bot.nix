@@ -57,7 +57,9 @@ in
     # ── MongoDB (使用预编译容器镜像替代源码编译) ──────────────────────────────────────────
     # 避免在低配服务器上从源码编译 MongoDB 导致内存溢出 (OOM)
     virtualisation.oci-containers.containers.mongodb = {
-      image = "docker.io/library/mongo:latest";
+      # Keep the existing FCV 7.0 data readable; mongo:latest moved to MongoDB
+      # 9 and refuses to start until the database is migrated through MongoDB 8.
+      image = "docker.io/library/mongo:8.0";
       extraOptions = [ "--network=host" ];
       volumes = [ "mongodb_data:/data/db" ];
     };
@@ -144,12 +146,12 @@ in
 
     # ── sops secrets ─────────────────────────────────────────────────────────
     sops.secrets = {
-      "telegram/api_id" = { };
-      "telegram/api_hash" = { };
-      "telegram/save_token" = { };
-      "telegram/string_session" = { };
-      "telegram/userid" = { };
-      "telegram/save_restricted_channelid" = { };
+      "telegram/api_id".sopsFile = config.sops-file.namespace "telegram";
+      "telegram/api_hash".sopsFile = config.sops-file.namespace "telegram";
+      "telegram/save_token".sopsFile = config.sops-file.namespace "telegram";
+      "telegram/string_session".sopsFile = config.sops-file.namespace "telegram";
+      "telegram/userid".sopsFile = config.sops-file.namespace "telegram";
+      "telegram/save_restricted_channelid".sopsFile = config.sops-file.namespace "telegram";
     };
 
     # mode=0444 — DynamicUser 容器进程也可读

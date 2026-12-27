@@ -71,6 +71,15 @@ let
               description = "Local model routing and playground";
             };
           }
+        ]
+        ++ lib.optionals (category == "AI" && config.networking.hostName == "arx8") [
+          {
+            "Pi Web" = {
+              href = "http://127.0.0.1:30141";
+              icon = "si-pi";
+              description = "Local Pi coding agent sessions";
+            };
+          }
         ];
     }) categories
     ++ [

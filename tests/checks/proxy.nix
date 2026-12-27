@@ -9,6 +9,9 @@
     let
       host = config.flake.nixosConfigurations.cu;
       services = host.config.systemd.services;
+      relay = host.config.services.kernel-relay;
+      firewall = host.config.networking.firewall;
+      endpoint = m: { inherit (m) listenPort remoteAddr remotePort; };
       overrideHost =
         family:
         (host.extendModules {
@@ -27,12 +30,25 @@
       bestServices = (overrideHost "best").config.systemd.services;
     in
     assert !(services.kernel-relay-ddns.serviceConfig ? RuntimeDirectory);
+    assert relay.udpStreamRelay.enable;
+    assert lib.all (
+      m:
+      m.protocol == "tcp"
+      && m.listenPort != host.config.services.tailscalePeerRelay.port
+      && lib.elem m.listenPort firewall.allowedTCPPorts
+      && lib.elem m.listenPort firewall.allowedUDPPorts
+      &&
+        map endpoint (lib.filter (r: r.listenPort == m.listenPort) relay.udpStreamRelay.routes)
+        == [ (endpoint m) ]
+    ) relay.mappings;
+    assert lib.length relay.udpStreamRelay.routes == lib.length relay.mappings;
     assert services.kernel-relay.requires == [ ];
     assert
       bestServices.kernel-relay.requires == [
         "kernel-relay-race-50561.socket"
         "kernel-relay-race-50562.socket"
         "kernel-relay-race-50563.socket"
+        "kernel-relay-race-50566.socket"
       ];
     host.pkgs.runCommand "kernel-relay-test"
       {
@@ -56,6 +72,8 @@
             fra0.*) id=1 ;;
             fra1.*) id=2 ;;
             sjc2.*) id=3 ;;
+            tyo1.*) id=4 ;;
+            hkg5.*) id=5 ;;
             *) return 2 ;;
           esac
           if [ "$1" = ahostsv4 ]; then
@@ -115,6 +133,27 @@
         ];
       };
     in
+    assert lib.all
+      (
+        name:
+        let
+          edge = config.flake.nixosConfigurations.${name}.config;
+          listeners = builtins.fromJSON edge.sops.templates."shoes-config-current.yaml".content;
+        in
+        edge.systemd.services.shoes.enable
+        && !edge.services.sing-box.enable
+        && !edge.services.xray.enable
+        && lib.elem 8555 edge.networking.firewall.allowedTCPPorts
+        && lib.elem 8555 edge.networking.firewall.allowedUDPPorts
+        && lib.any (l: l.address or null == "[::]:8555" && l.protocol.type == "tls") listeners
+        && edge.systemd.services.tsubasa.enable
+      )
+      [
+        "tyo1"
+        "hkg5"
+        "hkg0"
+        "sjc0"
+      ];
     host.pkgs.runCommand "mihomo-subscription-test"
       {
         nativeBuildInputs = [
@@ -122,12 +161,15 @@
           host.pkgs.bash
           host.pkgs.coreutils
           host.pkgs.meow-rs
+          host.pkgs.yq-go
         ];
         updater = host.config.system.build.mihomoSubscriptionUpdater;
         PUBLISHED_MIHOMO_CONFIG =
           config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/mihomo.yaml".file;
         PUBLISHED_MIHOMO_SMART_CONFIG =
           config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/mihomo-smart.yaml".file;
+        PUBLISHED_ASTER_CONFIG =
+          config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/aster.yaml".file;
         PUBLISHED_MEOW_CONFIG =
           config.flake.nixosConfigurations.fra0.config.sops.templates."subscription/meow.yaml".file;
         PUBLISHED_VLESS_URIS =
@@ -137,11 +179,11 @@
         PUBLISHED_HEALTH_CHECK_URL =
           config.flake.nixosConfigurations.fra0.config.services.subscriptionPublisher.healthCheckUrl;
         MIHOMO_REAL_BIN = lib.getExe host.config.services.mihomo.package;
-        # The desktop host runs the fork kernel, so validate with that binary.
         MIHOMO_SMART_BIN = lib.getExe host.pkgs.nur.repos.zerozawa.mihomo-smart;
+        ASTER_BIN = lib.getExe host.pkgs.aster-core;
         MIHOMO_BIN = lib.getExe fra0Pkgs.mihomo;
-        # The updater invokes the kernel by absolute path because the fork
-        # ships mihomo-smart; a bare `mihomo` PATH lookup would fail.
+        # The updater invokes Aster by absolute path because the fork's program
+        # name differs from upstream Mihomo.
         MIHOMO_UPDATER_SCRIPT = lib.getExe host.config.system.build.mihomoSubscriptionUpdater;
         # Geo databases are needed to validate the published document with the
         # real kernel binary; the updater service itself no longer touches them.
@@ -168,6 +210,11 @@
                   bootstrap =
                     if cfg.systemd.services ? mihomo-subscription-bootstrap then
                       { serviceConfig = cfg.systemd.services.mihomo-subscription-bootstrap.serviceConfig; }
+                    else
+                      null;
+                  update =
+                    if cfg.systemd.services ? mihomo-subscription-update then
+                      cfg.systemd.services.mihomo-subscription-update.serviceConfig
                     else
                       null;
                   tmpfiles = cfg.systemd.tmpfiles.rules;

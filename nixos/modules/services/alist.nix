@@ -74,9 +74,9 @@
     };
   };
   sops.secrets = {
-    "alist/JWT" = { };
+    "alist/JWT".sopsFile = config.sops-file.namespace "alist";
     "mail/services" = { };
-    "alist/app/password" = { };
+    "alist/app/password".sopsFile = config.sops-file.namespace "alist";
   };
 
   systemd.services.alist-init-dav = {

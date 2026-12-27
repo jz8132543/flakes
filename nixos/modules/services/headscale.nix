@@ -273,7 +273,7 @@ with lib.strings;
     config.services.headscale.package
     pkgs.sqlite
   ];
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     "/etc/headscale/map.yaml"
     "/var/lib/headscale"
   ];

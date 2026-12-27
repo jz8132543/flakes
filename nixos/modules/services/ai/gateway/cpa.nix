@@ -11,7 +11,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.cpa = {
@@ -239,7 +239,7 @@ in
       cfg.dataDir
     ];
 
-    services.restic.backups.borgbase.paths = [
+    services.rustic.backups.borgbase.paths = [
       cfg.dataDir
     ];
   };

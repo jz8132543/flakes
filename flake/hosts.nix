@@ -14,7 +14,9 @@ let
     cu = "x86_64-linux";
     fra0 = "x86_64-linux";
     fra1 = "x86_64-linux";
+    hkg0 = "x86_64-linux";
     hkg5 = "x86_64-linux";
+    lax0 = "x86_64-linux";
     sjc0 = "x86_64-linux";
     sjc1 = "x86_64-linux";
     sjc2 = "x86_64-linux";
@@ -25,7 +27,8 @@ let
 
   discovered = projectLib.rake ../nixos/modules;
   nixosModules = discovered // {
-    services = discovered.services // {
+    services = (builtins.removeAttrs discovered.services [ "restic" ]) // {
+      rustic = discovered.services.restic;
       # These entry points expose role modules instead of recursive import lists.
       rustdesk = lib.genAttrs [ "default" "relay" "server" ] (
         role: import ../nixos/modules/services/rustdesk/${role}.nix
@@ -33,33 +36,48 @@ let
     };
   };
 
-  commonModules =
-    nixosModules.base.all
-    ++ [
-      inputs.home-manager.nixosModules.home-manager
-      inputs.nur.modules.nixos.default
-      {
-        lib.self = self.lib;
-        system.configurationRevision = self.rev or null;
-        home-manager = {
-          inherit (homeManagerProfile) sharedModules extraSpecialArgs;
-          useGlobalPkgs = true;
-          useUserPackages = true;
-          # WPS Office already creates files ending in .backup.
-          backupFileExtension = "hm-backup";
-          overwriteBackup = true;
-        };
-      }
-    ]
-    ++ nixosModules.services.atc.all;
+  commonModules = nixosModules.base.all ++ [
+    inputs.home-manager.nixosModules.home-manager
+    inputs.nur.modules.nixos.default
+    {
+      lib.self = self.lib;
+      system.configurationRevision = self.rev or null;
+      home-manager = {
+        inherit (homeManagerProfile) sharedModules extraSpecialArgs;
+        useGlobalPkgs = true;
+        useUserPackages = true;
+        # WPS Office already creates files ending in .backup.
+        backupFileExtension = "hm-backup";
+        overwriteBackup = true;
+      };
+    }
+  ];
 
-  hostModules = lib.mapAttrs (name: system: [
-    ../nixos/hosts/${name}
-    ({ lib, ... }: {
-      networking.hostName = lib.mkDefault name;
-      nixpkgs.hostPlatform = system;
-    })
-  ]) hostDefinitions;
+  cdn = import ../nixos/modules/services/pingap/settings.nix { inherit lib; };
+  hostModules = lib.mapAttrs (
+    name: system:
+    [
+      ../nixos/hosts/${name}
+      ({ lib, ... }: {
+        networking.hostName = lib.mkDefault name;
+        nixpkgs.hostPlatform = system;
+      })
+    ]
+    # Keep the existing control plane until the mTLS material is provisioned.
+    ++ (
+      if lib.elem name cdn.prepared then
+        [
+          (
+            if name == cdn.control then
+              nixosModules.services.pingap.control
+            else
+              nixosModules.services.pingap.service
+          )
+        ]
+      else
+        lib.optionals (name == cdn.control) nixosModules.services.atc.all
+    )
+  ) hostDefinitions;
 in
 {
   options.flake = {

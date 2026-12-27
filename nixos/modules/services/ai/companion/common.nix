@@ -15,7 +15,7 @@ in
 {
   imports = [
     nixosModules.services.traefik
-    nixosModules.services.restic
+    nixosModules.services.rustic
   ];
 
   options.services.ai.companion = {

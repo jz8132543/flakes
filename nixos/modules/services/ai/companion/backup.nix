@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # services/ai/companion/backup.nix
 #
-# AI 伴侣与 IM 机器人 5GB 极简灾备配置（Restic 严格排除多媒体缓存）
+# AI 伴侣与 IM 机器人 5GB 极简灾备配置（Rustic 严格排除多媒体缓存）
 #
 # 策略：
 #   仅备份核心配置、SQL/SQLite 数据库与人设/知识库源文本，
@@ -18,7 +18,7 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    services.restic.backups.borgbase = {
+    services.rustic.backups.borgbase = {
       paths = lib.mkAfter (
         [
           "${cfg.dataDir}/personas"

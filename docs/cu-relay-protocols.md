@@ -2,13 +2,13 @@
 
 ## Port Map
 
-| CU port | TCP                                    | UDP                                                   |
-| ------- | -------------------------------------- | ----------------------------------------------------- |
-| `50561` | HAProxy to fra0 `8555`                 | Nginx stream to fra0 Hysteria2 `8555`                 |
-| `50562` | HAProxy to fra1 `8555`                 | Nginx stream to fra1 Hysteria2 `8555`                 |
-| `50563` | HAProxy via fra1 `8554` to fra0 `8555` | Nginx stream via fra1 `8554` to fra0 Hysteria2 `8555` |
-| `50564` | HAProxy to sjc2 `8555`                 | Nginx stream to sjc2 Hysteria2 `8555`                 |
-| `50566` | Reserved/unused                        | Reserved/unused                                       |
+| CU port | TCP                    | UDP                                   |
+| ------- | ---------------------- | ------------------------------------- |
+| `50561` | HAProxy to fra0 `8555` | Nginx stream to fra0 Hysteria2 `8555` |
+| `50562` | HAProxy to fra1 `8555` | Nginx stream to fra1 Hysteria2 `8555` |
+| `50563` | HAProxy to tyo1 `8555` | Nginx stream to tyo1 Hysteria2 `8555` |
+| `50564` | HAProxy to sjc2 `8555` | Nginx stream to sjc2 Hysteria2 `8555` |
+| `50566` | HAProxy to hkg5 `8555` | Nginx stream to hkg5 Hysteria2 `8555` |
 
 TCP and UDP can share a numeric port because they are separate transport
 protocols. HAProxy handles the TCP relay and its selected CU egress paths.
@@ -16,8 +16,8 @@ Nginx stream handles UDP datagram sessions; its upstream route uses the
 configured destination and kernel routing to choose the source address/family.
 The relay does not inspect QUIC Initial SNI or preserve the original client IP.
 
-The kernel-relay mappings for `50561`-`50564` are TCP-only. Their UDP listener
-is owned by the optional `services.kernel-relay.udpStreamRelay` submodule,
+The kernel-relay mappings for `50561`-`50564` and `50566` are TCP-only. Their
+UDP listeners are owned by the optional `services.kernel-relay.udpStreamRelay` submodule,
 implemented with the existing Nginx stream module. This avoids nftables UDP
 DNAT as requested, at the cost of a userspace datagram relay. It is a transport
 compatibility layer, not an ACK/retransmission or loss-recovery optimization.
@@ -44,6 +44,7 @@ over CU UDP `50561` then succeeded with HTTP 200. No bandwidth benchmark is
 claimed by that request.
 
 Logical CU proxies and their `summaryGroup = "cu"` membership are declared in
-the subscription host configuration. The common generator expands those
-logical nodes into transports and ingress families without CU-specific
+the subscription host configuration. Ports `50563` and `50566` serve tyo1 and
+hkg5; each also remains available as a direct node. The common generator
+expands those logical nodes into transports and ingress families without CU-specific
 conditionals.

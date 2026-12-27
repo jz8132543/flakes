@@ -27,12 +27,13 @@ export default function (pi: ExtensionAPI) {
     async refreshModels({ signal, stored, allowNetwork, credential, publish }) {
       const cached = (stored?.models ?? []) as ProviderModelConfig[];
       if (!allowNetwork || signal.aborted) return cached;
+      if (credential?.type !== "api_key" || !credential.key) {
+        throw new Error("Magpie model discovery requires an API key");
+      }
 
       const response = await fetch("https://api.dora.im/v1/models", {
         signal,
-        headers: credential?.key
-          ? { Authorization: `Bearer ${credential.key}` }
-          : undefined,
+        headers: { Authorization: `Bearer ${credential.key}` },
       });
       if (!response.ok) {
         throw new Error(
@@ -45,22 +46,24 @@ export default function (pi: ExtensionAPI) {
         throw new Error("Magpie model discovery returned an invalid catalog");
       }
 
-      const models: ProviderModelConfig[] = payload.data
-        .filter(
-          (model): model is typeof model & { id: string } =>
-            typeof model.id === "string" && model.id.length > 0,
-        )
-        .map(({ id }) => ({
-          id,
-          name: id,
-          reasoning: true,
-          thinkingLevelMap,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 1048576,
-          maxTokens: 32768,
-          compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
-        }));
+      const ids = new Set<string>();
+      for (const model of payload.data) {
+        if (typeof model?.id === "string" && model.id.trim()) ids.add(model.id);
+      }
+      if (ids.size === 0) {
+        throw new Error("Magpie model discovery returned no usable models");
+      }
+      const models: ProviderModelConfig[] = Array.from(ids, (id) => ({
+        id,
+        name: id,
+        reasoning: true,
+        thinkingLevelMap,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1048576,
+        maxTokens: 32768,
+        compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
+      }));
 
       if (signal.aborted) return cached;
       await publish({

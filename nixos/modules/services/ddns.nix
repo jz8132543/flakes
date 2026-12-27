@@ -9,7 +9,9 @@ in
 with lib;
 {
   sops.secrets = {
-    "traefik/cloudflare_token" = { };
+    "traefik/cloudflare_token" = {
+      sopsFile = config.sops-file.namespace "traefik";
+    };
   };
   services.ddclient = {
     enable = true;

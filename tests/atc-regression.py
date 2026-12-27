@@ -16,11 +16,11 @@ from pathlib import Path
 import re
 import shlex
 import shutil
-import subprocess
 import tempfile
 
+from atc_fixture import ROOT, evaluate, generated_text, run
 
-ROOT = Path(__file__).resolve().parents[1]
+
 FIXED = {
     "proxy.config.admin.user_id": "STRING trafficserver",
     "proxy.config.body_factory.template_sets_dir": "STRING /etc/trafficserver/body_factory",
@@ -38,24 +38,6 @@ ALIASES = {
     "proxy.config.cache.ram_cache.size": "proxy.config.ram_cache.size",
 }
 CUSTOM = "# Keep this comment and custom records verbatim.\n\nCONFIG proxy.config.http.insert_request_via_str INT 2\nLOCAL proxy.config.custom.label STRING two words\nproxy.config.unrelated.legacy 42\n"
-
-
-def run(*args, text=None):
-    result = subprocess.run(args, input=text, text=True, capture_output=True, cwd=ROOT)
-    if result.returncode:
-        raise RuntimeError(f"{shlex.join(map(str, args))}:\n{result.stderr}{result.stdout}")
-    return result.stdout
-
-
-def generated_script(attribute, name):
-    context = json.loads(run("nix", "eval", "--json", f"path:.#{attribute}",
-                             "--apply", "s: builtins.attrNames (builtins.getContext s)"))
-    paths = [p for p in context if p.endswith(f"-{name}.drv")]
-    assert len(paths) == 1, (name, context)
-    derivations = json.loads(run("nix", "derivation", "show", paths[0]))
-    drv = next(iter(derivations.get("derivations", derivations).values()))
-    print(f"SOURCE {paths[0]}")
-    return drv.get("structuredAttrs", {}).get("text") or drv["env"]["text"]
 
 
 def records_case(script, baseline, work, name, source, expected):
@@ -278,17 +260,14 @@ def main():
                 for key, value in raw.items()}
     for key, value in FIXED.items():
         assert baseline[key] == value, f"Unsafe shared baseline: {key}={baseline[key]}"
-    script = generated_script(f"nixosConfigurations.{args.edge_host}.config.systemd.services.trafficserver.preStart",
-                               "atc-prepare-records")
-    storage_script = generated_script(f"nixosConfigurations.{args.edge_host}.config.systemd.services.trafficserver.preStart",
-                                      "atc-prepare-storage")
-    sync = json.loads(run("nix", "eval", "--json",
-                         f"path:.#nixosConfigurations.{args.edge_host}.config.systemd.services.atc-t3c-sync.script"))
-    net_threads = json.loads(run("nix", "eval", "--json",
-                                f"path:.#nixosConfigurations.{args.edge_host}.config.services.atc.edge.netThreads"))
+    pre_start = "systemd.services.trafficserver.preStart"
+    script = generated_text(pre_start, "atc-prepare-records", args.edge_host)
+    storage_script = generated_text(pre_start, "atc-prepare-storage", args.edge_host)
+    sync = evaluate("systemd.services.atc-t3c-sync.script", host=args.edge_host)
+    net_threads = evaluate("services.atc.edge.netThreads", host=args.edge_host)
     edge_baseline = {**baseline, "proxy.config.exec_thread.limit": f"INT {net_threads}"}
-    ops = generated_script("nixosConfigurations.fra0.config.systemd.services.traffic-ops-init.serviceConfig.ExecStart",
-                           "traffic-ops-db-init") if args.pg_socket else None
+    ops = generated_text("systemd.services.traffic-ops-init.serviceConfig.ExecStart",
+                         "traffic-ops-db-init") if args.pg_socket else None
     expected = [f"CONFIG {key} {value}" for key, value in edge_baseline.items()]
     legacy = "".join(f"{ALIASES.get(key, key)} {value}\n" for key, value in raw.items())
     legacy += "proxy.config.ram_cache.size 268435456\nproxy.config.net.listen_backlog 55720\n"

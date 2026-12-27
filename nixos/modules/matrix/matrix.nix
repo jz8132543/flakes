@@ -145,10 +145,12 @@ in
   config = {
     sops.secrets = {
       "matrix/signing-key" = {
+        sopsFile = config.sops-file.namespace "matrix";
         owner = "matrix-synapse";
       };
-      "matrix/oidc-secret" = { };
+      "matrix/oidc-secret".sopsFile = config.sops-file.namespace "matrix";
       "matrix/registration_shared_secret" = {
+        sopsFile = config.sops-file.namespace "matrix";
         mode = "0440";
         owner = "matrix-synapse";
         group = "matrix-authentication-service";

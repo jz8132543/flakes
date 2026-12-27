@@ -187,6 +187,7 @@ with lib;
       commonHttpConfig = ''
         # Add HSTS header with preloading to HTTPS requests.
         # Adding this header to HTTP requests is discouraged
+        add_header_inherit merge;
         server_names_hash_bucket_size 128;
         proxy_headers_hash_max_size 1024;
         proxy_headers_hash_bucket_size 256;
@@ -456,15 +457,19 @@ with lib;
 
     sops.secrets = {
       "traefik/cloudflare_token" = {
+        sopsFile = config.sops-file.namespace "traefik";
         owner = "traefik";
       };
       "traefik/KID" = {
+        sopsFile = config.sops-file.namespace "traefik";
         owner = "traefik";
       };
       "traefik/hmacEncoded" = {
+        sopsFile = config.sops-file.namespace "traefik";
         owner = "traefik";
       };
       "traefik/TRAEFIK_AUTH" = {
+        sopsFile = config.sops-file.namespace "traefik";
         owner = "traefik";
       };
     };

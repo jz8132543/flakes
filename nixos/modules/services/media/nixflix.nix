@@ -798,21 +798,21 @@ in
             })
             [
               "jellyfin-setup-wizard"
-              "jellyfin-users-config"
-              "jellyfin-system-config"
+              "jellyfin-users"
+              "jellyfin-system"
               "jellyfin-encoding-config"
-              "jellyfin-branding-config"
+              "jellyfin-branding"
               "jellyfin-libraries"
               "seerr-setup"
-              "seerr-user-settings"
+              "seerr-users"
               "seerr-jellyfin"
               "seerr-libraries"
               "seerr-sonarr"
               "seerr-radarr"
-              "sonarr-config"
-              "radarr-config"
-              "prowlarr-config"
-              "lidarr-config"
+              "sonarr-setup"
+              "radarr-setup"
+              "prowlarr-setup"
+              "lidarr-setup"
               "sonarr-rootfolders"
               "radarr-rootfolders"
               "lidarr-rootfolders"
@@ -879,8 +879,10 @@ in
             ProtectProc = lib.mkForce "default";
             ProcSubset = lib.mkForce "all";
             UMask = "0002";
-            CPUSchedulingPolicy = "idle";
-            IOSchedulingClass = "idle";
+            CPUSchedulingPolicy = if config.networking.hostName == "fra0" then "other" else "idle";
+            IOSchedulingClass = if config.networking.hostName == "fra0" then "best-effort" else "idle";
+          }
+          // lib.optionalAttrs (config.networking.hostName != "fra0") {
             IPQoS = "background";
           };
 
@@ -892,7 +894,7 @@ in
             serviceConfig.UMask = lib.mkForce "0002";
             wants = [
               "seerr-setup.service"
-              "seerr-user-settings.service"
+              "seerr-users.service"
               "seerr-jellyfin.service"
               "seerr-libraries.service"
               "seerr-sonarr.service"
@@ -915,7 +917,7 @@ in
             after = [
               "postgresql.service"
               "radarr.service"
-              "radarr-config.service"
+              "radarr-setup.service"
               "jellyfin.service"
             ];
             requires = [

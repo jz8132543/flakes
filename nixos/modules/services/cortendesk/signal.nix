@@ -37,15 +37,15 @@ in
   };
   sops.secrets = {
     "cortendesk/server_private_key" = {
-      sopsFile = config.sops-file.get "common.yaml";
+      sopsFile = config.sops-file.namespace "cortendesk";
       restartUnits = [ "rustdesk-signal.service" ];
     };
     "cortendesk/server_public_key" = {
-      sopsFile = config.sops-file.get "common.yaml";
+      sopsFile = config.sops-file.namespace "cortendesk";
       restartUnits = [ "rustdesk-signal.service" ];
     };
     "cortendesk/server_secret" = {
-      sopsFile = config.sops-file.get "common.yaml";
+      sopsFile = config.sops-file.namespace "cortendesk";
       restartUnits = [ "rustdesk-signal.service" ];
     };
   };

@@ -21,6 +21,7 @@ in
   security.sudo.wheelNeedsPassword = false;
 
   sops.secrets."ssh/id_ed25519" = {
+    sopsFile = config.sops-file.namespace "ssh";
     path = "${homeDirectory}/.ssh/id_ed25519";
     owner = name;
     group = "users";

@@ -86,6 +86,15 @@
       "endpoints_v6": [],
       "host_indices": [20]
     },
+    "lax0": {
+      "dn42_addresses_v4": ["172.20.232.32"],
+      "dn42_addresses_v6": ["fd53:90fd:4bb6:20::1"],
+      "dn42_v6_prefixes": ["fd53:90fd:4bb6:20::/64"],
+      "endpoints": [],
+      "endpoints_v4": [],
+      "endpoints_v6": [],
+      "host_indices": [32]
+    },
     "sjc0": {
       "dn42_addresses_v4": ["172.20.232.19"],
       "dn42_addresses_v6": ["fd53:90fd:4bb6:13::1"],
@@ -199,6 +208,10 @@
       "proxy": false
     },
     "dns": {
+      "on": "fra0",
+      "proxy": false
+    },
+    "dsh": {
       "on": "fra0",
       "proxy": false
     },

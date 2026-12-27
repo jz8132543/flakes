@@ -471,9 +471,9 @@ in
         ];
       };
       meowContainsHysteria2 = true;
-      v2rayLineCount = 6;
+      v2rayLineCount = 3;
       v2rayTcpCount = 3;
-      v2rayHysteria2Count = 3;
+      v2rayHysteria2Count = 0;
       v2rayUsesXhttpAndReality = true;
       v2rayHysteriaUsesTlsAndH3 = true;
       v2rayHasNoIngressLeafNames = true;
@@ -491,6 +491,11 @@ in
         "fra0"
         "cu"
       ];
+      proxyMembers = [
+        "ALL"
+        "cu"
+        "EU"
+      ];
       allGroupVisible = true;
       globalMembers = [
         "PROXY"
@@ -498,15 +503,15 @@ in
       ];
       visibleGroupOrder = [
         "PROXY"
-        "ALL"
         "cu"
+        "ALL"
         "EU"
         "GLOBAL"
       ];
       globalAvailableMembers = [
         "PROXY"
-        "ALL"
         "cu"
+        "ALL"
         "EU"
         "GLOBAL"
       ];
@@ -589,6 +594,7 @@ in
         builtins.elem "cu"
           (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
       allMembers = (lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).proxies;
+      proxyMembers = (lib.lists.findFirst (group: group.name == "PROXY") null balancedGroups).proxies;
       allGroupVisible =
         !((lib.lists.findFirst (group: group.name == "ALL") null balancedGroups).hidden or false);
       globalMembers = (lib.lists.findFirst (group: group.name == "GLOBAL") null balancedGroups).proxies;

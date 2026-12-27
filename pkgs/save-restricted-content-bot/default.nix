@@ -7,7 +7,7 @@
   ...
 }:
 let
-  version = "${sources.save-restricted-content-bot.version}-p3";
+  version = "${sources.save-restricted-content-bot.version}-p4";
   inherit (sources.save-restricted-content-bot) src;
 in
 pkgs.stdenv.mkDerivation {
@@ -98,7 +98,7 @@ pkgs.stdenv.mkDerivation {
     PYEOF
 
         cat > "$out/Dockerfile" <<'EOF'
-    FROM docker.io/library/python:slim
+    FROM docker.io/library/python:3.12-slim
 
     # Install system dependencies
     RUN apt-get update && apt-get install -y \

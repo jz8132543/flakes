@@ -35,6 +35,8 @@ in
         ../tests/checks/applications.nix
         ../tests/checks/desktop.nix
         ../tests/checks/proxy.nix
+        ../tests/checks/pingap.nix
+        ../tests/checks/cdn-dns.nix
         ../tests/checks/ai-local.nix
       ];
     }
@@ -43,6 +45,7 @@ in
         ../tests/checks/services.nix
         ../tests/checks/networking.nix
         ../tests/checks/ai-gateway.nix
+        ../tests/checks/dsh.nix
         ../tests/checks/magpie.nix
       ];
     }

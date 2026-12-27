@@ -116,7 +116,7 @@ in
     target = "http://127.0.0.1:8123";
   };
 
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     config.services.home-assistant.configDir
   ];
 

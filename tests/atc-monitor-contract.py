@@ -13,11 +13,11 @@ import getpass
 import json
 from pathlib import Path
 import re
-import subprocess
 import unittest
 
+from atc_fixture import ROOT, evaluate, generated_text, run
 
-ROOT = Path(__file__).resolve().parents[1]
+
 # config/config.go Config and its UnmarshalJSON duration fields in TC 8.0.2.
 TM_FIELDS = set("""
 cache_polling_protocol crconfig_backup_file crconfig_history_count
@@ -33,29 +33,6 @@ OPS_FIELDS = set("""
 cdnName certFile httpListener httpsListener insecure keyFile password url username usingDummyTO
 """.split())
 ARGS = None
-
-
-def run(*args, text=None):
-    result = subprocess.run(args, input=text, text=True, capture_output=True, cwd=ROOT)
-    if result.returncode:
-        raise RuntimeError(f"{args}:\n{result.stderr}{result.stdout}")
-    return result.stdout
-
-
-def evaluate(attribute, apply=None, host="fra0"):
-    command = ["nix", "eval", "--json", f"path:.#nixosConfigurations.{host}.config.{attribute}"]
-    if apply:
-        command += ["--apply", apply]
-    return json.loads(run(*command))
-
-
-def generated_text(attribute, name):
-    context = evaluate(attribute, "s: builtins.attrNames (builtins.getContext (toString s))")
-    paths = [p for p in context if p.endswith(f"-{name}.drv")]
-    assert len(paths) == 1, context
-    derivations = json.loads(run("nix", "derivation", "show", paths[0]))
-    derivation = next(iter(derivations.get("derivations", derivations).values()))
-    return derivation.get("structuredAttrs", {}).get("text") or derivation["env"]["text"]
 
 
 def decode_astats(document, content_type="application/json"):
@@ -184,10 +161,16 @@ class MonitorContract(unittest.TestCase):
 
     def test_logical_interface_and_both_service_families(self):
         self.assertIn("logical statistics interface", self.addresses)
-        self.assertIn("SET monitor = true", self.addresses)
         self.assertNotIn("monitor = false", self.addresses)
         data = json.loads((ROOT / "lib/data/data.json").read_text())["cdn"]
-        for node in data["edgeNodes"]:
+        nodes = [node for node in data["edgeNodes"] if node.get("ipv4")]
+        if not nodes:
+            self.assertIn("SELECT NULL::text AS host_name, NULL::inet AS mgmt_ip WHERE FALSE", self.script)
+            self.assertNotRegex(self.addresses, r"(?i)\b(?:INSERT|UPDATE|DELETE)\b")
+            self.assertNotIn("INSERT INTO deliveryservice_server", self.script)
+            return
+        self.assertIn("SET monitor = true", self.addresses)
+        for node in nodes:
             for address in (node["ipv4"], node.get("ipv6")):
                 if address:
                     self.assertIn(f"SELECT '{address}'::inet, 'eth0', s.id, true", self.addresses)

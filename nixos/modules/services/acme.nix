@@ -16,7 +16,9 @@
     # extraDomainNames = ["dora.im"];
   };
   sops.secrets = {
-    "traefik/cloudflare_token" = { };
+    "traefik/cloudflare_token" = {
+      sopsFile = config.sops-file.namespace "traefik";
+    };
     # "traefik/KID" = {};
     # "traefik/HMAC" = {};
   };

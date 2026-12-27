@@ -43,6 +43,7 @@ in
 
     # Matrix / Coturn 全网共享 HMAC 密钥（用于 STUN/TURN 认证）
     "matrix/turn_shared_secret" = {
+      sopsFile = config.sops-file.namespace "matrix";
       mode = "0440";
       group = lib.mkDefault "acme";
     };

@@ -32,15 +32,23 @@ let
 in
 {
   imports =
-    import ../../profiles/desktop.nix nixosModules [
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
+    ++ nixosModules.desktop.all
+    ++ nixosModules.services.networking.dn42.all
+    ++ [
       ./hardware-configuration.nix
       ./cachyos.nix
-    ]
-    ++ [
+      nixosModules.optimize.network-desktop
+      nixosModules.optimize.brutal
+      nixosModules.services.traefik
+      nixosModules.optimize.dev
       nixosModules.services.ziwei-doushu
       inputs.macos-kvm-nix.nixosModules.default
     ]
     ++ nixosModules.services."ai-local".all;
+
+  optimize.brutal.target = "!cn";
 
   # 添加 Proxmark3 的 udev 规则（防止 ModemManager 占用并赋予 uaccess 权限）
   services.udev.extraRules = ''
@@ -133,17 +141,17 @@ in
     '';
   };
   services.mihomo.routing.proxyPublicSsh = true;
-  mihomoKernel = "mihomo-smart";
+  mihomoKernel = "aster-core";
   services.mihomo.subscription = {
     enable = true;
     urlFile = config.sops.templates."mihomo/subscription-url".path;
   };
-  sops.secrets."xray/subscription_path_token" = { };
+  sops.secrets."xray/subscription_path_token".sopsFile = config.sops-file.namespace "xray";
   sops.templates."mihomo/subscription-url" = {
     mode = "0400";
     content = "https://sub.${config.networking.domain}/${
       config.sops.placeholder."xray/subscription_path_token"
-    }/mihomo-smart.yaml";
+    }/aster.yaml";
   };
 
   # environment.isCN = true;
@@ -158,6 +166,10 @@ in
     lowLatency.enable = true;
     bitwigPackage = bitwig;
   };
+  home-manager.users.tippy.imports = [
+    ({ hmModules, ... }: { imports = [ hmModules.services.pi-web ]; })
+  ];
+  home-manager.users.tippy.services.pi-web.enable = true;
   desktop.nvidia = {
     mode = "offload";
   };

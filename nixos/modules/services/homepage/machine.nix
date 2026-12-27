@@ -19,11 +19,12 @@ in
   users.groups.homepage-machine = { };
 
   sops.secrets = {
-    "media/sonarr_api_key" = { };
-    "media/radarr_api_key" = { };
-    "media/prowlarr_api_key" = { };
-    "media/lidarr_api_key" = { };
-    "media/jellyseerr_api_key" = { };
+    "media/sonarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/radarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/prowlarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/lidarr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/jellyseerr_api_key".sopsFile = config.sops-file.namespace "media";
+    "media/jellyfin_api_key".sopsFile = config.sops-file.namespace "media";
   };
 
   # Use a manual systemd service because the homepage-machine module only supports one instance

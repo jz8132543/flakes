@@ -43,8 +43,8 @@ let
     ];
   };
   firefoxExtension = pkgs.fetchurl {
-    url = "https://github.com/zerx-lab/FluxDown/releases/download/v0.6.8/FluxDown-0.6.8-firefox.xpi";
-    hash = "sha256-jnwU3b9mFohvsmVhxlPoMiBZ/6XYsleexQuljDQrzag=";
+    url = "https://github.com/zerx-lab/FluxDown/releases/download/v0.6.14/FluxDown-0.6.14-firefox.xpi";
+    hash = "sha256-hsCpNGKc9IVk24tm0KFYoaUpYQJsaKw/DBrwMSQrlYk=";
   };
   autostart = pkgs.makeDesktopItem {
     name = "fluxdown";

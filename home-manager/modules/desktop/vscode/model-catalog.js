@@ -10,27 +10,58 @@ const reasoningEfforts = [
   "xhigh",
   "max",
 ];
+const imageInputModels = new Set(["omni/gpt-6.3-astra", "auto/gpt-6.3-astra"]);
+
+function modelDefinition(id) {
+  return {
+    id,
+    name: id,
+    reasoning: true,
+    variants: Object.fromEntries(
+      reasoningEfforts.map((effort) => [effort, { reasoningEffort: effort }]),
+    ),
+    ...(imageInputModels.has(id)
+      ? {
+          attachment: true,
+          modalities: { input: ["text", "image"], output: ["text"] },
+        }
+      : {}),
+  };
+}
+
+function addRequestedModels(provider) {
+  provider.models = {
+    ...provider.models,
+    ...Object.fromEntries(
+      [...imageInputModels].map((id) => [id, modelDefinition(id)]),
+    ),
+  };
+}
 
 function applyMagpieCatalog(config, catalog) {
   const provider = config.provider?.api;
   if (!provider) return;
   if (!Array.isArray(catalog.models)) throw new Error("invalid model catalog");
 
-  const variants = Object.fromEntries(
-    reasoningEfforts.map((effort) => [effort, { reasoningEffort: effort }]),
+  const catalogModels = [...new Set(catalog.models)].filter(
+    (id) => typeof id === "string" && id.length > 0,
   );
+  if (catalogModels.length === 0) throw new Error("empty model catalog");
+
   const models = Object.fromEntries(
-    [...new Set(catalog.models)]
-      .filter((id) => typeof id === "string" && id.length > 0)
-      .map((id) => [id, { id, name: id, reasoning: true, variants }]),
+    [...new Set([...catalogModels, ...imageInputModels])].map((id) => [
+      id,
+      modelDefinition(id),
+    ]),
   );
-  if (Object.keys(models).length === 0) throw new Error("empty model catalog");
   provider.models = models;
 }
 
 export const MagpieModelCatalog = async () => ({
   async config(config) {
-    if (!config.provider?.api) return;
+    const provider = config.provider?.api;
+    if (!provider) return;
+    addRequestedModels(provider);
 
     try {
       const catalogPath = process.env.KILO_MODEL_CATALOG || defaultCatalogPath;

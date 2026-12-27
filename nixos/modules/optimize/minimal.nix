@@ -147,7 +147,7 @@ in
       services.fail2ban.enable = lib.mkForce false;
       security.polkit.enable = lib.mkForce false;
       services.eternal-terminal.enable = lib.mkForce false;
-      services.restic.backups = lib.mkForce { };
+      services.rustic.backups = lib.mkForce { };
 
       # 9. 使用 Bash；Python/Perl 若仍被服务引用，不能仅靠禁用 shell 移除。
       programs.fish.enable = lib.mkForce false;

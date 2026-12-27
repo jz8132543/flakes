@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import http.client
 from http.server import BaseHTTPRequestHandler
+import io
 import importlib.util
 import json
 import logging
@@ -28,6 +29,7 @@ import threading
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from dnslib import DNSRecord, EDNS0, QTYPE, RCODE
 
@@ -218,6 +220,125 @@ class SteeringTests(unittest.TestCase):
         self.clock.advance()
         self.update()
         self.assertEqual(self.scheduler.choose("ipv4", "large"), [])
+
+    def test_probe_samples_publish_address_and_reset_on_family_address_change(self):
+        config = copy.deepcopy(CONFIG)
+        config["edges"] = [
+            {"name": "edge", "host": "edge.example.test", "weight": 3},
+        ]
+        config["probe"] = {"host": "probe.example.test", "path": "/versions", "port": 443}
+        config["slow_start"] = 1
+        config["services"] = {"code": "control"}
+        config["origin_bypass_services"] = []
+        scheduler = steering.Scheduler(config, random.Random(4),
+                                       wall=lambda: self.clock.now, monotonic=lambda: self.clock.tick)
+        authority = steering.Authority(scheduler)
+        samples = {("edge", "ipv4"): ("203.0.113.10", 0.1),
+                   ("edge", "ipv6"): ("2001:db8::10", 0.1)}
+        for _ in range(3):
+            scheduler.update(None, {}, probes=samples)
+            self.clock.advance()
+        scheduler.update(None, {}, probes=samples)
+        self.assertEqual([str(rr.rdata) for rr in authority.resolve(
+            DNSRecord.question("code.cdn.example.test", "A"))[0].rr if rr.rtype == QTYPE.A],
+            ["203.0.113.10"] * 3)
+        self.assertEqual([str(rr.rdata) for rr in authority.resolve(
+            DNSRecord.question("code.cdn.example.test", "AAAA"))[0].rr if rr.rtype == QTYPE.AAAA],
+            ["2001:db8::10"] * 3)
+
+        changed = dict(samples)
+        changed[("edge", "ipv6")] = ("2001:db8::11", 0.1)
+        scheduler.update(None, {}, probes=changed)
+        self.assertEqual(scheduler.choose("ipv6"), [])
+        for _ in range(2):
+            self.clock.advance()
+            scheduler.update(None, {}, probes=changed)
+        self.clock.advance()
+        scheduler.update(None, {}, probes=changed)
+        self.clock.advance()
+        scheduler.update(None, {}, probes=changed)
+        self.assertEqual(scheduler.choose("ipv6"), ["2001:db8::11"] * 3)
+
+        missing_aaaa = {("edge", "ipv4"): ("203.0.113.10", 0.1),
+                        ("edge", "ipv6"): (None, None)}
+        scheduler.update(None, {}, probes=missing_aaaa)
+        reply, _ = authority.resolve(DNSRecord.question("edge.cdn.example.test", "AAAA"))
+        self.assertEqual(reply.header.rcode, RCODE.NOERROR)
+        self.assertFalse(reply.rr)
+
+        config["services"] = {"code": "control", "chat": "control"}
+        config["origin_bypass_services"] = ["chat"]
+        scheduler = steering.Scheduler(config, random.Random(4),
+                                       wall=lambda: self.clock.now, monotonic=lambda: self.clock.tick)
+        authority = steering.Authority(scheduler)
+        for _ in range(3):
+            scheduler.update(None, {}, probes=samples)
+            self.clock.advance()
+        self.assertEqual(self.addresses(authority.resolve(
+            DNSRecord.question("cdn.example.test", "A"))[0]), ["192.0.2.1"])
+        self.assertEqual(self.addresses(authority.resolve(
+            DNSRecord.question("chat.cdn.example.test", "A"))[0]), ["192.0.2.1"])
+        failed = {key: (None, None) for key in samples}
+        scheduler.update(None, {}, probes=failed)
+        self.assertEqual(self.addresses(authority.resolve(
+            DNSRecord.question("code.cdn.example.test", "A"))[0]), ["192.0.2.1"])
+
+    def test_https_probe_tries_next_address_and_checks_application_response(self):
+        probe = {"host": "probe.example.test", "path": "/versions", "port": 443}
+
+        class ProbeSocket:
+            def __init__(self, response):
+                self.response = response
+                self.sent = b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def settimeout(self, timeout):
+                pass
+
+            def sendall(self, data):
+                self.sent += data
+
+            def makefile(self, mode):
+                return io.BytesIO(self.response)
+
+        class ProbeContext:
+            def wrap_socket(self, sock, server_hostname):
+                self.server_hostname = server_hostname
+                return sock
+
+        body = b'{"versions":["v1.11"]}'
+        successful = ProbeSocket(b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode()
+                                 + b"\r\nConnection: close\r\n\r\n" + body)
+        attempted = []
+
+        def connect(address, timeout):
+            attempted.append(address[0])
+            if address[0] == "8.8.8.8":
+                raise OSError("dead first address")
+            return successful
+
+        resolved = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))
+                    for address in ("8.8.8.8", "1.1.1.1")]
+        context = ProbeContext()
+        with mock.patch.object(steering.socket, "getaddrinfo", return_value=resolved), \
+             mock.patch.object(steering.socket, "create_connection", side_effect=connect):
+            address, latency = steering.probe_edge("edge.example.test", "ipv4", probe, context,
+                                                    time.monotonic() + 2, 2)
+        self.assertEqual(address, "1.1.1.1")
+        self.assertGreaterEqual(latency, 0)
+        self.assertEqual(attempted, ["8.8.8.8", "1.1.1.1"])
+        self.assertEqual(context.server_hostname, "probe.example.test")
+        self.assertIn(b"GET /versions HTTP/1.1", successful.sent)
+
+        with mock.patch.object(steering.socket, "getaddrinfo", return_value=resolved[:1]), \
+             mock.patch.object(steering.socket, "create_connection", side_effect=TimeoutError):
+            self.assertEqual(steering.probe_edge("edge.example.test", "ipv4", probe, context,
+                                                 time.monotonic() + 0.05, 0.05), (None, None))
 
     def test_timeout_removes_all_copies_without_dropping_healthy_peer(self):
         self.prime()
@@ -499,7 +620,7 @@ class SteeringTests(unittest.TestCase):
         try:
             for server in listeners:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
-            with tempfile.TemporaryDirectory(prefix="atc-dns-", dir="/tmp/kilo") as directory:
+            with tempfile.TemporaryDirectory(prefix="atc-dns-") as directory:
                 corefile = Path(directory) / "Corefile"
                 corefile.write_text(f"""cdn.example.test:{public_port} {{
     bind 127.0.0.1

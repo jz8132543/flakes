@@ -1,0 +1,28 @@
+{
+  "name": { "en": "Network Quality", "zh_CN": "网络质量" },
+  "short": "komari-network-quality",
+  "description": "Direct public-path measurements between enrolled carrier and Komari node probes.",
+  "version": "0.2.0",
+  "komari": "1.6.2",
+  "entry": "script.js",
+  "permissions": {
+    "node": true,
+    "allowRoutes": true,
+    "maxHTTPBodyBytes": 65536,
+    "timeout": 5
+  },
+  "pages": [
+    {
+      "title": { "en": "Network Quality", "zh_CN": "网络质量" },
+      "file": "public/index.html",
+      "visibility": "public",
+      "type": "iframe"
+    },
+    {
+      "title": { "en": "Network Probes", "zh_CN": "网络探针" },
+      "file": "admin/index.html",
+      "visibility": "admin",
+      "type": "iframe"
+    }
+  ]
+}

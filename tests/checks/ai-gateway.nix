@@ -250,7 +250,7 @@
       && proxy.target == "http://127.0.0.1:${toString gateway.port}"
       && builtins.elem "https://${gateway.domain}/health" cfg.services.cluster-monitoring.server.publicEndpoints
       && builtins.elem gateway.dataDir cfg.environment.global-persistence.directories
-      && builtins.elem gateway.dataDir cfg.services.restic.backups.borgbase.paths
+      && builtins.elem gateway.dataDir cfg.services.rustic.backups.borgbase.paths
     ) "WorkBuddy must use SOPS credentials, loopback-only publishing and persistent data";
     fra0Pkgs.runCommand "workbuddy2api-hub-test" { nativeBuildInputs = [ fra0Pkgs.python3 ]; } ''
       mkdir -p tests nixos/modules/services/ai/gateway

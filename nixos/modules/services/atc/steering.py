@@ -20,6 +20,7 @@ import re
 import signal
 import socket
 import socketserver
+import ssl
 import struct
 import sys
 import threading
@@ -161,7 +162,7 @@ class Scheduler:
             number(edge["weight"], low=1, high=256)
             if type(edge["weight"]) is not int:
                 raise ValueError("weight_requires_integer")
-            if not edge.get("ipv4"):
+            if not edge.get("ipv4") and not (config.get("probe") and edge.get("host")):
                 raise ValueError("metrics_requires_ipv4")
         if sum(edge["weight"] for edge in self.edges) > 256:
             raise ValueError("weighted_record_limit")
@@ -179,28 +180,37 @@ class Scheduler:
         self.snapshot = {"updated_at": None, "expires_at": 0, "nodes": {}}
         self.queries = {}
 
-    def update(self, monitor, metrics, now=None, tick=None):
+    def update(self, monitor, metrics, now=None, tick=None, probes=None):
         now = self.wall() if now is None else now
         tick = self.monotonic() if tick is None else tick
         nodes = {}
         stalled = self.snapshot["updated_at"] is not None and tick >= self.snapshot["expires_at"]
         for edge in self.edges:
             name = edge["name"]
-            healthy, monitor_reason, monitor_stamp = monitor_health(monitor, name, now, self.max_age)
-            score, metrics_reason, metrics_stamp = performance(metrics.get(name), now, self.max_age)
+            if probes is None:
+                healthy, monitor_reason, monitor_stamp = monitor_health(monitor, name, now, self.max_age)
+                score, metrics_reason, metrics_stamp = performance(metrics.get(name), now, self.max_age)
             for family in FAMILIES:
                 state = self.admissions[name, family]
                 previous = self.snapshot["nodes"].get(name, {}).get(family, {})
-                if stalled or (state.successes and tick >= previous.get("expires_at", 0)):
+                address = edge.get(family)
+                if probes is not None:
+                    address, latency = probes.get((name, family), (None, None))
+                    ok = address is not None and latency is not None
+                    reason = "ok" if ok else "probe_failed"
+                    score = min(1, 1 / max(1, latency)) if ok else 0
+                    monitor_stamp = metrics_stamp = now
+                else:
+                    reason = monitor_reason if monitor_reason != "ok" else metrics_reason
+                    if not address:
+                        reason = "no_address"
+                    elif monitor_reason == "ok" and not healthy.get(family):
+                        reason = "family_down"
+                    ok = bool(address and healthy.get(family) and score > 0)
+                if stalled or previous.get("address") != address or (state.successes and tick >= previous.get("expires_at", 0)):
                     state.successes = 0
                     state.admitted_at = None
                     state.score = 0
-                reason = monitor_reason if monitor_reason != "ok" else metrics_reason
-                if not edge.get(family):
-                    reason = "no_address"
-                elif monitor_reason == "ok" and not healthy.get(family):
-                    reason = "family_down"
-                ok = bool(edge.get(family) and healthy.get(family) and score > 0)
                 expires = tick
                 # A repeated bridge snapshot is not a new successful probe.
                 advanced = monitor_stamp > state.last_monitor and metrics_stamp > state.last_metrics
@@ -233,7 +243,7 @@ class Scheduler:
                         state.logged_at = tick
                     state.reason = reason
                 nodes.setdefault(name, {})[family] = {
-                    "address": edge.get(family), "weight": weight, "score": state.score,
+                    "address": address, "weight": weight, "score": state.score,
                     "records": max(1, math.floor(weight + 0.5)) if weight > 0 else 0,
                     "reason": reason, "successes": state.successes, "expires_at": expires,
                 }
@@ -328,25 +338,79 @@ def fetch_json(host, port, path, deadline, socket_timeout):
         conn.close()
 
 
+def probe_edge(host, family, probe, context, deadline, timeout):
+    """Resolve the machine, not the CDN alias. Verify the application through its real SNI."""
+    af = socket.AF_INET if family == "ipv4" else socket.AF_INET6
+    started = time.monotonic()
+    deadline = min(deadline, started + timeout)
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        return left
+
+    addresses = socket.getaddrinfo(host, probe["port"], af, socket.SOCK_STREAM)
+    for result in addresses:
+        address = result[4][0]
+        try:
+            if not ipaddress.ip_address(address).is_global:
+                continue
+            with socket.create_connection((address, probe["port"]), timeout=remaining()) as sock:
+                sock.settimeout(remaining())
+                with context.wrap_socket(sock, server_hostname=probe["host"]) as tls:
+                    tls.settimeout(remaining())
+                    tls.sendall((f"GET {probe['path']} HTTP/1.1\r\nHost: {probe['host']}\r\n"
+                                 "Connection: close\r\nAccept: application/json\r\n\r\n").encode("ascii"))
+                    # A wildcard certificate or a local Traefik 404 alone cannot admit an edge.
+                    with http.client.HTTPResponse(tls) as response:
+                        response.begin()
+                        if response.status != 200:
+                            continue
+                        tls.settimeout(remaining())
+                        body = response.read(65537)
+                        if len(body) > 65536:
+                            continue
+                        versions = json.loads(body).get("versions")
+                        if not isinstance(versions, list) or not any(
+                            isinstance(v, str) and v.startswith("v1.") for v in versions
+                        ):
+                            continue
+            remaining()
+            return address, time.monotonic() - started
+        except (OSError, ValueError, http.client.HTTPException, AttributeError, TimeoutError, ssl.SSLError):
+            if time.monotonic() >= deadline:
+                break
+    return None, None
+
+
 class Sampler:
     def __init__(self, scheduler, stop, fetch=fetch_json):
         self.scheduler = scheduler
         self.stop = stop
         self.fetch = fetch
-        self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="health")
+        self.probe = scheduler.config.get("probe")
+        if self.probe:
+            self.context = ssl.create_default_context()
+        self.executor = ThreadPoolExecutor(max_workers=8 if self.probe else 4, thread_name_prefix="health")
         self.pending = {}
 
     def poll(self):
         cfg = self.scheduler.config
         deadline = time.monotonic() + cfg.get("poll_budget", 3)
-        jobs = {"monitor": ("127.0.0.1", 8087, "/publish/CrStates")}
-        jobs.update({e["name"]: (e["ipv4"], 80, "/_astats") for e in self.scheduler.edges})
+        if self.probe:
+            jobs = {(edge["name"], family): (edge["host"], family, self.probe, self.context)
+                    for edge in self.scheduler.edges for family in FAMILIES}
+        else:
+            jobs = {"monitor": ("127.0.0.1", 8087, "/publish/CrStates")}
+            jobs.update({e["name"]: (e["ipv4"], 80, "/_astats") for e in self.scheduler.edges})
         current = {}
         for name, args in jobs.items():
             previous = self.pending.get(name)
             if previous is not None and not previous.done():
                 continue
-            current[name] = self.executor.submit(self.fetch, *args, deadline, cfg.get("http_timeout", 1))
+            current[name] = self.executor.submit(probe_edge if self.probe else self.fetch,
+                                                 *args, deadline, cfg.get("http_timeout", 1))
             self.pending[name] = current[name]
         if current:
             wait(current.values(), timeout=max(0, deadline - time.monotonic()))
@@ -356,10 +420,13 @@ class Sampler:
                 try:
                     values[name] = future.result()
                 except Exception:
-                    values[name] = None
+                    values[name] = (None, None) if self.probe else None
             else:
                 future.cancel()
-        self.scheduler.update(values.get("monitor"), values)
+        if self.probe:
+            self.scheduler.update(None, {}, probes=values)
+        else:
+            self.scheduler.update(values.get("monitor"), values)
 
     def run(self):
         try:
@@ -410,6 +477,7 @@ class Authority:
         direct = False
         if not label:
             origin = self.scheduler.apex_origin
+            direct = bool(self.scheduler.config.get("probe"))
         elif label in self.scheduler.services or (label.startswith("route-") and label[6:] in self.scheduler.services):
             service = label if label in self.scheduler.services else label[6:]
             origin = self.scheduler.services[service]

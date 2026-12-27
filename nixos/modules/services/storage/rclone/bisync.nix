@@ -60,9 +60,11 @@ in
     # --- 3. 密钥与认证管理 (Sops-nix) ---
     sops.secrets = {
       "alist/app/username" = {
+        sopsFile = config.sops-file.namespace "alist";
         owner = cfg.user;
       };
       "alist/app/password-rclone" = {
+        sopsFile = config.sops-file.namespace "alist";
         owner = cfg.user;
       };
     };

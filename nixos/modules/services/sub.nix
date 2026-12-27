@@ -87,7 +87,7 @@ let
     let
       nodeType = node.type or "vless";
       transports =
-        if nodeType == "hysteria2" then
+        if nodeType == "hysteria2" || nodeType == "tsubasa" then
           [ "udp" ]
         else if nodeType == "ss" then
           [ "tcp" ]
@@ -287,7 +287,13 @@ let
     let
       server = publicServer node.server;
       serverName = nodeServerName node;
-      nodeType = if node.clientTransport == "udp" then "hysteria2" else node.type or "vless";
+      nodeType =
+        if (node.type or "") == "tsubasa" then
+          "tsubasa"
+        else if node.clientTransport == "udp" then
+          "hysteria2"
+        else
+          node.type or "vless";
       addressFamily = node.ipFamilyVariant or null;
       vlessBase = {
         inherit (node) name port;
@@ -334,6 +340,21 @@ let
         cipher = node.cipher or "2022-blake3-aes-128-gcm";
         password = if node.password != null then node.password else config.sops.placeholder."xray/uuid";
         udp = true;
+      }
+      // lib.optionalAttrs (addressFamily != null) {
+        "ip-version" = addressFamily;
+      }
+    else if nodeType == "tsubasa" then
+      {
+        inherit (node) name port;
+        inherit server;
+        type = "tsubasa";
+        password = config.sops.placeholder."proxy/passwd";
+        udp = true;
+        paths = 1;
+        mtu = 1452;
+        fec = true;
+        obfs = false;
       }
       // lib.optionalAttrs (addressFamily != null) {
         "ip-version" = addressFamily;
@@ -559,7 +580,12 @@ let
   proxySelectGroup = {
     name = "PROXY";
     type = "select";
-    proxies = [ "ALL" ] ++ (map (group: group.name) userGroupDefs) ++ allRegionGroupNames;
+    proxies = [
+      "ALL"
+    ]
+    ++ summaryGroupNames
+    ++ (map (group: group.name) userGroupDefs)
+    ++ allRegionGroupNames;
   };
 
   globalGroup = {
@@ -571,12 +597,13 @@ let
     ];
   };
 
-  # Visible order is intentional: daily entry points first, GLOBAL last.
+  # Visible order is intentional: primary selector, summaries, ALL, regions,
+  # user groups, and GLOBAL last.
   proxyGroupDefs = [
     proxySelectGroup
   ]
-  ++ summaryGroups
   ++ summaryGroupDefs
+  ++ summaryGroups
   ++ publicRegionGroups
   ++ userGroupDefs
   ++ generatedNodeGroups
@@ -914,24 +941,7 @@ let
 
   # Meow keeps the Mihomo proxy/group structure, with only smart-only fields
   # translated to url-test for compatibility. V2RayNG uses a separate logical feed.
-  meowConfig = (removeAttrs mihomoConfig [ "udp" ]) // {
-    inherit (mihomoConfig) proxies;
-    proxy-groups = map (
-      group:
-      if (group.type or "") == "smart" then
-        (removeAttrs group [
-          "policy-priority"
-          "prefer-asn"
-          "uselightgbm"
-          "collectdata"
-          "hidden"
-        ])
-        // {
-          type = "url-test";
-        }
-      else
-        group
-    ) mihomoConfig.proxy-groups;
+  meowConfig = (removeAttrs mihomoMainConfig [ "udp" ]) // {
     tun = removeAttrs mihomoConfig.tun [
       "auto-redirect"
       "auto-detect-interface"
@@ -976,6 +986,49 @@ let
   meowYamlFile = validateMihomoYaml "meow.yaml" pkgs.meow-rs (
     yamlFormat.generate "meow.yaml" meowConfig
   );
+
+  # Keep legacy feeds compatible with Mihomo; Aster gets Tsubasa variants for
+  # every UDP ingress, including relays, and cannot use Mihomo-Smart groups.
+  asterConfig = mihomoConfig // {
+    # Proxy listeners are local to the client, matching the previous smart
+    # subscription rather than exposing port 7890 on every client interface.
+    allow-lan = false;
+    bind-address = "127.0.0.1";
+    proxies = map (
+      proxy:
+      if (proxy.type or "") == "hysteria2" then
+        (lib.removeAttrs proxy [ "sni" ])
+        // {
+          type = "tsubasa";
+          paths = 1;
+          mtu = 1452;
+          fec = true;
+          obfs = false;
+          transport = "udp";
+          udp = true;
+        }
+      else
+        proxy
+    ) mihomoConfig.proxies;
+    proxy-groups = map (
+      group:
+      let
+        groupWithVisibility =
+          lib.removeAttrs group [ "visibility" ]
+          // lib.optionalAttrs ((group.visibility or null) == "intermediate") { hidden = true; };
+      in
+      (lib.removeAttrs groupWithVisibility [
+        "policy-priority"
+        "prefer-asn"
+        "uselightgbm"
+        "collectdata"
+        "_mihomoSmartPolicyPriority"
+      ])
+      // lib.optionalAttrs ((group.type or "") == "smart") { type = "url-test"; }
+    ) proxyGroupDefs;
+  };
+
+  asterYamlFile = yamlFormat.generate "aster.yaml" asterConfig;
 
   # mihomo-smart reuses the same proxy definitions, groups and rules; it only
   # needs its own endpoint so clients can select the kernel explicitly. Derived
@@ -1049,6 +1102,7 @@ let
   mihomoSmartYamlFile = validateMihomoYaml "mihomo-smart.yaml" pkgs.nur.repos.zerozawa.mihomo-smart (
     yamlFormat.generate "mihomo-smart.yaml" mihomoSmartConfig
   );
+  tsubasaConfigYamlFile = validateMihomoYaml "aster.yaml" pkgs.aster-core asterYamlFile;
 
   nginxText = ''
     location = /${subscriptionPathToken}/mihomo.yaml {
@@ -1061,6 +1115,10 @@ let
 
     location = /${subscriptionPathToken}/mihomo-smart.yaml {
       alias ${config.sops.templates."subscription/mihomo-smart.yaml".path};
+    }
+
+    location = /${subscriptionPathToken}/aster.yaml {
+      alias ${config.sops.templates."subscription/aster.yaml".path};
     }
 
     location = /${subscriptionPathToken}/meow.yaml {
@@ -1105,14 +1163,8 @@ let
       }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
         config.sops.placeholder."xray/public_key"
       }&sid=${config.sops.placeholder."xray/short_id"}#${lib.escapeURL "${safeName}-TCP"}";
-      hysteriaUri = "hysteria2://${
-        config.sops.placeholder."proxy/passwd"
-      }@${server}:${toString node.port}/?security=tls&sni=${lib.escapeURL serverName}&alpn=h3&insecure=0#${lib.escapeURL "${safeName}-UDP"}";
     in
-    [
-      realityUri
-      hysteriaUri
-    ];
+    [ realityUri ];
 
   v2rayText = lib.concatStringsSep "\n" (
     lib.concatMap v2rayUrisForNode (lib.filter (node: node.type == "vless") cfg.nodes)
@@ -1143,7 +1195,7 @@ let
       }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
         config.sops.placeholder."xray/public_key"
       }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
-    ) (lib.filter (node: node.type == "vless") expandedNodes)
+    ) (lib.filter (node: node.type == "vless" && node.clientTransport == "tcp") expandedNodes)
   );
 in
 {
@@ -1350,7 +1402,7 @@ in
         "tcp"
         "udp"
       ];
-      description = "Transports generated for VLESS nodes. UDP uses the server's Hysteria2 listener.";
+      description = "Transports generated for VLESS nodes. UDP uses Tsubasa on Tsubasa-enabled hosts.";
     };
 
     transportWeights = lib.mkOption {
@@ -1408,12 +1460,16 @@ in
                 ];
                 description = "Direct endpoint address families generated as separate Mihomo outbound variants.";
               };
-              port = lib.mkOption { type = lib.types.port; };
+              port = lib.mkOption {
+                type = lib.types.port;
+                description = "Direct listener or relay port. HTTPS entry points no longer forward to Xray.";
+              };
               type = lib.mkOption {
                 type = lib.types.enum [
                   "vless"
                   "ss"
                   "hysteria2"
+                  "tsubasa"
                 ];
                 default = "vless";
                 description = "Public proxy protocol";
@@ -1575,6 +1631,22 @@ in
         message = "services.subscriptionPublisher.nodes must not be empty";
       }
       {
+        assertion = lib.all (
+          node:
+          node.type != "vless"
+          || !(config.lib.self.data.hosts ? ${serverHost node.server})
+          || !(lib.elem node.port [
+            config.ports.https
+            config.environment.altHTTPS
+          ])
+        ) cfg.nodes;
+        message = "Managed VLESS nodes must use their direct listener or relay, not a Traefik HTTPS port.";
+      }
+      {
+        assertion = lib.all (node: node.type != "hysteria2") cfg.nodes;
+        message = "Hysteria2 nodes are no longer published; use the Tsubasa UDP transport.";
+      }
+      {
         assertion = lib.hasPrefix "/" cfg.xhttpPath;
         message = "services.subscriptionPublisher.xhttpPath must begin with /";
       }
@@ -1598,6 +1670,7 @@ in
     ];
 
     sops.secrets."xray/subscription_path_token" = {
+      sopsFile = config.sops-file.namespace "xray";
       mode = "0400";
     };
 
@@ -1629,6 +1702,12 @@ in
       owner = "nginx";
       mode = "0400";
       file = mihomoSmartYamlFile;
+    };
+
+    sops.templates."subscription/aster.yaml" = {
+      owner = "nginx";
+      mode = "0400";
+      file = tsubasaConfigYamlFile;
     };
 
     sops.templates."subscription/meow.yaml" = {

@@ -10,9 +10,9 @@ in
 {
   imports = [ nixosModules.services.acme ];
   sops.secrets = {
-    "traefik/cloudflare_token" = { };
-    "traefik/KID" = { };
-    "traefik/HMAC" = { };
+    "traefik/cloudflare_token".sopsFile = config.sops-file.namespace "traefik";
+    "traefik/KID".sopsFile = config.sops-file.namespace "traefik";
+    "traefik/HMAC".sopsFile = config.sops-file.namespace "traefik";
   };
   networking.firewall.allowedTCPPorts = [ 8445 ];
   networking.firewall.allowedUDPPorts = [ 8445 ];

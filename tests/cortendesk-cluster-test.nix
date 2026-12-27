@@ -119,8 +119,16 @@ assert !cu.services.traefik.staticConfigOptions.entryPoints.https-alt.proxyProto
 assert relay.environment.SINGLE_BANDWIDTH == "128" && relay.environment.LIMIT_SPEED == "128";
 assert relay.environment.TOTAL_BANDWIDTH == "572.20458984375";
 assert !(lib.hasInfix "redirect" cu.networking.nftables.tables.rustdesk-ports.content);
-assert !(lib.elem 50566 cu.networking.firewall.allowedTCPPorts);
-assert !(lib.elem 50566 cu.networking.firewall.allowedUDPPorts);
+assert
+  lib.intersectLists [
+    cu.ports.rustdesk-relay
+    cu.ports.rustdesk-relay-ws
+  ] cu.networking.firewall.allowedTCPPorts == [ ];
+assert
+  lib.intersectLists [
+    cu.ports.rustdesk-relay
+    cu.ports.rustdesk-relay-ws
+  ] cu.networking.firewall.allowedUDPPorts == [ ];
 assert lib.intersectLists [ 21115 21116 21118 ] fra0.networking.firewall.allowedTCPPorts == [ ];
 assert !(lib.elem 21116 fra0.networking.firewall.allowedUDPPorts);
 assert cu.services.tailscalePeerRelay.port == 50565;

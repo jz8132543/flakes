@@ -16,17 +16,17 @@ for mode in ("configured", "best", "ipv4", "ipv6"):
     config = (directory / "haproxy.cfg").read_text()
     udp_path = directory / "udp.nft"
     udp = udp_path.read_text() if udp_path.exists() else ""
-    for index, host in enumerate((1, 2, 2, 3), 1):
-        port = 50560 + index
-        remote = 8554 if index == 3 else 8555
+    for port, host in {50561: 1, 50562: 2, 50563: 4, 50564: 3, 50566: 5}.items():
+        remote = 8555
         v4 = f"192.0.2.{host}"
         v6 = f"2001:db8::{host}"
         assert f"udp dport {port} dnat" not in udp
         endpoint = f"{v4}:{remote}"
         if mode == "configured":
-            assert f"balance roundrobin\n" in config
+            block = config.split(f"bind [::]:{port} v4v6\n", 1)[1].split("\nlisten ", 1)[0]
+            assert "balance roundrobin\n" in block
             paths = [("unicom-v4", v4, "10.105.0.56")]
-            if index <= 3:
+            if port != 50564:
                 paths.extend(
                     [
                         ("unicom-v6", v6, "[2408:8207:25b1:2701:6666:16:3efc:9adf]"),
@@ -34,15 +34,14 @@ for mode in ("configured", "best", "ipv4", "ipv6"):
                     ]
                 )
             for name, address, source in paths:
-                assert f"server {name} " in config
                 endpoint = f"[{address}]:{remote}" if ":" in address else f"{address}:{remote}"
-                assert f"{endpoint} source {source}" in config
+                assert f"server {name} {endpoint} source {source}" in block
             assert (directory / f"cache/tcp-{port}.addr").read_text().split() == [v4, v6]
             continue
-        if mode == "best" and index <= 3:
+        if mode == "best" and port != 50564:
             endpoint = f"/run/kernel-relay-race-{port}.sock"
             assert (directory / f"cache/tcp-{port}.addr").read_text().split() == [v4, v6]
-        elif mode == "ipv6" and index <= 3:
+        elif mode == "ipv6" and port != 50564:
             endpoint = f"[{v6}]:{remote}"
         assert f"bind [::]:{port} v4v6\n  server s1 {endpoint}\n" in config
 
@@ -55,8 +54,8 @@ for mapping in mappings:
 lines = [
     "0 0 [::ffff:127.0.0.1]:50561 192.0.2.99:4567 sk:a cgroup:/system.slice/kernel-relay.service rtt:24/5 bytes_acked:1200",
     "0 0 [::1]:4567 [2001:db8::1]:8555 sk:b cgroup:/system.slice/kernel-relay-race-50561.service rtt:136/8 bytes_retrans:90",
-    "0 0 127.0.0.1:40000 192.0.2.2:8554 sk:c cgroup:/system.slice/kernel-relay.service bytes_received:20",
-    "0 0 127.0.0.1:40001 192.0.2.2:8554 sk:d cgroup:/system.slice/other.service",
+    "0 0 127.0.0.1:40000 192.0.2.4:8555 sk:c cgroup:/system.slice/kernel-relay.service bytes_received:20",
+    "0 0 127.0.0.1:40001 192.0.2.4:8555 sk:d cgroup:/system.slice/other.service",
     "0 0 [::ffff:10.105.0.56]:41001 192.0.2.1:8555 sk:e cgroup:/system.slice/kernel-relay.service rtt:35/3 bytes_acked:500",
     "0 0 [2408:8207:25b1:2701:6666:16:3efc:9adf]:41002 [2001:db8::1]:8555 sk:f cgroup:/system.slice/kernel-relay.service rtt:140/5 bytes_acked:900",
 ]

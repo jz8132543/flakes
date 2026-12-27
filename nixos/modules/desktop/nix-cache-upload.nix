@@ -188,6 +188,7 @@ in
     ];
 
     sops.secrets."hydra/cache-dora-im" = {
+      sopsFile = config.sops-file.namespace "hydra";
       mode = "0440";
     };
 

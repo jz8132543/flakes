@@ -1,6 +1,6 @@
 { fetchurl }:
 fetchurl {
-  name = "Glassmorphism-Enhanced-v1.3.22.zip";
-  url = "https://github.com/casiuna/Glassmorphism-Enhanced/releases/download/v1.3.22/Glassmorphism-Enhanced-v1.3.22.zip";
-  hash = "sha256-8uD00SVwXD12q8v5X8tnpOff+aHVvny8tE5rNEaxDN4=";
+  name = "komari-theme-Glassmorphism-v3.5.0.zip";
+  url = "https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism/releases/download/v3.5.0/komari-theme-Glassmorphism-build-2d5ca08.zip";
+  hash = "sha256-Wrjd+br2IFRfOeNnCILoqvfbWkyIoySxpFz7zTa1nh0=";
 }

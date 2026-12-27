@@ -1,30 +1,48 @@
-{ nixosModules, ... }:
-let
-  server = import ../../profiles/server.nix nixosModules;
-in
+{
+  lib,
+  nixosModules,
+  ...
+}:
 {
   imports =
-    server.base
-    ++ [ ./hardware-configuration.nix ]
-    ++ server.minimalExt4Edge
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
     ++ [
+      ./hardware-configuration.nix
+      nixosModules.services.komari.agent
+      nixosModules.services.komari.route-probe-helper
+      ./infected-filesystems.nix
+      nixosModules.optimize.minimal
+      nixosModules.optimize.ext4
+      nixosModules.optimize.anti-balloon
+      nixosModules.optimize.brutal
+      nixosModules.services.traefik
       # ../../modules/optimize/disk-reliability.nix
       # nixosModules.services.derp
-      server.proxiedXray
+      nixosModules.services.tsubasa
+      (import nixosModules.services.xray { core = "shoes"; })
       nixosModules.nextcloud.talk-edge
     ];
+
+  optimize.brutal.enable = false;
 
   # ── 分布式 Nextcloud Talk HPB 边缘数据/信令面 ────────────────
   services.nextcloud-talk-edge = {
     enable = true;
   };
 
+  # The provider expects the QEMU guest agent to be available on this VM.
+  services.qemuGuest.enable = lib.mkOverride 0 true;
+
   # ── 350MB 超小内存节点：开机内核级物理内存着色（0 运行期内存开销）──
   services.anti-balloon = {
     bootMemtest = true;
   };
 
-  boot.kernelParams = server.consoleParams;
+  boot.kernelParams = [
+    "console=ttyS0"
+    "console=tty0"
+  ];
 
   environment.networkTune = {
     enable = true;

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>网络探针管理</title>
+    <link rel="stylesheet" href="/network-quality/style.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero glass">
+        <div>
+          <p class="eyebrow">KOMARI / ADMIN</p>
+          <h1>网络探针管理</h1>
+          <p class="muted">探针登记、任务控制和测量数据维护。</p>
+        </div>
+      </section>
+      <section class="glass feature">
+        <h2>探针状态</h2>
+        <div id="status" class="empty-state">正在读取探针状态...</div>
+      </section>
+      <section class="glass feature">
+        <h2>探针注册表</h2>
+        <p class="muted">
+          配置稳定目标 ID、运营商和探针 UUID；证书只登记 SHA-256
+          指纹。私钥仅通过 SOPS 提供给探针。
+        </p>
+        <textarea
+          id="registry"
+          rows="18"
+          spellcheck="false"
+          aria-label="探针注册表 JSON"
+        ></textarea>
+        <button id="save-registry" type="button">保存注册表</button
+        ><span id="registry-status" class="muted"></span>
+      </section>
+      <section class="glass feature">
+        <h2>手动测速与路由</h2>
+        <p class="muted">
+          每次测速固定最多 4 MiB；路由快照使用固定 TCP traceroute
+          参数。一次只运行一个人工任务。
+        </p>
+        <form id="benchmark-form" class="controls">
+          <label>节点<select id="node"></select></label>
+          <label>运营商目标<select id="target"></select></label>
+          <label
+            >方向<select id="direction">
+              <option value="mainland_to_node">大陆 → 节点</option>
+              <option value="node_to_mainland">节点 → 大陆</option>
+            </select></label
+          >
+          <label
+            >地址族<select id="family">
+              <option value="4">IPv4</option>
+              <option value="6">IPv6</option>
+            </select></label
+          >
+          <button type="submit">触发测速</button
+          ><button id="route" type="button">触发路由</button>
+        </form>
+        <div id="benchmark-status" class="empty-state"></div>
+      </section>
+      <section class="glass feature">
+        <h2>数据维护</h2>
+        <p class="muted">清理原始样本、聚合历史和测速记录是不可逆操作。</p>
+        <button id="purge" type="button">清理测量数据</button>
+      </section>
+    </main>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const endpoint = "/api/komari-network-quality/v1/admin";
+      const json = (url, options) =>
+        fetch(url, {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          ...options,
+        }).then((response) =>
+          response.ok
+            ? response.json()
+            : response
+                .json()
+                .catch(() => ({}))
+                .then((value) => {
+                  throw Error(value.error || `HTTP ${response.status}`);
+                }),
+        );
+      let registry;
+      function renderSelectors(value) {
+        const node = $("node");
+        const target = $("target");
+        node.replaceChildren();
+        target.replaceChildren();
+        value.probes
+          .filter((probe) => probe.node && !probe.paused)
+          .forEach((probe) => {
+            const option = document.createElement("option");
+            option.value = probe.node;
+            option.textContent = probe.node_name || probe.node;
+            node.append(option);
+          });
+        value.targets
+          .filter((item) => item.enabled)
+          .forEach((item) => {
+            const option = document.createElement("option");
+            option.value = item.id;
+            option.textContent = `${item.city} · ${item.carrier}`;
+            target.append(option);
+          });
+      }
+      json(`${endpoint}/registry`)
+        .then((value) => {
+          registry = value;
+          $("registry").value = JSON.stringify(
+            {
+              version: value.version,
+              probes: value.probes,
+              targets: value.targets,
+            },
+            null,
+            2,
+          );
+          renderSelectors(value);
+          $("status").textContent =
+            `探针 ${value.probes.length} 个，启用目标 ${value.targets.filter((item) => item.enabled).length} 个，控制认证 ${value.control_ready ? "已配置" : "未配置"}`;
+        })
+        .catch((error) => {
+          $("status").textContent = `无法读取管理员数据：${error.message}`;
+        });
+      $("save-registry").addEventListener("click", () => {
+        $("registry-status").textContent = "正在保存...";
+        let value;
+        try {
+          value = JSON.parse($("registry").value);
+        } catch (_) {
+          $("registry-status").textContent = "JSON 格式错误。";
+          return;
+        }
+        json(`${endpoint}/registry`, {
+          method: "PUT",
+          body: JSON.stringify(value),
+        })
+          .then(() => {
+            $("registry-status").textContent =
+              "已保存；已取消的任务和探针会立即失效。";
+            registry = value;
+            renderSelectors(value);
+          })
+          .catch((error) => {
+            $("registry-status").textContent = `保存失败：${error.message}`;
+          });
+      });
+      $("benchmark-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        $("benchmark-status").textContent = "正在排队...";
+        json(`${endpoint}/benchmark`, {
+          method: "POST",
+          body: JSON.stringify({
+            node: $("node").value,
+            target_id: $("target").value,
+            direction: $("direction").value,
+            family: Number($("family").value),
+          }),
+        })
+          .then(() => {
+            $("benchmark-status").textContent = "已排队，结果将在公共页出现。";
+          })
+          .catch((error) => {
+            $("benchmark-status").textContent = `测速未排队：${error.message}`;
+          });
+      });
+      $("route").addEventListener("click", () => {
+        $("benchmark-status").textContent = "正在排队路由快照...";
+        json(`${endpoint}/route`, {
+          method: "POST",
+          body: JSON.stringify({
+            node: $("node").value,
+            target_id: $("target").value,
+            direction: $("direction").value,
+            family: Number($("family").value),
+          }),
+        })
+          .then(() => {
+            $("benchmark-status").textContent = "路由快照已排队。";
+          })
+          .catch((error) => {
+            $("benchmark-status").textContent = `路由未排队：${error.message}`;
+          });
+      });
+      $("purge").addEventListener("click", () => {
+        if (!window.confirm("确认清理所有网络质量测量数据？")) return;
+        json(`${endpoint}/purge`, {
+          method: "POST",
+          body: JSON.stringify({ confirm: "purge-measurements" }),
+        })
+          .then(() => {
+            $("benchmark-status").textContent = "测量数据已清理。";
+          })
+          .catch((error) => {
+            $("benchmark-status").textContent = `清理失败：${error.message}`;
+          });
+      });
+    </script>
+  </body>
+</html>

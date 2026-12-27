@@ -8,6 +8,3 @@ data "sops_file" "terraform" {
 #data "sops_file" "terraform" {
 #  source_file = "../secrets/terraform-inputs.yaml"
 #}
-data "sops_file" "common" {
-  source_file = "../secrets/common.yaml"
-}

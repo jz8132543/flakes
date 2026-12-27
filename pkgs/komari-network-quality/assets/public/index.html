@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>网络质量报告 · Komari</title>
+    <link rel="stylesheet" href="/network-quality/style.css" />
+    <script src="/network-quality/app.js" defer></script>
+  </head>
+  <body class="report">
+    <main class="shell">
+      <header class="masthead">
+        <a class="brand" href="/" aria-label="返回 Komari 首页">
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 36 36"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 21h6l5-13 5 20 4-13 3 6h3" />
+          </svg>
+          Komari
+        </a>
+        <h1>网络质量报告</h1>
+        <div class="clock muted">
+          上海时间 · UTC+8 <span id="updated" role="status"></span>
+        </div>
+        <button type="button" id="refresh">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8m0-6v6h-6" /></svg
+          >刷新
+        </button>
+      </header>
+      <noscript>请启用 JavaScript 以查看公网探针报告。</noscript>
+      <section class="filters glass" aria-label="报告筛选">
+        <label>节点<select id="node" disabled></select></label>
+        <label>探针线路<select id="target" disabled></select></label>
+        <label
+          >历史范围
+          <select id="range">
+            <option value="1h">1 小时</option>
+            <option value="6h">6 小时</option>
+            <option value="24h" selected>24 小时</option>
+            <option value="7d">7 天</option>
+            <option value="30d">30 天</option>
+          </select>
+        </label>
+        <div class="switch" role="group" aria-label="IP 版本">
+          <button type="button" data-family="4" aria-pressed="true">
+            IPv4
+          </button>
+          <button type="button" data-family="6" aria-pressed="false">
+            IPv6
+          </button>
+        </div>
+      </section>
+      <p class="notice glass" id="notice" role="alert" hidden></p>
+
+      <div class="workspace">
+        <aside>
+          <details class="glass panel" id="overview" open>
+            <summary>
+              <strong>大陆三网</strong><span class="muted" id="coverage"></span>
+            </summary>
+            <div id="counts"></div>
+            <div id="matrix" class="lines"></div>
+          </details>
+          <section class="glass panel" id="test-section" hidden>
+            <div class="heading">
+              <h2>测试线路</h2>
+              <span class="muted" id="test-count"></span>
+            </div>
+            <p class="hint">独立测试目标，不计入三网统计。</p>
+            <div id="test-matrix" class="lines"></div>
+          </section>
+        </aside>
+
+        <div class="readings">
+          <section class="glass panel" aria-labelledby="selected-title">
+            <div class="heading">
+              <h2 id="selected-title">线路详情</h2>
+              <span id="selected-state" class="muted"></span>
+            </div>
+            <p class="hint">
+              最近一次测量，箭头表示探测发起方向。RTT 是往返延迟，不是单向延迟。
+            </p>
+            <div id="directions" class="pair"></div>
+          </section>
+          <section class="glass panel" aria-label="测量历史">
+            <div class="heading">
+              <h2>测量历史</h2>
+              <span id="resolution" class="muted"></span>
+            </div>
+            <div class="switch metrics" role="group" aria-label="历史指标">
+              <button type="button" data-metric="p50_ms" aria-pressed="true">
+                P50 RTT
+              </button>
+              <button type="button" data-metric="p95_ms" aria-pressed="false">
+                P95 RTT
+              </button>
+              <button
+                type="button"
+                data-metric="jitter_ms"
+                aria-pressed="false"
+              >
+                抖动
+              </button>
+              <button
+                type="button"
+                data-metric="connection_failure_percent"
+                aria-pressed="false"
+              >
+                TCP 建连失败率
+              </button>
+              <button
+                type="button"
+                data-metric="loss_percent"
+                aria-pressed="false"
+              >
+                丢包率
+              </button>
+            </div>
+            <div id="chart-legend"></div>
+            <svg id="chart" role="img" aria-label="测量历史图表"></svg>
+            <p class="hint">
+              断点表示缺测。TCP
+              建连失败包括超时和连接错误，不等于丢包；未测丢包率时不显示为 0%。
+            </p>
+            <details id="samples" hidden>
+              <summary>查看历史明细</summary>
+              <div id="history-table"></div>
+            </details>
+          </section>
+        </div>
+      </div>
+
+      <nav class="jump" aria-label="测量证据">
+        <a href="#route-panel">路由快照</a><a href="#profile-panel">封包剖面</a>
+        <a href="#benchmark-panel">手动测速</a><a href="#bgp-panel">BGP 缓存</a>
+      </nav>
+      <section class="glass panel" id="route-panel">
+        <h2>路由快照</h2>
+        <p class="hint">
+          各跳应答率仅反映该跳的回复。中间跳超时不代表端点丢包；线路分类是根据路径证据做出的推断。
+        </p>
+        <div id="routes"></div>
+      </section>
+      <section class="glass panel" id="profile-panel">
+        <h2>TCP 封包剖面</h2>
+        <p class="hint">
+          60 B / 1320 B 为目标规格。实测线长是 IP 包总长度，含 IP 头、TCP
+          头及选项和负载，不含链路层。未验证的尺寸不视为达标。
+        </p>
+        <div id="profiles"></div>
+      </section>
+      <section class="glass panel" id="benchmark-panel">
+        <h2>手动测速</h2>
+        <p class="hint">
+          仅展示管理员触发的记录。ack-v1
+          以发起端为准：上传计时含对端收齐确认，下载从发出请求计至收齐数据。速率为应用层有效吞吐量。
+        </p>
+        <div id="benchmarks"></div>
+      </section>
+      <section class="glass panel" id="bgp-panel">
+        <h2>BGP 路由来源</h2>
+        <p class="hint">
+          第三方采集器缓存，与探针实测路径相互独立。采集时间不受历史范围限制。
+        </p>
+        <div id="bgp"></div>
+      </section>
+      <footer class="muted">
+        所有时间均为上海时间（Asia/Shanghai）。缺失或未上报的指标以短横线表示。
+      </footer>
+    </main>
+  </body>
+</html>

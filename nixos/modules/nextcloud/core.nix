@@ -47,6 +47,9 @@ in
       enable = true;
       package = pkgs.nextcloud35;
       inherit hostName;
+      # Keep Nextcloud's primary data directory on the local physical disk.
+      # Koofr is exposed separately through files_external as /Koofr.
+      datadir = "/var/lib/nextcloud";
       https = true;
       enableImagemagick = true;
       appstoreEnable = false;

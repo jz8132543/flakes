@@ -52,11 +52,13 @@ in
   };
 
   xdg.portal.config = {
-    common.default = [ "kde" ];
-    plasma = {
+    common = {
       default = [ "kde" ];
       # KDE has no Lockdown implementation. Avoid falling back to GTK.
       "org.freedesktop.impl.portal.Lockdown" = [ "none" ];
+    };
+    plasma = {
+      default = [ "kde" ];
     };
   };
 

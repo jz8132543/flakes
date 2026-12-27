@@ -137,16 +137,19 @@ in
 
     sops.secrets = {
       "telegram/openclaw_token" = {
+        sopsFile = config.sops-file.namespace "telegram";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
       };
       "openclaw/gateway_token" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
       };
       "openclaw/api_key" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
@@ -156,21 +159,25 @@ in
       # QQ currently needs an external bridge in this pinned OpenClaw release.
       # We keep credentials in sops and inject env vars to make bridge deployment zero-friction.
       "openclaw/qq/app_id" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
       };
       "openclaw/qq/app_secret" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
       };
       "openclaw/qq/token" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";
       };
       "openclaw/qq/bot_id" = {
+        sopsFile = config.sops-file.namespace "openclaw";
         owner = "openclaw";
         group = "openclaw";
         mode = "0440";

@@ -1,11 +1,21 @@
 { nixosModules, pkgs, ... }:
 {
   imports =
-    import ../../profiles/desktop.nix nixosModules [
+    nixosModules.cloud.all
+    ++ nixosModules.users.tippy.all
+    ++ nixosModules.desktop.all
+    ++ nixosModules.services.networking.dn42.all
+    ++ [
       ./hardware-configuration.nix
       ./hardware.nix
-    ]
-    ++ [ nixosModules.services.qbittorrent ];
+      nixosModules.optimize.network-desktop
+      nixosModules.optimize.brutal
+      nixosModules.services.traefik
+      nixosModules.optimize.dev
+      nixosModules.services.qbittorrent
+    ];
+
+  optimize.brutal.target = "!cn";
 
   environment.desktop.dpi = 192;
   desktop.nvidia.mode = "sync";

@@ -88,6 +88,7 @@ in
       ];
       sops.secrets = {
         "${cacheSecretName}" = {
+          sopsFile = config.sops-file.namespace "hydra";
           owner = hydraUser;
           group = hydraGroup;
           mode = "0440";
@@ -95,6 +96,7 @@ in
       }
       // lib.optionalAttrs enableGithubAuth {
         "${githubTokenSecretName}" = {
+          sopsFile = config.sops-file.namespace "hydra";
           owner = hydraUser;
           group = hydraGroup;
           mode = "0440";
@@ -102,6 +104,7 @@ in
       }
       // lib.optionalAttrs enableBuilderMachine {
         "${builderMachineSecretName}" = {
+          sopsFile = config.sops-file.namespace "hydra";
           neededForUsers = true;
         };
       };

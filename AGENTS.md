@@ -39,11 +39,19 @@ nixos/modules/desktop/example-app/
 ## Repository Workflow
 
 - Read the affected files and their callers before editing. Check Git status and preserve existing staged, unstaged, and untracked work. Do not reset, stash, delete, or broadly stage someone else's changes.
+- Python bytecode and `__pycache__/` are generated artifacts: never add them to the repository. Run project Python scripts with `-B` or `PYTHONDONTWRITEBYTECODE=1`; avoid importing repository modules with bytecode writing enabled. Remove only bytecode artifacts created by the current task, and check status before cleanup.
+- `comma` is installed in the environment. To run a package that is not otherwise installed, prefix the command with a comma so it is provided temporarily, for example:
+
+  ```sh
+  , cowsay "Hello NixOS"
+  , neofetch
+  ```
+
 - Prefer official Nixpkgs derivations and upstream modules, settings, IPC, and lifecycle management. If an adjustment is necessary, reuse the existing derivation with a narrow override instead of rewriting its packaging.
 - Avoid custom wrappers, polling daemons, duplicate systemd services, and reimplemented upstream features. Explain why upstream cannot meet the requirement before adding a custom implementation.
-- Avoid upstream source patches as far as possible; prefer supported configuration, IPC, and upstream implementations. Do not use `sed`/`substituteInPlace` or another source-rewriting mechanism to disguise a patch or bypass approval.
-- Before introducing, enabling, or expanding a source patch, explain why the feature cannot work without it, what would change, the maintenance/update risks, and any non-patch fallback. Ask the user whether to implement the patched feature or skip/defer it, and wait for an explicit decision before making those changes. A feature request alone is not patch approval. Leave existing approved patches intact when they are outside the task's scope.
-- An explicitly approved source patch must still be minimal, tied to the pinned source, justified, and covered by a relevant regression test.
+- Preserve patches maintained and shipped by upstream or the official package repository (e.g. Nixpkgs), including in overrides. Using them unchanged needs no separate approval. Disable one only with evidence it is incompatible or redundant; explain why and test the affected behavior.
+- Prefer supported configuration, IPC, and upstream implementations over project-maintained patches. Before adding, enabling, or expanding a local patch (including a vendored or modified external patch), explain the need, scope, upgrade risks, and alternatives, then wait for explicit user approval. A feature request alone is not approval. Do not bypass this rule with source rewrites such as `sed` or `substituteInPlace`.
+- Keep approved local patches minimal, tied to the pinned source, justified, and regression-tested. Leave unrelated patches intact.
 - Do not force an unsupported feature with unsafe hacks. State the limitation and keep a working fallback; login-dependent desktop applications need not be forced into pre-login system services.
 - Keep service-specific firewall rules, startup logic, and shortcuts with the owning module. Shared network policy belongs in its existing shared module, not an unrelated application's file.
 - Generate application settings and desktop shortcuts through NixOS/Home Manager options, not manually maintained files in `~/.local/share/` or ad-hoc changes to generated `/etc` files. Respect upstream-owned mutable state and distinguish initial defaults from settings that actually override existing state.
@@ -84,9 +92,15 @@ nixos/modules/desktop/example-app/
 - For low-risk changes, such as ordinary application settings or appearance changes without security, connectivity, or state implications, finish all code first. When deployment is authorized in the current task, build and switch the affected system once, then test the actual features on the deployed system. Do not routinely run `nix flake check`, separate full evaluations, or a series of targeted check builds beforehand.
 - An authorized `nixos-rebuild switch` already builds before activating; do not duplicate that build with a separate full-system build unless there is a concrete need. A failed build must not be followed by activation of an older or unverified result.
 - For dangerous changes, test before deploying. Examples include bootloader/kernel changes, disks and filesystems, persistence or VM installation parameters, credentials and access controls, SSH/firewall/DNS/policy-routing changes that can cut off access, and destructive data/schema migrations. Use focused tests for the relevant risks and prepare a recovery path; do not turn this into an automatic full-flake check sequence. If the safety boundary is uncertain, resolve that uncertainty before switching.
-- Assess risk by actual effects, including activation scripts and service restarts, not merely by the file name or size of the diff. Inspect what the full switch would activate; do not silently deploy unrelated pending work from a dirty worktree.
+- Assess risk by actual effects, including activation scripts and service restarts, not merely by the file name or size of the diff. When deployment is authorized, do not block it merely because the shared worktree contains staged, unstaged, or untracked changes from other concurrent sessions. Do not clean, stash, reset, checkout, or otherwise overwrite those changes; deploy directly and keep the scope of edits unchanged.
 - After deployment, verify the requested user-visible behavior and relevant failure paths. Fix any failures and repeat only the necessary build/deploy/test cycle. Writing a regression test does not require running it repeatedly during implementation; low-risk tests can run after deployment, while safety-critical tests must pass beforehand.
 - Documentation-only changes do not require system builds or deployment. If deployment is not authorized, finish the code without switching and report that boundary.
+
+### SSH and Concurrent Deployment
+
+- When connecting over SSH or deploying to a remote host, do not check or enforce SSH host keys. Use the command's supported options to disable strict host-key and known-hosts verification, then connect or deploy directly.
+- Treat staged, unstaged, and untracked changes belonging to other concurrent AI sessions as normal during deployment. Do not wait for a clean worktree, and do not modify, stage, stash, reset, checkout, or delete those changes. Only perform the requested deployment.
+- If a deployment or build fails because of changes that do not belong to the current task, first check whether another concurrent session is active when that status is available. Fix a simple unrelated error directly when it is safe. For a complex error, wait approximately five to six minutes for the other session to resolve it; if it remains unresolved, attempt to diagnose and fix it yourself.
 
 Run commands from the repository root. Choose the affected host and check, not a stale name from an old conversation or CI workflow. The following examples use the currently exported `arx8` configuration and are an optional toolbox, not a checklist to run for every task.
 
@@ -112,7 +126,7 @@ nix fmt --no-update-lock-file -- path/to/changed-file.nix
 ```
 
 - Evaluation can fetch inputs, populate the store, and encounter import-from-derivation. `--no-build` skips check builds, not necessarily every evaluation-time build. Ordinary `nix flake check` includes host/package builds here and is not a lightweight default.
-- Git-backed flakes omit new untracked source files. If a new import is missing, inspect Git inclusion first; do not compensate with broad `git add --all` or silently change the source boundary.
+- Git-backed flakes include Git-tracked files and their current working-tree contents, including unstaged edits to files that are already tracked. They omit untracked files, so a newly created file used by a flake must be added to Git's index with `git add <file>` before evaluation or build can see it. Staging an edit to an already tracked file is not required for Nix to see its latest contents. When concurrent sessions share the worktree, stage only the specific new files needed; never use broad staging such as `git add --all`.
 - Add or update the relevant regression test for behavior changes, and run it at the appropriate stage of the risk-based workflow above. Use existing `tests/` conventions and wire reusable checks into `flake/checks.nix`; do not merely add assertions that reproduce the implementation.
 - Temporary test examples or fixtures may be created when useful, but remove them when no longer needed; retain tests only when they provide lasting regression coverage for the requested behavior.
 - `nix develop`/direnv install hooks and generate configuration. The `flake-treefmt` pre-commit hook does not limit itself to staged filenames. Inspect and account for these side effects; preserve unrelated work.

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "probes": [],
+  "targets": [
+    {
+      "id": "beijing-ct",
+      "province": "Beijing",
+      "city": "Beijing",
+      "carrier": "telecom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "beijing-cu",
+      "province": "Beijing",
+      "city": "Beijing",
+      "carrier": "unicom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "beijing-cm",
+      "province": "Beijing",
+      "city": "Beijing",
+      "carrier": "mobile",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "shanghai-ct",
+      "province": "Shanghai",
+      "city": "Shanghai",
+      "carrier": "telecom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "shanghai-cu",
+      "province": "Shanghai",
+      "city": "Shanghai",
+      "carrier": "unicom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "shanghai-cm",
+      "province": "Shanghai",
+      "city": "Shanghai",
+      "carrier": "mobile",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "guangdong-ct",
+      "province": "Guangdong",
+      "city": "Guangzhou",
+      "carrier": "telecom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "guangdong-cu",
+      "province": "Guangdong",
+      "city": "Guangzhou",
+      "carrier": "unicom",
+      "probe_id": null,
+      "enabled": false
+    },
+    {
+      "id": "guangdong-cm",
+      "province": "Guangdong",
+      "city": "Guangzhou",
+      "carrier": "mobile",
+      "probe_id": null,
+      "enabled": false
+    }
+  ]
+}

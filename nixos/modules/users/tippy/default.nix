@@ -60,6 +60,7 @@ in
   # Keep this as a regular secret (not `neededForUsers`) so image builds that
   # run `nixos-install` don't fail when the SOPS key on /persist isn't present yet.
   sops.secrets."ssh/id_ed25519" = {
+    sopsFile = config.sops-file.namespace "ssh";
     path = "${homeDirectory}/.ssh/id_ed25519";
     owner = name;
     group = "users";

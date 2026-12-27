@@ -33,10 +33,6 @@ let
 in
 {
   options.services.komariAgent = {
-    enable = lib.mkEnableOption "Komari monitoring agent on this NixOS host" // {
-      default = true;
-    };
-
     endpoint = lib.mkOption {
       type = lib.types.str;
       default = "https://monitor.${config.networking.domain}";
@@ -48,11 +44,18 @@ in
       default = 15;
       description = "Agent metric report interval in seconds.";
     };
+
+    credentialsFile = lib.mkOption {
+      type = lib.types.path;
+      default = config.sops-file.get "common.yaml";
+      description = "SOPS file containing the shared Komari auto-discovery credential.";
+    };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = {
     sops.secrets."komari/agent-auto-discovery-key" = {
       mode = "0400";
+      sopsFile = cfg.credentialsFile;
     };
 
     systemd.services.komari-agent = {
@@ -73,6 +76,15 @@ in
         Restart = "on-failure";
         RestartSec = "10s";
         UMask = "0077";
+        # Komari Agent uses privileged ICMP sockets even with ping_group_range enabled.
+        CapabilityBoundingSet = [ "CAP_NET_RAW" ];
+        AmbientCapabilities = [ "CAP_NET_RAW" ];
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectHome = true;

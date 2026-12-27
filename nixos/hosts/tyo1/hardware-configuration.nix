@@ -23,28 +23,6 @@
   boot.kernelModules = [ "kvm-intel" ];
   boot.extraModulePackages = [ ];
 
-  networking.useNetworkd = true;
-
-  # Basic networking - DHCP by default
-  systemd.network = {
-    enable = true;
-    networks."10-lan" = {
-      matchConfig.Name = "e*";
-      networkConfig.DHCP = "yes";
-      address = [
-        "216.23.85.218/24"
-        "2a12:4041:7:1dd::a/48"
-      ];
-      routes = [
-        { Gateway = "216.23.85.1"; }
-        {
-          Gateway = "2a12:4041:7::1";
-          GatewayOnLink = true;
-        }
-      ];
-    };
-  };
-
   # Setup the disk for deployment (assume /dev/vda for qemu virtio_blk)
   # Though the actual format etc is done by dd over the raw image.
   utils.disk = "/dev/sda";

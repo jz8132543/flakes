@@ -58,12 +58,12 @@
         && builtins.elem "https://${gateway.domain}/manifest.json" cfg.services.cluster-monitoring.server.publicEndpoints
         && builtins.elem "https://metapi.dora.im/" cfg.services.cluster-monitoring.server.publicEndpoints
         && builtins.elem gateway.dataDir cfg.environment.global-persistence.directories
-        && builtins.elem gateway.dataDir cfg.services.restic.backups.borgbase.paths
-        && builtins.elem "${gateway.dataDir}/cache/**" cfg.services.restic.backups.borgbase.exclude
-        && cfg.services.restic.backups.koofr.paths == [ gateway.dataDir ]
-        && cfg.services.restic.backups.koofr.timerConfig.OnCalendar == "daily"
-        && cfg.services.restic.backups.koofr.timerConfig.Persistent
-        && cfg.services.restic.backups.koofr.repository == "/mnt/koofr/Services/restic/fra0"
+        && builtins.elem gateway.dataDir cfg.services.rustic.backups.borgbase.paths
+        && builtins.elem "${gateway.dataDir}/cache/**" cfg.services.rustic.backups.borgbase.exclude
+        && cfg.services.rustic.backups.koofr.paths == [ gateway.dataDir ]
+        && cfg.services.rustic.backups.koofr.timerConfig.OnCalendar == "daily"
+        && cfg.services.rustic.backups.koofr.timerConfig.Persistent
+        && cfg.services.rustic.backups.koofr.repository == "/mnt/koofr/Services/restic/fra0"
         && builtins.elem "magpie.service" gatewayKey.after
         && builtins.elem "magpie.service" gatewayKey.partOf
         && lib.hasPrefix "openai_api_key:" gatewayKey.serviceConfig.LoadCredential

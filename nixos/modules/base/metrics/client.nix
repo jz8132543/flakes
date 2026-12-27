@@ -92,23 +92,22 @@ let
     def label(value):
         return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
-    def route_probe(target, protocol):
+    def route_probe(target):
         isp, family, hostname, address, port = target
         if family != "4":
-            return target, protocol, []
-        mode = "-T" if protocol == "tcp" else "-U"
+            return target, []
         try:
             result = subprocess.run(
-                [TRACEROUTE, "-n", "-4", mode, "-p", str(port), "-q", "1", "-w", "1", "-m", "16", address],
+                [TRACEROUTE, "-n", "-4", "-T", "-p", str(port), "-q", "1", "-w", "1", "-m", "16", address],
                 capture_output=True, text=True, timeout=22, check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
-            return target, protocol, []
+            return target, []
         hops = []
         for token in re.findall(r"(?:\d{1,3}\.){3}\d{1,3}", result.stdout):
             if token not in hops:
                 hops.append(token)
-        return target, protocol, hops
+        return target, hops
 
     def route_asns(hops):
         if not hops:
@@ -159,8 +158,6 @@ let
     cache = os.environ.get("NETWORK_QUALITY_CACHE", "/var/lib/network-quality-probe/targets.tsv")
     host = label(socket.gethostname())
     lines = [
-        "# HELP network_quality_tcp_connect_success_ratio Fraction of TCP connection attempts that completed.",
-        "# TYPE network_quality_tcp_connect_success_ratio gauge",
         "# HELP network_quality_tcp_connect_latency_seconds Median successful TCP connect time.",
         "# TYPE network_quality_tcp_connect_latency_seconds gauge",
         "# HELP network_quality_probe_scrape_success Whether a target list was available for this probe run.",
@@ -176,13 +173,11 @@ let
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         for (isp, family, hostname, _address, _port), latencies in pool.map(probe, targets):
             labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}"'
-            ratio = len(latencies) / SAMPLES
-            lines.append(f"network_quality_tcp_connect_success_ratio{{{labels}}} {ratio:.6f}")
             if latencies:
                 lines.append(f"network_quality_tcp_connect_latency_seconds{{{labels}}} {statistics.median(latencies):.6f}")
 
-    route_state = os.environ.get("NETWORK_QUALITY_ROUTE_STATE", "/var/lib/network-quality-probe/route-last-run")
-    route_metrics_file = os.environ.get("NETWORK_QUALITY_ROUTE_METRICS", "/var/lib/network-quality-probe/routes.prom")
+    route_state = os.environ.get("NETWORK_QUALITY_ROUTE_STATE", "/var/lib/network-quality-probe/route-last-run-v2")
+    route_metrics_file = os.environ.get("NETWORK_QUALITY_ROUTE_METRICS", "/var/lib/network-quality-probe/routes-v2.prom")
     route_metric_lines = []
     try:
         last_route_run = float(open(route_state, encoding="utf-8").read().strip())
@@ -192,14 +187,14 @@ let
         route_targets = [target for target in targets if target[1] == "4"]
         route_results = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-            futures = [pool.submit(route_probe, target, proto) for target in route_targets for proto in ("tcp", "udp")]
+            futures = [pool.submit(route_probe, target) for target in route_targets]
             route_results = [future.result() for future in futures]
-        route_hops = list(dict.fromkeys(hop for _, _, hops in route_results for hop in hops))
+        route_hops = list(dict.fromkeys(hop for _, hops in route_results for hop in hops))
         asns = route_asns(route_hops)
-        for (isp, family, hostname, _address, _port), proto, hops in route_results:
+        for (isp, family, hostname, _address, _port), hops in route_results:
             route = route_label(hops, asns) or ["Unknown"]
             route_text = " -> ".join(route)
-            route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",direction="回程",protocol="{proto}",route="{label(route_text)}"'
+            route_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",direction="回程",protocol="tcp",route="{label(route_text)}"'
             route_metric_lines.append(f"network_quality_route_info{{{route_labels}}} 1")
             unmeasured_labels = f'host="{host}",isp="{label(isp)}",family="IPv{family}",target="{label(hostname)}",direction="去程",protocol="n/a",route="未测量-需要目标侧探针"'
             route_metric_lines.append(f"network_quality_route_info{{{unmeasured_labels}}} 1")
@@ -755,7 +750,7 @@ in
           [
             "--no-collector.cpu.info"
             "--no-collector.cpu.guest"
-            "--collector.systemd.unit-include=^(sys-.*|systemd-.*|sshd|networking|tailscaled|prometheus-vmagent|vmagent).*\\.service$"
+            "--collector.systemd.unit-include=^(sys-.*|systemd-.*|sshd|networking|prometheus-vmagent|vmagent|alist|fail2ban|koofr-mount|postgresql|restic-backups-.*|rustic-backups-.*|tailscaled|traefik)\\.service$"
           ]
         else
           [

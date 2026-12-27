@@ -72,7 +72,7 @@ in
     "Z '${config.users.users.nextcloud.home}/' 0700 nextcloud nextcloud - -"
   ];
 
-  services.restic.backups.borgbase.paths = [
+  services.rustic.backups.borgbase.paths = [
     "/var/lib/nextcloud/config/config.php"
   ];
 

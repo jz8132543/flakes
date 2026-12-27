@@ -41,7 +41,9 @@
         builtins.unsafeDiscardStringContext hm.home.file.".pi/agent/settings.json".text
       );
       piLlamaSwapExtension = builtins.elemAt piSettings.extensions 1;
+      piGoalExtension = builtins.elemAt piSettings.extensions 2;
       piModuleSource = builtins.readFile ../../home-manager/modules/pi/config.nix;
+      piResilienceSource = builtins.readFile ../../home-manager/modules/pi/resilience.ts;
       piGatewayExtensionSource = builtins.readFile ../../home-manager/modules/pi/gateway.ts;
       piLlamaSwapExtensionSource = builtins.readFile ../../home-manager/modules/pi/llama-swap.ts;
       piAuthSeed = builtins.unsafeDiscardStringContext hm.home.activation.seedPiNewApiCredential.data;
@@ -74,7 +76,19 @@
     assert lib.elem ".pi" hm.home.global-persistence.directories;
     assert lib.elem "home-tippy-.pi.mount" homeManagerService.requires;
     assert lib.elem "home-tippy-.pi.mount" homeManagerService.after;
-    assert builtins.length piSettings.extensions == 2;
+    assert builtins.length piSettings.extensions == 4;
+    assert piSettings.retry.enabled;
+    assert piSettings.retry.maxRetries == 8;
+    assert piSettings.retry.baseDelayMs == 3000;
+    assert piSettings.retry.maxAgentDelayMs == 60000;
+    assert piSettings.retry.provider.timeoutMs == 660000;
+    assert piSettings.retry.provider.maxRetries == 0;
+    assert lib.hasInfix "/.pi/extensions/pi-goal/index.ts" piGoalExtension;
+    assert lib.hasInfix "agent_before_settle" piResilienceSource;
+    assert lib.hasInfix "PI_RESILIENCE_STALL_TIMEOUT_MS" piResilienceSource;
+    assert lib.hasInfix "goalIsActive" piResilienceSource;
+    assert lib.hasInfix "retryAt" piResilienceSource;
+    assert lib.hasInfix "reached its limit" piResilienceSource;
     assert lib.hasInfix "contextWindow: 1048576" piGatewayExtensionSource;
     assert lib.hasInfix "reasoning: true" piGatewayExtensionSource;
     assert lib.hasInfix "xhigh: \"xhigh\"" piGatewayExtensionSource;
@@ -214,16 +228,33 @@
             const hooks = await mod.MagpieModelCatalog();
             const config = { provider: { api: { models: { stale: { name: "stale" } } } } };
             await hooks.config(config);
-            assert.deepEqual(Object.keys(config.provider.api.models).sort(), ["api/one", "api/two"]);
+            assert.deepEqual(Object.keys(config.provider.api.models).sort(), [
+              "api/one",
+              "api/two",
+              "auto/gpt-6.3-astra",
+              "omni/gpt-6.3-astra",
+            ]);
             for (const model of Object.values(config.provider.api.models)) {
               assert.equal(model.reasoning, true);
               assert.deepEqual(Object.keys(model.variants), ["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+            }
+            for (const id of ["omni/gpt-6.3-astra", "auto/gpt-6.3-astra"]) {
+              const model = config.provider.api.models[id];
+              assert.equal(model.attachment, true);
+              assert.deepEqual(model.modalities, {
+                input: ["text", "image"],
+                output: ["text"],
+              });
             }
 
             writeFileSync(catalogFile, JSON.stringify({ models: [] }));
             const preservedConfig = { provider: { api: { models: { kept: { name: "kept" } } } } };
             await hooks.config(preservedConfig);
-            assert.deepEqual(Object.keys(preservedConfig.provider.api.models), ["kept"]);
+            assert.deepEqual(Object.keys(preservedConfig.provider.api.models).sort(), [
+              "auto/gpt-6.3-astra",
+              "kept",
+              "omni/gpt-6.3-astra",
+            ]);
           } finally {
             rmSync(tempDir, { recursive: true, force: true });
           }
@@ -233,4 +264,30 @@
         ${host.pkgs.python3}/bin/python ${../../tests/test-kilo-model-catalog.py} -v
         touch "$out"
       '';
+
+  pi-web-model-catalog-config-test =
+    let
+      host = config.flake.nixosConfigurations.arx8;
+      cfg = host.config;
+      hm = cfg.home-manager.users.tippy;
+      refresh = hm.systemd.user.services.pi-web-model-catalog;
+      timer = hm.systemd.user.timers.pi-web-model-catalog;
+      gatewayKey = cfg.sops.templates."pi/gateway-key";
+    in
+    assert hm.services.pi-web.enable;
+    assert gatewayKey.owner == hm.home.username && gatewayKey.mode == "0400";
+    assert gatewayKey.path == "/run/pi/gateway-key";
+    assert refresh.Service.Type == "oneshot";
+    assert lib.elem "pi-web.service" refresh.Unit.Requires;
+    assert lib.elem "timers.target" timer.Install.WantedBy;
+    assert timer.Timer.OnStartupSec == "2min";
+    assert timer.Timer.OnUnitActiveSec == "12h";
+    host.pkgs.runCommand "pi-web-model-catalog-config-test" { } ''
+      extension=$(${host.pkgs.jq}/bin/jq -er '.extensions[0]' ${
+        hm.home.file.".pi/agent/settings.json".source
+      })
+      ${host.pkgs.nodejs_24}/bin/node ${../pi-web-model-catalog-test.mjs} \
+        "$extension" ${builtins.head refresh.Service.ExecStart} ${toString hm.services.pi-web.port}
+      touch "$out"
+    '';
 }

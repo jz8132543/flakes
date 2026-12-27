@@ -36,14 +36,25 @@ def mode(path):
 
 
 if command == "curl":
-    (root / "curl-stdin").write_text(sys.stdin.read())
+    request = sys.stdin.read()
+    (root / "curl-stdin").write_text(request)
+    with (root / "curl-requests").open("a") as stream:
+        url = request.split('url = "', 1)[1].split('"', 1)[0]
+        stream.write(url + "\n")
     output = Path(args[args.index("--output") + 1])
     # A non-zero CURL_EXIT models both 4xx/5xx responses and transport errors.
-    code = int(os.environ.get("CURL_EXIT", "0"))
+    default_code = os.environ.get("CURL_EXIT", "0")
+    if url.endswith("/aster.yaml"):
+        code = int(os.environ.get("ASTER_CURL_EXIT", default_code))
+    elif url.endswith("/mihomo.yaml"):
+        code = int(os.environ.get("MIHOMO_CURL_EXIT", default_code))
+    else:
+        code = int(default_code)
     if code:
         record["curl_failed"] = True
     else:
-        output.write_bytes((root / "download.yaml").read_bytes())
+        source = root / ("fallback.yaml" if url.endswith("/mihomo.yaml") else "download.yaml")
+        output.write_bytes(source.read_bytes())
         record.update(downloaded=True, download_mode=mode(output))
 elif command in ("mihomo", "mihomo-smart"):
     record["invoked"] = True
@@ -111,6 +122,39 @@ class SubscriptionTest(unittest.TestCase):
             b"rules: ['MATCH,PROXY']\n"
         )
         self.write_private(self.root / "download.yaml", self.download)
+        self.write_private(
+            self.root / "fallback.yaml",
+            b"""allow-lan: true
+bind-address: 0.0.0.0
+proxies:
+  - name: relay-udp
+    type: hysteria2
+    server: relay.example.test
+    port: 443
+    password: test-only-password
+    sni: relay.example.test
+  - name: direct-udp
+    type: hysteria2
+    server: direct.example.test
+    port: 8443
+    password: test-only-password
+    sni: direct.example.test
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [AUTO, DIRECT]
+  - name: AUTO
+    type: smart
+    proxies: [relay-udp, direct-udp]
+    policy-priority: true
+    prefer-asn: true
+    uselightgbm: true
+    collectdata: true
+    _mihomoSmartPolicyPriority: true
+    url: https://www.gstatic.com/generate_204
+rules: [MATCH,PROXY]
+""",
+        )
         for name in ("curl", "mihomo", "mihomo-smart", "systemctl"):
             self.write_private(
                 self.bin / name,
@@ -132,6 +176,11 @@ class SubscriptionTest(unittest.TestCase):
             # mihomo-smart so a bare `mihomo` PATH lookup would fail.
             "MIHOMO_BIN": str(self.bin / "mihomo"),
         }
+        self.real_yq = shutil.which("yq")
+
+    def set_subscription_url(self, url):
+        self.url = url
+        self.write_private(self.credentials / "url", (url + "\n").encode(), 0o400)
 
     def write_private(self, path, data, mode=0o600):
         if path.exists():
@@ -210,6 +259,80 @@ class SubscriptionTest(unittest.TestCase):
         self.assertIn(
             "download failed", self.run_updater("fetch", CURL_EXIT="22").stderr
         )
+
+    def test_dedicated_aster_feed_is_used_without_legacy_fallback(self):
+        self.set_subscription_url(
+            f"https://subscription.example.test/{self.token}/aster.yaml"
+        )
+        self.write_private(self.root / "download.yaml", self.download)
+
+        result = self.run_updater("fetch")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.staged.read_bytes(), self.download)
+        requests = (self.root / "curl-requests").read_text().splitlines()
+        self.assertEqual(len(requests), 1)
+        self.assertIn("/aster.yaml", requests[0])
+        self.assertNotIn("/mihomo.yaml", requests[0])
+
+    def test_aster_download_failure_converts_legacy_feed_to_loopback_tsubasa(self):
+        if not self.real_yq:
+            self.skipTest("yq-go must be available for migration conversion tests")
+        self.set_subscription_url(
+            f"https://subscription.example.test/{self.token}/aster.yaml"
+        )
+        self.env["PATH"] += os.pathsep + str(Path(self.real_yq).parent)
+
+        result = self.run_updater("fetch", ASTER_CURL_EXIT="22")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        document = yaml.safe_load(self.staged.read_text())
+        self.assertFalse(document["allow-lan"])
+        self.assertEqual(document["bind-address"], "127.0.0.1")
+        self.assertEqual(
+            [proxy["type"] for proxy in document["proxies"]],
+            ["tsubasa", "tsubasa"],
+        )
+        for proxy in document["proxies"]:
+            self.assertEqual(proxy["transport"], "udp")
+            self.assertTrue(proxy["udp"])
+            self.assertNotIn("sni", proxy)
+        auto = next(group for group in document["proxy-groups"] if group["name"] == "AUTO")
+        self.assertEqual(auto["type"], "url-test")
+        for key in (
+            "policy-priority",
+            "prefer-asn",
+            "uselightgbm",
+            "collectdata",
+            "_mihomoSmartPolicyPriority",
+        ):
+            self.assertNotIn(key, auto)
+        requests = (self.root / "curl-requests").read_text().splitlines()
+        self.assertEqual(len(requests), 2)
+        self.assertIn("/aster.yaml", requests[0])
+        self.assertIn("/mihomo.yaml", requests[1])
+        self.assertIn("Dedicated Aster feed unavailable", result.stderr)
+
+    def test_failed_aster_conversion_does_not_stage_or_replace_config(self):
+        if not self.real_yq:
+            self.skipTest("yq-go must be available for migration conversion tests")
+        self.set_subscription_url(
+            f"https://subscription.example.test/{self.token}/aster.yaml"
+        )
+        self.env["PATH"] += os.pathsep + str(Path(self.real_yq).parent)
+        self.write_private(self.target, b"previous subscription\n")
+        self.write_private(
+            self.root / "fallback.yaml",
+            b"allow-lan: true\nproxies: []\nproxy-groups: invalid\nrules: []\n",
+        )
+
+        result = self.run_updater("fetch", ASTER_CURL_EXIT="22")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("compatibility conversion failed", result.stderr)
+        self.assertEqual(self.target.read_bytes(), b"previous subscription\n")
+        self.assertFalse(self.staged.exists())
+        self.assertFalse(self.records("systemctl"))
 
     def test_invalid_subscription_is_not_staged(self):
         result = self.run_updater("fetch", MIHOMO_EXIT="1")
@@ -362,12 +485,14 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.required = (
             "PUBLISHED_MIHOMO_CONFIG",
             "PUBLISHED_MIHOMO_SMART_CONFIG",
+            "PUBLISHED_ASTER_CONFIG",
             "PUBLISHED_MEOW_CONFIG",
             "PUBLISHED_VLESS_URIS",
             "PUBLISHED_HONK_URIS",
             "PUBLISHED_HEALTH_CHECK_URL",
             "MIHOMO_BIN",
             "MIHOMO_SMART_BIN",
+            "ASTER_BIN",
             "MIHOMO_UPDATER_SCRIPT",
             "MIHOMO_DIRECTORY_CASES",
         )
@@ -436,19 +561,58 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 with self.subTest(subscription=key, domain=domain):
                     self.assertLess(rules.index(f"DOMAIN,{domain},DIRECT"), rules.index("GEOSITE,geolocation-!cn,PROXY"))
 
+    def test_shoes_ingress_paths(self):
+        groups = {g["name"]: g["proxies"] for g in self.document["proxy-groups"]}
+        self.assertNotIn("fra0-fra1-cu", groups)
+        ingress = {("cu", "ipv4"), ("cm", "ipv4"), ("cuv6", "ipv6"), ("cmv6", "ipv6")}
+        for name, region, port, paths, transports in (
+            ("tyo1", "JP", 8555, {("tyo1", "ipv4"), ("tyo1", "ipv6")}, ("vless", "hysteria2")),
+            ("tyo1-cu", "JP", 50563, ingress, ("vless", "hysteria2")),
+            ("hkg5", "HK", 8555, {("hkg5", "ipv4"), ("hkg5", "ipv6")}, ("vless", "hysteria2")),
+            ("hkg0", "HK", 8555, {("hkg0", "ipv4")}, ("vless",)),
+            ("hkg5-cu", "HK", 50566, ingress, ("vless", "hysteria2")),
+            ("sjc0", "US", 8555, {("sjc0", "ipv4"), ("sjc0", "ipv6")}, ("vless", "hysteria2")),
+            ("lax0", "US", 8555, {("lax0", "ipv4"), ("lax0", "ipv6")}, ("vless", "hysteria2")),
+        ):
+            with self.subTest(node=name):
+                self.assertIn(name, groups[region])
+                self.assertIn(name, groups["cu" if name.endswith("-cu") else "ALL"])
+                self.assertCountEqual(
+                    [(p["server"], p["ip-version"], p["port"], p["type"])
+                     for p in self.document["proxies"] if p["name"] in groups[f"{name}-AUTO"]],
+                    [(f"{host}.dora.im", family, port, protocol)
+                     for host, family in paths for protocol in transports],
+                )
+
+    def test_proxy_defaults_and_visible_group_order(self):
+        groups = self.document["proxy-groups"]
+        by_name = {group["name"]: group for group in groups}
+        self.assertEqual(by_name["PROXY"]["proxies"][:2], ["ALL", "cu"])
+        visible = [group["name"] for group in groups if not group.get("hidden", False)]
+        self.assertLess(visible.index("PROXY"), visible.index("cu"))
+        self.assertLess(visible.index("cu"), visible.index("ALL"))
+
     def test_vless_uris_match_published_mihomo_nodes(self):
-        document = yaml.safe_load(
-            Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
-        )
-        proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
-        uris = Path(os.environ["PUBLISHED_VLESS_URIS"]).read_text().splitlines()
-        self.assertEqual(len(uris), len(proxies))
-        for uri, proxy in zip(uris, proxies):
-            parsed = urlsplit(uri)
+        # The V2Ray feed contains one VLESS/XHTTP TCP URI per logical VLESS node.
+        proxies = {p["name"]: p for p in self.document["proxies"]}
+        nodes = {
+            g["name"].removesuffix("-AUTO"): [proxies[n] for n in g["proxies"]]
+            for g in self.document["proxy-groups"] if g["name"].endswith("-AUTO")
+        }
+        uris = [urlsplit(line) for line in Path(os.environ["PUBLISHED_VLESS_URIS"]).read_text().splitlines()]
+        expected = [
+            f"{name}-TCP"
+            for name, node_proxies in nodes.items()
+            if any(proxy["type"] == "vless" for proxy in node_proxies)
+        ]
+        self.assertCountEqual([uri.fragment for uri in uris], expected)
+        for parsed in uris:
+            name, transport = parsed.fragment.rsplit("-", 1)
+            self.assertEqual(transport, "TCP")
+            self.assertEqual(parsed.scheme, "vless")
+            proxy = next(p for p in nodes[name] if p["type"] == "vless" and p["server"] == parsed.hostname)
             with self.subTest(proxy=proxy["name"]):
                 query = parse_qs(parsed.query)
-                self.assertEqual(parsed.scheme, "vless")
-                self.assertEqual(parsed.hostname, proxy["server"])
                 self.assertEqual(parsed.port, proxy["port"])
                 self.assertEqual(query["security"], ["reality"])
                 self.assertEqual(query["sni"], [proxy["servername"]])
@@ -512,7 +676,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
         # The updater derives its PATH from services.mihomo.package.
         self.assertEqual(
             os.environ["MIHOMO_REAL_BIN"],
-            os.environ["MIHOMO_SMART_BIN"],
+            os.environ["ASTER_BIN"],
             "services.mihomo.package must be overridden to the running kernel",
         )
         # Kernel commands use the selected package's absolute executable.
@@ -520,7 +684,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertTrue(script.is_file(), f"missing updater script: {script}")
         body = script.read_text()
         self.assertIn(
-            f"MIHOMO_BIN={os.environ['MIHOMO_SMART_BIN']}",
+            f"MIHOMO_BIN={os.environ['ASTER_BIN']}",
             body,
             "updater must invoke the kernel by absolute path",
         )
@@ -540,6 +704,49 @@ class PublishedSubscriptionTest(unittest.TestCase):
                 self.assertIsNotNone(parsed.port)
                 self.assertEqual(parse_qs(parsed.query)["security"], ["reality"])
 
+    def test_aster_subscription_uses_tsubasa_and_parses_with_aster_core(self):
+        import subprocess
+        import tempfile
+
+        document = yaml.safe_load(Path(os.environ["PUBLISHED_ASTER_CONFIG"]).read_text())
+        proxies = document["proxies"]
+        tsubasa = [proxy for proxy in proxies if proxy["type"] == "tsubasa"]
+        self.assertFalse(document["allow-lan"])
+        self.assertEqual(document["bind-address"], "127.0.0.1")
+        self.assertTrue(tsubasa)
+        self.assertFalse(any(proxy["type"] == "hysteria2" for proxy in proxies))
+        for proxy in tsubasa:
+            self.assertTrue(proxy["udp"])
+            self.assertEqual(proxy["paths"], 1)
+            self.assertEqual(proxy["mtu"], 1452)
+            self.assertTrue(proxy["fec"])
+            self.assertFalse(proxy["obfs"])
+            self.assertEqual(proxy["transport"], "udp")
+            self.assertIn(proxy["port"], {8554, 8555, 8556, 50561, 50562, 50563, 50564, 50566})
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "aster.yaml"
+            text = Path(os.environ["PUBLISHED_ASTER_CONFIG"]).read_text()
+            text = text.replace(document["secret"], "test-only-secret")
+            text = text.replace("@proxy/passwd@", "test-only-secret")
+            for proxy in proxies:
+                if proxy["type"] == "vless":
+                    text = text.replace(proxy["uuid"], "12345678-1234-1234-1234-123456789abc")
+                    text = text.replace(proxy["reality-opts"]["public-key"], "A" * 43)
+                    text = text.replace(proxy["reality-opts"]["short-id"], "0123456789abcdef")
+            source.write_text(text)
+            (root / "GeoIP.dat").symlink_to(os.environ["MIHOMO_GEOIP"])
+            (root / "GeoSite.dat").symlink_to(os.environ["MIHOMO_GEOSITE"])
+            (root / "Country.mmdb").symlink_to(os.environ["MIHOMO_MMDB"])
+            result = subprocess.run(
+                [os.environ["ASTER_BIN"], "-t", "-d", str(root), "-f", str(source)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_published_honk_subscription_uses_supported_xhttp_fields(self):
         document = yaml.safe_load(Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text())
         proxies = [proxy for proxy in document["proxies"] if proxy["type"] == "vless"]
@@ -549,6 +756,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
             parsed = urlsplit(uri)
             query = parse_qs(parsed.query)
             with self.subTest(proxy=proxy["name"]):
+                self.assertEqual(parsed.fragment, proxy["name"])
                 self.assertEqual(parsed.scheme, "vless")
                 self.assertEqual(parsed.hostname, proxy["server"])
                 self.assertEqual(parsed.port, proxy["port"])
@@ -577,6 +785,10 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertTrue(unit["serviceConfig"]["RemainAfterExit"])
         self.assertIn(" bootstrap ", unit["serviceConfig"]["ExecStart"])
         self.assertNotIn("systemctl", unit["serviceConfig"]["ExecStart"])
+        updater = enabled["update"]
+        self.assertIn(" fetch", updater["ExecStart"])
+        self.assertIn(" install ", updater["ExecStartPost"])
+        self.assertIn("mihomo-subscription-update", updater["ExecStartPost"])
         self.assertIsNone(disabled["bootstrap"])
         self.assertNotIn("mihomo-subscription-bootstrap.service", disabled["requires"])
 

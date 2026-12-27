@@ -45,7 +45,7 @@ in
   };
 
   sops.secrets."cortendesk/server_public_key" = {
-    sopsFile = config.sops-file.get "common.yaml";
+    sopsFile = config.sops-file.namespace "cortendesk";
     restartUnits = [ "rustdesk-relay.service" ];
   };
 

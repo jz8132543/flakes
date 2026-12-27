@@ -13,8 +13,14 @@ let
 in
 {
   sops.secrets = {
-    "alist/app/username".owner = "tippy";
-    "alist/app/password-rclone".owner = "tippy";
+    "alist/app/username" = {
+      sopsFile = config.sops-file.namespace "alist";
+      owner = "tippy";
+    };
+    "alist/app/password-rclone" = {
+      sopsFile = config.sops-file.namespace "alist";
+      owner = "tippy";
+    };
   };
   sops.templates."rclone-papers.conf" = {
     owner = "tippy";
