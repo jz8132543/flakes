@@ -77,7 +77,7 @@
   };
   users.users.sogo.extraGroups = [ "memcached" ];
   sops.secrets."mail/ldap" = { };
-  services.traefik.proxies.sogo = {
+  services.haproxy.proxies.sogo = {
     rule = "Host(`${config.services.sogo.vhostName}`)";
     target = "http://localhost:${toString config.ports.nginx}";
   };

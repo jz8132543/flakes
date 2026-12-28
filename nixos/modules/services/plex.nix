@@ -16,7 +16,7 @@
     # radeontop
   ];
 
-  services.traefik.proxies.plex = {
+  services.haproxy.proxies.plex = {
     rule = "Host(`plex.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.plex}";
   };

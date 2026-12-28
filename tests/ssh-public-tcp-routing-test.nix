@@ -1,4 +1,4 @@
-{ lib }:
+{ lib, pkgs }:
 let
   mkConfig = proxyPublicTcp: {
     programs.ssh = {
@@ -42,11 +42,46 @@ let
     }).config.content;
   rules =
     config:
-    (import ../nixos/modules/services/sub.nix {
-      inherit config lib;
-      # Capture the YAML value without building it or reading any secrets.
-      pkgs.formats.yaml = _: { generate = _: value: value; };
-    }).config.content.sops.templates."subscription/mihomo.yaml".file.rules;
+    let
+      testPkgs = pkgs // {
+        formats = pkgs.formats // {
+          yaml = _: { generate = _: value: value; };
+        };
+      };
+      protocolConfig = lib.foldl' lib.recursiveUpdate { } (
+        map
+          (
+            path:
+            (import path {
+              inherit config lib;
+              pkgs = testPkgs;
+            }).config
+          )
+          [
+            ../nixos/modules/services/sub/vless.nix
+            ../nixos/modules/services/sub/hysteria2.nix
+            ../nixos/modules/services/sub/tsubasa.nix
+            ../nixos/modules/services/sub/shadowsocks.nix
+          ]
+      );
+      configWithProtocols = lib.recursiveUpdate config protocolConfig;
+      common =
+        (import ../nixos/modules/services/sub/common.nix {
+          config = configWithProtocols;
+          inherit lib;
+          pkgs = testPkgs;
+        }).config.content;
+      generatedConfig = lib.recursiveUpdate configWithProtocols {
+        services.subscriptionPublisher._generated = common.services.subscriptionPublisher._generated;
+      };
+      mihomo =
+        (import ../nixos/modules/services/sub/mihomo.nix {
+          config = generatedConfig;
+          inherit lib;
+          pkgs = testPkgs;
+        }).config.content;
+    in
+    mihomo.sops.templates."subscription/mihomo.yaml".file.rules;
   script = config: (routing config).systemd.services.mihomo-loop-prevention.script;
   nft = config: (routing config).networking.nftables.tables.mihomo-process-bypass.content;
   enabledRules = rules enabled;
@@ -78,6 +113,7 @@ let
     arx8Enabled =
       (import ../nixos/hosts/arx8/default.nix {
         config = { };
+        inherit lib;
         inputs = { };
         nixosModules = { };
         pkgs = { };

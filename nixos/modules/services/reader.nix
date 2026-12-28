@@ -54,7 +54,7 @@
     };
     after = [ "vaultwarden.service" ];
   };
-  services.traefik.proxies.reader = {
+  services.haproxy.proxies.reader = {
     rule = "Host(`reader.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.reader}";
   };

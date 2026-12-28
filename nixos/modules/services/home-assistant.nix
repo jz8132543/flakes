@@ -111,7 +111,7 @@ in
   systemd.services.home-assistant.after = [ "home-assistant-db-init.service" ];
   systemd.services.home-assistant.requires = [ "home-assistant-db-init.service" ];
 
-  services.traefik.proxies.home-assistant = {
+  services.haproxy.proxies.home-assistant = {
     rule = "Host(`${domain}`)";
     target = "http://127.0.0.1:8123";
   };

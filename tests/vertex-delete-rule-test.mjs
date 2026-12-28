@@ -215,3 +215,46 @@ assert.deepEqual(
   ["seed-a"],
   "random fallback must not activate at 30 GiB",
 );
+
+const newlyAdded = criticalCandidate({
+  hash: "new-pt-torrent",
+  addedTime: now - 60,
+  completedTime: 0,
+  progress: 0.2,
+});
+assertDeletes(
+  "under 30 GiB a new PT torrent cannot block the emergency selection",
+  { freeSpaceOnDisk: 29 * GiB, torrents: [newlyAdded] },
+  newlyAdded,
+);
+assertKeeps(
+  "new torrent protection still applies above the emergency threshold",
+  { freeSpaceOnDisk: 49 * GiB, torrents: [newlyAdded] },
+  newlyAdded,
+);
+
+for (const freeSpaceOnDisk of [null, undefined, "", NaN, Infinity, -1]) {
+  assertKeeps(
+    "invalid disk telemetry cannot trigger emergency deletion",
+    { freeSpaceOnDisk, torrents: randomCandidates },
+    randomCandidates[0],
+  );
+}
+
+const remainingCandidates = randomCandidates.filter(
+  (item) => !selectedRandomHashes.includes(item.hash),
+);
+assert.equal(
+  remainingCandidates.filter((item) =>
+    rule({ ...randomDisk, torrents: remainingCandidates }, item),
+  ).length,
+  1,
+  "after refreshing the deleted torrent out, the next cycle selects another candidate",
+);
+assert.equal(
+  randomCandidates.filter((item) =>
+    rule({ ...randomDisk, freeSpaceOnDisk: 81 * GiB }, item),
+  ).length,
+  0,
+  "recovery to healthy disk space stops all deletion",
+);

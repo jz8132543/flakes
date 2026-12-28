@@ -49,7 +49,7 @@ let
       };
     in
     {
-      services.traefik.proxies.strata = lib.mkIf cfg.enable {
+      services.haproxy.proxies.strata = lib.mkIf cfg.enable {
         rule = "Host(`strata.${config.networking.domain}`)";
         target = "http://127.0.0.1:${toString cfg.port}";
         middlewares = [ "auth" ];

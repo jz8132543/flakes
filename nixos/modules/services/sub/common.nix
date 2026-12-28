@@ -281,7 +281,7 @@ let
 
   generatedNodeGroups = lib.concatMap nodeTransportGroups cfg.nodes;
 
-  # Expand each logical server into VLESS/XHTTP and Hysteria2/QUIC leaves.
+  # Expand each logical server into protocol-specific leaves.
   mkPublicNode =
     node:
     let
@@ -295,94 +295,29 @@ let
         else
           node.type or "vless";
       addressFamily = node.ipFamilyVariant or null;
-      vlessBase = {
-        inherit (node) name port;
-        type = "vless";
-        inherit server;
-        uuid = config.sops.placeholder."xray/uuid";
-        network = cfg.transport;
-        tls = true;
-        udp = false;
-        servername = serverName;
-        reality-opts = {
-          public-key = config.sops.placeholder."xray/public_key";
-          short-id = config.sops.placeholder."xray/short_id";
-          support-x25519mlkem768 = true;
-        };
-        client-fingerprint = "chrome";
-      };
-      xhttpOptions = {
-        path = node.xhttpPath or cfg.xhttpPath;
-        host = serverName;
-        mode = cfg.xhttpMode;
-        x-padding-bytes = cfg.xhttpExtra.xPaddingBytes;
-        x-padding-obfs-mode =
-          if node.xPaddingObfsMode == null then cfg.xhttpExtra.xPaddingObfsMode else node.xPaddingObfsMode;
-        x-padding-placement = cfg.xhttpExtra.xPaddingPlacement;
-        x-padding-header = cfg.xhttpExtra.xPaddingHeader;
-        x-padding-method = cfg.xhttpExtra.xPaddingMethod;
-        reuse-settings = {
-          max-connections = cfg.xhttpXmux.maxConnections;
-          h-max-request-times = cfg.xhttpXmux.hMaxRequestTimes;
-          h-max-reusable-secs = cfg.xhttpXmux.hMaxReusableSecs;
-          h-keep-alive-period = cfg.xhttpXmux.hKeepAlivePeriod;
-        };
-        uplink-chunk-size = cfg.xhttpUplinkChunkSize;
-        sc-max-each-post-bytes = cfg.xhttpScMaxEachPostBytes;
-        sc-min-posts-interval-ms = cfg.xhttpScMinPostsIntervalMs;
-      };
     in
-    if nodeType == "ss" then
-      {
-        inherit (node) name port;
-        inherit server;
-        type = "ss";
-        cipher = node.cipher or "2022-blake3-aes-128-gcm";
-        password = if node.password != null then node.password else config.sops.placeholder."xray/uuid";
-        udp = true;
-      }
-      // lib.optionalAttrs (addressFamily != null) {
-        "ip-version" = addressFamily;
-      }
-    else if nodeType == "tsubasa" then
-      {
-        inherit (node) name port;
-        inherit server;
-        type = "tsubasa";
-        password = config.sops.placeholder."proxy/passwd";
-        udp = true;
-        paths = 1;
-        mtu = 1452;
-        fec = true;
-        obfs = false;
-      }
-      // lib.optionalAttrs (addressFamily != null) {
-        "ip-version" = addressFamily;
-      }
-    else if nodeType == "hysteria2" then
-      {
-        inherit (node) name port;
-        inherit server;
-        type = "hysteria2";
-        password = config.sops.placeholder."proxy/passwd";
-        sni = serverName;
-      }
-      // lib.optionalAttrs (addressFamily != null) {
-        "ip-version" = addressFamily;
-      }
-    else
-      vlessBase
-      // lib.optionalAttrs (cfg.transport == "tcp") {
-        flow = "xtls-rprx-vision";
-      }
-      // lib.optionalAttrs (cfg.transport == "xhttp") {
-        xhttp-opts = xhttpOptions;
-      }
-      // lib.optionalAttrs (addressFamily != null) {
-        "ip-version" = addressFamily;
-      };
+    cfg._protocols.${nodeType} {
+      inherit
+        node
+        server
+        serverName
+        addressFamily
+        ;
+    };
 
   publicNodes = map mkPublicNode expandedNodes;
+  # hostname is intentionally omitted: this feed is shared across devices, and
+  # tsnet otherwise falls back to the running executable's name.
+  tailscaleNode = {
+    name = "Tailscale";
+    type = "tailscale";
+    control-url = "https://ts.${domain}";
+    auth-key = config.sops.placeholder.tailscale_preauth_key_u;
+    state-dir = "./tailscale";
+    ephemeral = false;
+    udp = true;
+    accept-routes = true;
+  };
   summaryGroupNames = lib.unique (
     lib.filter (name: name != null) (map (node: node.summaryGroup or null) cfg.nodes)
   );
@@ -632,7 +567,18 @@ let
     # 彻底越过 TUN 的 table 2022，根除本地 DIRECT 流量环路回流死锁。
     # routing-mark = 1;
 
-    proxies = publicNodes;
+    proxies = publicNodes ++ [ tailscaleNode ];
+
+    "rule-providers" = {
+      awavenue-ads = {
+        type = "http";
+        behavior = "domain";
+        format = "mrs";
+        url = "https://fastly.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash.mrs";
+        path = "./ruleset/AWAvenue-Ads-Rule-Clash.mrs";
+        interval = 86400;
+      };
+    };
 
     # Ordinary Mihomo does not know the mihomo-smart-only internal priority marker.
     proxy-groups = map (
@@ -676,6 +622,9 @@ let
       "IP-CIDR,172.20.0.0/14,DIRECT,no-resolve"
       "IP-CIDR,172.31.0.0/16,DIRECT,no-resolve"
       "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+      # Tailscale's IPv6 ULA is inside fd00::/8, so keep this exception first.
+      "IP-CIDR,100.64.0.0/10,Tailscale,no-resolve"
+      "IP-CIDR,fd7a:115c:a1e0::/48,Tailscale,no-resolve"
       "IP-CIDR,fd00::/8,DIRECT,no-resolve"
     ]
     ++ lib.optionals proxyPublicTcp (
@@ -702,6 +651,7 @@ let
       "DOMAIN-SUFFIX,nsupdate.info,DIRECT"
       "DOMAIN-SUFFIX,dora.im,DIRECT"
       "DOMAIN-SUFFIX,kxy.ovh,DIRECT"
+      "DOMAIN-SUFFIX,ts,Tailscale"
 
       # Location lookups must see the local public IP, not the proxy exit.
       "DOMAIN,api.noctalia.dev,DIRECT"
@@ -711,7 +661,8 @@ let
       "DOMAIN,tilecache.rainviewer.com,DIRECT"
       "DOMAIN,invite.linuxdo.org,DIRECT"
 
-      # 拦截广告
+      # AWAvenue domain rules complement the broad geosite ad category.
+      "RULE-SET,awavenue-ads,REJECT"
       "GEOSITE,category-ads-all,REJECT"
       "GEOIP,ad,REJECT,no-resolve"
 
@@ -773,7 +724,7 @@ let
           "https://119.29.29.29/dns-query"
         ];
         "+.ts" = [
-          "100.100.100.100:53"
+          "ts://Tailscale"
         ];
         "geosite:cn,apple,private,steam,onedrive" = [
           "https://1.12.12.12/dns-query"
@@ -812,15 +763,15 @@ let
       # UID filters per device; publishing a NixOS-specific UID can conflict
       # with their startup-time TUN UID rewrite.
       route-exclude-address = [
-        "100.64.0.0/10"
-        "100.42.0.0/10"
         # Keep EasyTier's overlay subnet out of Mihomo's TUN.
+        "100.42.0.0/10"
         "10.100.0.0/24"
-        # Keep overlay subnets out of Mihomo's TUN.
+        # Leave Tailscale's IPv4/IPv6 prefixes routable to tsnet on mobile.
+        # Native NixOS Tailscale routes are selected by its earlier policy rules.
+        # Keep the other private overlay routes out of Mihomo's TUN.
         "172.20.0.0/14"
         "172.31.0.0/16"
         "10.0.0.0/8"
-        "fd00::/8"
         # 豁免国内公共 DNS IP，避免自解析查询被 TUN 捕获，保障直连极速解析
         "223.5.5.5/32"
         "223.6.6.6/32"
@@ -841,8 +792,10 @@ let
           ports = [ 80 ];
         };
       };
+      # Desktop clients resolve through dnsmasq/SmartDNS, not this proxy's DNS.
+      # Keep the public domain suffix sniffable so DOMAIN-SUFFIX,DIRECT rules
+      # still match when the TUN only receives an address-based connection.
       skip-domain = [
-        "*.${domain}"
         "*.ts"
         "*.et"
       ];
@@ -935,272 +888,97 @@ let
     ) mihomoConfig.proxy-groups;
   };
 
-  mihomoYamlFile = validateMihomoYaml "mihomo.yaml" pkgs.mihomo (
-    yamlFormat.generate "mihomo.yaml" mihomoMainConfig
-  );
-
-  # Meow keeps the Mihomo proxy/group structure, with only smart-only fields
-  # translated to url-test for compatibility. V2RayNG uses a separate logical feed.
-  meowConfig = (removeAttrs mihomoMainConfig [ "udp" ]) // {
-    tun = removeAttrs mihomoConfig.tun [
-      "auto-redirect"
-      "auto-detect-interface"
-      "route-exclude-address"
-      "exclude-uid"
-      "exclude-interface"
-      "inet4_route_address"
-      "inet6_route_address"
-    ];
-    sniffer = {
-      enable = mihomoConfig.sniffer.enable;
-      skip-domain = mihomoConfig.sniffer.skip-domain;
-      sniff = {
-        TLS = {
-          ports = [ 443 ];
-        };
-        HTTP = {
-          ports = [ 80 ];
-        };
-      };
-    };
-    dns =
-      let
-        nameserverWithMeowProxySyntax = map (
-          server: lib.replaceStrings [ "#PROXY" ] [ "?proxy=PROXY" ] server
-        );
-      in
-      (removeAttrs mihomoConfig.dns [
-        "ipv6"
-        "prefer-ipv4"
-      ])
-      // {
-        nameserver = nameserverWithMeowProxySyntax mihomoConfig.dns.nameserver;
-        nameserver-policy = lib.mapAttrs (
-          _: nameserverWithMeowProxySyntax
-        ) mihomoConfig.dns.nameserver-policy;
-      };
-    geodata = { };
-    geox-url = removeAttrs mihomoConfig.geox-url [ "geoip" ];
-  };
-
-  meowYamlFile = validateMihomoYaml "meow.yaml" pkgs.meow-rs (
-    yamlFormat.generate "meow.yaml" meowConfig
-  );
-
-  # Keep legacy feeds compatible with Mihomo; Aster gets Tsubasa variants for
-  # every UDP ingress, including relays, and cannot use Mihomo-Smart groups.
-  asterConfig = mihomoConfig // {
-    # Proxy listeners are local to the client, matching the previous smart
-    # subscription rather than exposing port 7890 on every client interface.
-    allow-lan = false;
-    bind-address = "127.0.0.1";
-    proxies = map (
-      proxy:
-      if (proxy.type or "") == "hysteria2" then
-        (lib.removeAttrs proxy [ "sni" ])
-        // {
-          type = "tsubasa";
-          paths = 1;
-          mtu = 1452;
-          fec = true;
-          obfs = false;
-          transport = "udp";
-          udp = true;
-        }
-      else
-        proxy
-    ) mihomoConfig.proxies;
-    proxy-groups = map (
-      group:
-      let
-        groupWithVisibility =
-          lib.removeAttrs group [ "visibility" ]
-          // lib.optionalAttrs ((group.visibility or null) == "intermediate") { hidden = true; };
-      in
-      (lib.removeAttrs groupWithVisibility [
-        "policy-priority"
-        "prefer-asn"
-        "uselightgbm"
-        "collectdata"
-        "_mihomoSmartPolicyPriority"
-      ])
-      // lib.optionalAttrs ((group.type or "") == "smart") { type = "url-test"; }
-    ) proxyGroupDefs;
-  };
-
-  asterYamlFile = yamlFormat.generate "aster.yaml" asterConfig;
-
-  # mihomo-smart reuses the same proxy definitions, groups and rules; it only
-  # needs its own endpoint so clients can select the kernel explicitly. Derived
-  # from mihomoConfig so the two documents cannot drift apart.
-  mihomoSmartConfig =
-    mihomoConfig
-    // {
-      # Keep proxy listeners off the LAN; protect the all-interface controller with SOPS password.
-      allow-lan = false;
-      bind-address = "127.0.0.1";
-      external-controller = "0.0.0.0:9090";
-      # 只有 smart 文档改用 smart 策略组：主文档必须保持上游 mihomo 可解析，
-      # 否则普通内核会因 `unsupported type: smart` 直接拒绝启动。
-      # 这里只把 url-test 组升级为 smart；用户已显式声明的 smart 组原样保留，
-      # 其 policy-priority / prefer-asn / uselightgbm 已在 mkUserGroup 中生成。
-      proxy-groups = map (
-        rawGroup:
-        let
-          internalPriority = rawGroup._mihomoSmartPolicyPriority or "";
-          group = lib.removeAttrs rawGroup [ "_mihomoSmartPolicyPriority" ];
-          groupWithVisibility =
-            lib.removeAttrs group [ "visibility" ]
-            // lib.optionalAttrs ((group.visibility or null) == "intermediate") {
-              hidden = true;
-            };
-        in
-        if internalPriority != "" then
-          groupWithVisibility
-          // {
-            type = "smart";
-            prefer-asn = cfg.smartLearning.preferASN;
-            uselightgbm = cfg.smartLearning.useLightGBM;
-            policy-priority = internalPriority;
-          }
-        else if cfg.smartGroupType == "smart" && (group.type or "") == "url-test" then
-          groupWithVisibility
-          // {
-            type = "smart";
-            prefer-asn = cfg.smartLearning.preferASN;
-            uselightgbm = cfg.smartLearning.useLightGBM;
-          }
-          // lib.optionalAttrs cfg.smartLearning.collectData { collectdata = true; }
-          // lib.optionalAttrs ((mkPolicyPriority (group.proxies or [ ])) != "") {
-            policy-priority = mkPolicyPriority (group.proxies or [ ]);
-          }
-        else
-          groupWithVisibility
-      ) proxyGroupDefs;
-    }
-    // lib.optionalAttrs cfg.smartLearning.enable {
-      # ── mihomo-smart 自动学习（在线学习 + 官方预训练模型）──────────────
-      # 在线学习只要 type: smart 就会持续运行并写入工作目录 cache.db，
-      # 无需任何开关；以下选项负责 Geo/ASN 数据与模型的自动更新。
-      geo-auto-update = true;
-      geo-update-interval = 24;
-
-      # 官方通用 LightGBM 模型（只做推理）。内核不会在本地重新训练 Model.bin，
-      # 因此这里保持自动更新；本地训练属离线流程，不在此配置内。
-      lgbm-auto-update = true;
-      lgbm-update-interval = 72;
-
-      # smart-collector-size 限制 smart_weight_data.csv 上限；
-      # collectdata 保持 false，不采集离线训练样本，避免持续写大文件。
-      profile = {
-        store-selected = true;
-        store-fake-ip = true;
-        smart-collector-size = cfg.smartLearning.collectorSize;
-      };
-    };
-
-  mihomoSmartYamlFile = validateMihomoYaml "mihomo-smart.yaml" pkgs.nur.repos.zerozawa.mihomo-smart (
-    yamlFormat.generate "mihomo-smart.yaml" mihomoSmartConfig
-  );
-  tsubasaConfigYamlFile = validateMihomoYaml "aster.yaml" pkgs.aster-core asterYamlFile;
-
   nginxText = ''
-    location = /${subscriptionPathToken}/mihomo.yaml {
-      alias ${config.sops.templates."subscription/mihomo.yaml".path};
-    }
-
-    location = /${subscriptionPathToken}/clash.yaml {
-      alias ${config.sops.templates."subscription/mihomo.yaml".path};
-    }
-
-    location = /${subscriptionPathToken}/mihomo-smart.yaml {
-      alias ${config.sops.templates."subscription/mihomo-smart.yaml".path};
-    }
-
-    location = /${subscriptionPathToken}/aster.yaml {
-      alias ${config.sops.templates."subscription/aster.yaml".path};
-    }
-
-    location = /${subscriptionPathToken}/meow.yaml {
-      alias ${config.sops.templates."subscription/meow.yaml".path};
-    }
-
-    location = /${subscriptionPathToken}/v2ray.txt {
-      alias ${config.sops.templates."subscription/v2ray.txt".path};
-    }
-
-    location = /${subscriptionPathToken}/honk.txt {
-      alias ${config.sops.templates."subscription/honk.txt".path};
+    ${lib.concatMapStringsSep "\n"
+      (
+        output:
+        lib.concatMapStringsSep "\n" (name: ''
+          location = /${subscriptionPathToken}/${name} {
+            alias ${config.sops.templates."subscription/${output.file}".path};
+          }
+        '') output.names
+      )
+      (
+        lib.filter (output: lib.elem output.name cfg._enabledOutputs) [
+          {
+            name = "mihomo";
+            file = "mihomo.yaml";
+            names = [
+              "mihomo.yaml"
+              "clash.yaml"
+            ];
+          }
+          {
+            name = "mihomo-smart";
+            file = "mihomo-smart.yaml";
+            names = [ "mihomo-smart.yaml" ];
+          }
+          {
+            name = "aster";
+            file = "aster.yaml";
+            names = [ "aster.yaml" ];
+          }
+          {
+            name = "meow";
+            file = "meow.yaml";
+            names = [ "meow.yaml" ];
+          }
+          {
+            name = "v2ray";
+            file = "v2ray.txt";
+            names = [ "v2ray.txt" ];
+          }
+          {
+            name = "honk";
+            file = "honk.txt";
+            names = [ "honk.txt" ];
+          }
+        ]
+      )
     }
   '';
 
-  # V2RayNG consumes logical nodes, not Mihomo's family/ingress expansion.
-  # Emit exactly one REALITY/XHTTP TCP URI and one Hysteria2 QUIC/UDP URI per
-  # VLESS server node. Keep password placeholders literal so sops-nix replaces
-  # them after template rendering; proxy/passwd must be URL-safe for URI userinfo.
-  v2rayUrisForNode =
-    node:
-    let
-      server = publicServer node.server;
-      serverName = nodeServerName node;
-      safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
-      xhttpExtra = cfg.xhttpExtra // {
-        xPaddingObfsMode =
-          if (node.xPaddingObfsMode or null) == null then
-            cfg.xhttpExtra.xPaddingObfsMode
-          else
-            node.xPaddingObfsMode;
-      };
-      transportQuery =
-        if cfg.transport == "xhttp" then
-          "type=xhttp&path=${
-            lib.escapeURL (node.xhttpPath or cfg.xhttpPath)
-          }&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON xhttpExtra)}"
-        else
-          "type=tcp&flow=xtls-rprx-vision";
-      realityUri = "vless://${
-        config.sops.placeholder."xray/uuid"
-      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
-        config.sops.placeholder."xray/public_key"
-      }&sid=${config.sops.placeholder."xray/short_id"}#${lib.escapeURL "${safeName}-TCP"}";
-    in
-    [ realityUri ];
-
-  v2rayText = lib.concatStringsSep "\n" (
-    lib.concatMap v2rayUrisForNode (lib.filter (node: node.type == "vless") cfg.nodes)
-  );
-
-  # honk accepts XHTTP share links, but rejects Xray/Mihomo-specific padding
-  # settings. Publish only the subset of `extra` that its parser supports.
-  honkText = lib.concatStringsSep "\n" (
-    map (
-      node:
-      let
-        server = publicServer node.server;
-        serverName = nodeServerName node;
-        safeName = lib.replaceStrings [ " " "#" "%" ] [ "-" "-" "-" ] node.name;
-        honkExtra = {
-          xPaddingBytes = cfg.xhttpExtra.xPaddingBytes;
-          scMaxEachPostBytes = cfg.xhttpScMaxEachPostBytes;
-          scMinPostsIntervalMs = cfg.xhttpScMinPostsIntervalMs;
-        };
-        transportQuery =
-          if cfg.transport == "xhttp" then
-            "type=xhttp&path=${lib.escapeURL cfg.xhttpPath}&host=${lib.escapeURL serverName}&mode=${cfg.xhttpMode}&extra=${lib.escapeURL (builtins.toJSON honkExtra)}"
-          else
-            "type=tcp&flow=xtls-rprx-vision";
-      in
-      "vless://${
-        config.sops.placeholder."xray/uuid"
-      }@${server}:${toString node.port}?encryption=none&security=reality&sni=${lib.escapeURL serverName}&fp=chrome&${transportQuery}&pbk=${
-        config.sops.placeholder."xray/public_key"
-      }&sid=${config.sops.placeholder."xray/short_id"}#${safeName}"
-    ) (lib.filter (node: node.type == "vless" && node.clientTransport == "tcp") expandedNodes)
-  );
 in
 {
   options.services.subscriptionPublisher = {
     enable = lib.mkEnableOption "Publish Mihomo and V2Ray subscriptions";
+
+    _generated = lib.mkOption {
+      type = lib.types.attrsOf lib.types.raw;
+      default = { };
+      internal = true;
+      description = "Shared subscription data consumed by client-specific generators.";
+    };
+
+    _enabledOutputs = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.enum [
+          "mihomo"
+          "mihomo-smart"
+          "aster"
+          "meow"
+          "v2ray"
+          "honk"
+        ]
+      );
+      default = [
+        "mihomo"
+        "mihomo-smart"
+        "aster"
+        "meow"
+        "v2ray"
+        "honk"
+      ];
+      internal = true;
+      description = "Subscription outputs selected by services.sub.settings.";
+    };
+
+    _protocols = lib.mkOption {
+      type = lib.types.attrsOf lib.types.raw;
+      default = { };
+      internal = true;
+      description = "Protocol-specific client node generators.";
+    };
 
     subdomain = lib.mkOption {
       type = lib.types.str;
@@ -1625,6 +1403,20 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    services.subscriptionPublisher._generated = {
+      inherit
+        expandedNodes
+        mihomoConfig
+        mihomoMainConfig
+        mkPolicyPriority
+        nodeServerName
+        proxyGroupDefs
+        publicServer
+        validateMihomoYaml
+        yamlFormat
+        ;
+    };
+
     assertions = [
       {
         assertion = cfg.nodes != [ ];
@@ -1639,8 +1431,11 @@ in
             config.ports.https
             config.environment.altHTTPS
           ])
+          || (lib.any (proxy: proxy.passthrough && lib.elem (nodeServerName node) proxy.serverNames) (
+            lib.attrValues config.services.haproxy.tcpProxies
+          ))
         ) cfg.nodes;
-        message = "Managed VLESS nodes must use their direct listener or relay, not a Traefik HTTPS port.";
+        message = "Managed VLESS nodes must use a direct listener, relay, or explicitly declared HAProxy TLS passthrough.";
       }
       {
         assertion = lib.all (node: node.type != "hysteria2") cfg.nodes;
@@ -1684,55 +1479,20 @@ in
       };
     };
 
-    services.traefik.proxies.subscription-publisher = {
+    services.haproxy.proxies.subscription-publisher = {
       rule = "Host(`${cfg.subdomain}.${config.networking.domain}`)";
       priority = 1000;
       target = "http://127.0.0.1:${toString config.ports.nginx}";
     };
 
     sops.secrets.password = { };
-
-    sops.templates."subscription/mihomo.yaml" = {
-      owner = "nginx";
-      mode = "0400";
-      file = mihomoYamlFile;
-    };
-
-    sops.templates."subscription/mihomo-smart.yaml" = {
-      owner = "nginx";
-      mode = "0400";
-      file = mihomoSmartYamlFile;
-    };
-
-    sops.templates."subscription/aster.yaml" = {
-      owner = "nginx";
-      mode = "0400";
-      file = tsubasaConfigYamlFile;
-    };
-
-    sops.templates."subscription/meow.yaml" = {
-      owner = "nginx";
-      mode = "0400";
-      file = meowYamlFile;
-    };
+    sops.secrets.tailscale_preauth_key_u = { };
 
     sops.templates."subscription/nginx.conf" = {
       owner = "nginx";
       mode = "0400";
       restartUnits = [ "nginx.service" ];
       content = nginxText;
-    };
-
-    sops.templates."subscription/v2ray.txt" = {
-      owner = "nginx";
-      mode = "0400";
-      content = v2rayText;
-    };
-
-    sops.templates."subscription/honk.txt" = {
-      owner = "nginx";
-      mode = "0400";
-      content = honkText;
     };
   };
 }

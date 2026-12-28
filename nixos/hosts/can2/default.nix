@@ -12,10 +12,10 @@
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.infini
-      # (import nixosModules.services.xray {
+      # (import nixosModules.services.proxy.settings {
       #   xrayPort = 16811;
       # })
-      # nixosModules.services.traefik
+      # nixosModules.services.haproxy
       # nixosModules.services.derp
       nixosModules.services.kernel-relay
     ];

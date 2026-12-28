@@ -7,7 +7,7 @@
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       (import nixosModules.services.hydra { PG = "127.0.0.1"; })
       nixosModules.optimize.dev
       nixosModules.optimize.anti-balloon
@@ -24,9 +24,9 @@
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
       nixosModules.services.reader
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
       })
-      nixosModules.services.sub
+      nixosModules.services.sub.settings
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
       nixosModules.services.homepage.dashboard

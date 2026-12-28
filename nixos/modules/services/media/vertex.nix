@@ -30,8 +30,10 @@ let
       if ${pkgs.jq}/bin/jq -e '.type == "qBittorrent"' "$client" >/dev/null; then
         temporary="$client.tmp.$$"
         trap 'rm -f "$temporary"' EXIT
-        ${pkgs.jq}/bin/jq --arg ruleId "${uploadFirstRuleId}" \
-          'if .type == "qBittorrent" then .deleteRules = [$ruleId] | .minFreeSpace = "50" | .minFreeSpaceUnit = "GiB" else . end' \
+        ${pkgs.jq}/bin/jq \
+          --arg ruleId "${uploadFirstRuleId}" \
+          --arg clientUrl "http://127.0.0.1:${toString config.ports.qbittorrent}" \
+          'if .type == "qBittorrent" then .deleteRules = [$ruleId] | .minFreeSpace = "50" | .minFreeSpaceUnit = "GiB" | .clientUrl = $clientUrl | .cron = "*/15 * * * * *" else . end' \
           "$client" > "$temporary"
         ${pkgs.coreutils}/bin/chmod --reference="$client" "$temporary"
         ${pkgs.coreutils}/bin/chown --reference="$client" "$temporary"
@@ -72,10 +74,13 @@ in
     # longer selected by the qBittorrent client.
     systemd.services.podman-vertex = lib.mkIf (config.networking.hostName == "fra0") {
       serviceConfig.ExecStartPre = lib.mkAfter [ syncUploadFirstRule ];
-      restartTriggers = [ uploadFirstRule ];
+      restartTriggers = [
+        uploadFirstRule
+        syncUploadFirstRule
+      ];
     };
 
-    services.traefik.proxies.nixflix-apps-vertex = {
+    services.haproxy.proxies.nixflix-apps-vertex = {
       rule = "Host(`vertex.${config.networking.domain}`) || Host(`vertex.${config.networking.fqdn}`)";
       target = "http://127.0.0.1:${toString config.ports.vertex}";
     };

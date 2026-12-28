@@ -17,30 +17,18 @@ let
     mode = "0400";
     restartUnits = [ "pingap.service" ];
   };
-  endpoint = "${cfg.control}.${domain}:${toString ports.pingap-config}";
-  localProxy = {
-    insecure = lib.mkForce false;
-    trustedIPs = lib.mkForce [
-      "127.0.0.1/32"
-      "::1/128"
-    ];
-  };
+  endpoint = "${cfg.control}.${domain}:${toString ports.cdn-config}";
 in
 {
-  # EasyTier imports Traefik even when disabled. Only an active direct edge
-  # takes over its public sockets; shared edges still serve local HTTP apps.
-  services.traefik.enable = lib.mkIf (!shared) (lib.mkForce false);
-  systemd.services.traefik-certs-dumper.enable = lib.mkIf (!shared) (lib.mkForce false);
-  services.nginx.enable = lib.mkIf (!shared) (lib.mkForce false);
   assertions = [
     {
-      assertion = shared == config.services.traefik.enable;
-      message = "Pingap and Traefik must have exactly one public HTTPS listener.";
+      assertion = config.services.haproxy.enable;
+      message = "Pingap requires the shared HAProxy public ingress.";
     }
     {
       assertion =
-        shared || (config.services.traefik.proxies == { } && !config.services.easytierMesh.enable);
-      message = "An edge with local HTTP services needs the shared Traefik entrance.";
+        shared || (config.services.haproxy.proxies == { } && !config.services.easytierMesh.enable);
+      message = "An edge with local HTTP services needs the shared HAProxy ingress.";
     }
   ];
   users.groups.pingap = { };
@@ -52,13 +40,7 @@ in
     "pingap/etcd_client_cert" = client;
     "pingap/etcd_client_key" = client;
   };
-  services.traefik.staticConfigOptions.entryPoints = lib.mkIf shared (
-    lib.genAttrs [ "http" "https" ] (_: {
-      forwardedHeaders = localProxy;
-      proxyProtocol = localProxy;
-    })
-  );
-  services.traefik.tcpProxies.pingap-cdn = lib.mkIf shared {
+  services.haproxy.tcpProxies.pingap-cdn = lib.mkIf shared {
     entryPoints = [ "https" ];
     passthrough = true;
     priority = 1000;
@@ -67,16 +49,12 @@ in
     );
     target = listeners.PINGAP_EDGE_ADDR;
   };
-  networking.firewall.allowedTCPPorts = lib.optionals (!shared) [
-    ports.http
-    ports.https
-  ];
   services.cluster-monitoring.client.extraScrapeTargets = [
     {
       job_name = "pingap";
       static_configs = [
         {
-          targets = [ "127.0.0.1:${toString ports.pingap-metrics}" ];
+          targets = [ "127.0.0.1:${toString ports.cdn-haproxy-metrics}" ];
           labels.instance = hostName;
         }
       ];

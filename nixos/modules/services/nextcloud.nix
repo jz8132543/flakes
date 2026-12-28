@@ -498,8 +498,8 @@ in
 
   # matrix/turn_shared_secret 由 stun.nix（Matrix）统一管理，此处无需重复声明
 
-  # ── Traefik 反向代理 ─────────────────────────────────────────
-  services.traefik.proxies = {
+  # ── HAProxy 反向代理 ─────────────────────────────────────────
+  services.haproxy.proxies = {
     # Nextcloud 主入口
     nextcloud = {
       rule = "Host(`cloud.${domain}`)";
@@ -518,8 +518,5 @@ in
     };
   };
 
-  # Nextcloud 需要特殊 Host header（Traefik 转发时 Host 可能丢失）
-  services.traefik.dynamicConfigOptions.http.middlewares."nextcloud-headers" = {
-    headers.customRequestHeaders.Host = hostName;
-  };
+  services.haproxy.middlewares."nextcloud-headers".requestHeaders.Host = hostName;
 }

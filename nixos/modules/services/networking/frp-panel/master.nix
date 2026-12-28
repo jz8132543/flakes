@@ -312,8 +312,8 @@ in
       }
     ]))
 
-    (mkIf (options ? services.traefik.proxies) {
-      services.traefik.proxies = {
+    (mkIf (options ? services.haproxy.proxies) {
+      services.haproxy.proxies = {
         frp-panel-master = {
           rule = "Host(`frp-master.${config.networking.domain}`)";
           target = "http://127.0.0.1:${toString cfg.port}";

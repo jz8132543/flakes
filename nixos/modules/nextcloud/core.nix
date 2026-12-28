@@ -255,7 +255,7 @@ in
         "phpfpm-nextcloud.service"
         "postgresql.service"
         "redis-nextcloud.service"
-        "traefik.service"
+        "haproxy.service"
         "nginx.service"
       ];
       wants = [
@@ -399,8 +399,8 @@ in
 
     users.users.nextcloud.extraGroups = [ "clamav" ];
 
-    # ── Traefik 反向代理 ─────────────────────────────────────────
-    services.traefik.proxies = {
+    # ── HAProxy 反向代理 ─────────────────────────────────────────
+    services.haproxy.proxies = {
       nextcloud = {
         rule = "Host(`cloud.${domain}`)";
         target = "http://localhost:${toString config.services.nginx.defaultHTTPListenPort}";
@@ -413,8 +413,6 @@ in
       };
     };
 
-    services.traefik.dynamicConfigOptions.http.middlewares."nextcloud-headers" = {
-      headers.customRequestHeaders.Host = hostName;
-    };
+    services.haproxy.middlewares."nextcloud-headers".requestHeaders.Host = hostName;
   };
 }

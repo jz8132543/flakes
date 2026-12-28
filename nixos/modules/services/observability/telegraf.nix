@@ -46,7 +46,7 @@ in
       };
     };
   };
-  services.traefik.proxies.telegraf = {
+  services.haproxy.proxies.telegraf = {
     rule = "Host(`${config.networking.fqdn}`) && Path(`${endpoint.path}`)";
     target = "http://${endpoint.listen}";
   };

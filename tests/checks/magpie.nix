@@ -16,7 +16,7 @@
       contextDefaultsSource = builtins.readFile ../../nixos/modules/services/ai/gateway/magpie.nix;
       gatewayKey = cfg.systemd.services.magpie-gateway-key;
       containers = cfg.virtualisation.oci-containers.containers;
-      proxy = cfg.services.traefik.proxies.magpie;
+      proxy = cfg.services.haproxy.proxies.magpie;
     in
     assert lib.assertMsg
       (

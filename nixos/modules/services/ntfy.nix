@@ -46,7 +46,7 @@
     config.services.ntfy-sh.settings.auth-file
   ];
 
-  services.traefik.proxies.nfty = {
+  services.haproxy.proxies.nfty = {
     rule = "Host(`ntfy.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.ntfy}";
   };

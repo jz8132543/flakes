@@ -259,7 +259,7 @@ in
       serviceConfig.Restart = lib.mkForce "always";
     };
 
-    services.traefik.proxies = {
+    services.haproxy.proxies = {
       matrix = {
         rule = "Host(`m.dora.im`) && (PathPrefix(`/_matrix`) || PathPrefix(`/_synapse`))";
         target = "http://localhost:${toString config.ports.matrix}";

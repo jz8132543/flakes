@@ -115,7 +115,7 @@
     };
   };
 
-  services.traefik.proxies.alist = {
+  services.haproxy.proxies.alist = {
     rule = "Host(`alist.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.alist}";
   };

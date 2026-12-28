@@ -1,6 +1,7 @@
 {
   config,
   inputs,
+  lib,
   nixosModules,
   pkgs,
   ...
@@ -38,17 +39,13 @@ in
     ++ nixosModules.services.networking.dn42.all
     ++ [
       ./hardware-configuration.nix
-      ./cachyos.nix
       nixosModules.optimize.network-desktop
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.optimize.dev
       nixosModules.services.ziwei-doushu
       inputs.macos-kvm-nix.nixosModules.default
     ]
     ++ nixosModules.services."ai-local".all;
-
-  optimize.brutal.target = "!cn";
 
   # 添加 Proxmark3 的 udev 规则（防止 ModemManager 占用并赋予 uaccess 权限）
   services.udev.extraRules = ''
@@ -59,6 +56,9 @@ in
   services.udev.packages = [ toppingUdevRules ];
 
   services.duet.enable = true;
+  programs.dde-file-manager.enable = false;
+  programs.solaar.enable = lib.mkForce false;
+  hardware.logitech.wireless.enable = lib.mkForce false;
   macos-kvm = {
     enable = true;
     autostart = false;
@@ -156,7 +156,6 @@ in
 
   # environment.isCN = true;
   environment.systemPackages = with pkgs; [
-    lenovo-legion
     efibootmgr
     bitwig
     proxmark3

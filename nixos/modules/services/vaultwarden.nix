@@ -35,7 +35,7 @@
     ADMIN_TOKEN=${config.sops.placeholder."vaultwarden/ADMIN_TOKEN"}
     SMTP_PASSWORD=${config.sops.placeholder."mail/services"}
   '';
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     vault = {
       rule = "Host(`vault.dora.im`) && PathPrefix(`/`)";
       target = "http://localhost:${toString config.ports.vaultwarden-http}";

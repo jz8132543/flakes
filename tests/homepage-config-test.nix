@@ -6,14 +6,12 @@ let
     let
       cfg = configurations.${name}.config;
       homepage = cfg.services.homepage-dashboard;
-      router = cfg.services.traefik.dynamicConfigOptions.http.routers.homepage;
-      dashboard = cfg.services.traefik.dynamicConfigOptions.http.routers.traefik-dashboard;
-      tcpConfig = cfg.services.traefik.dynamicConfigOptions.tcp or { };
+      router = cfg.services.haproxy.proxies.homepage;
       fixture =
         (configurations.${name}.extendModules {
           modules = [
             {
-              services.traefik.proxies = {
+              services.haproxy.proxies = {
                 homepage-test-app = {
                   rule = "Host(`test.${cfg.networking.domain}`)";
                   target = "http://127.0.0.1:12345";
@@ -63,7 +61,7 @@ let
       checkStrata =
         service: title: port:
         let
-          proxy = cfg.services.traefik.proxies.${service};
+          proxy = cfg.services.haproxy.proxies.${service};
         in
         proxy.middlewares == [ "auth" ]
         && proxy.homepage.category == "AI"
@@ -79,29 +77,30 @@ let
     assert homepage.allowedHosts != "*";
     assert router.rule == "Host(`${cfg.networking.fqdn}`)";
     assert router.entryPoints == [ "https" ];
-    assert router.tls.certResolver == "zerossl";
-    assert
-      cfg.services.traefik.staticConfigOptions.certificatesResolvers.zerossl.acme.dnsChallenge.provider
-      == "cloudflare";
+    assert cfg.security.acme.defaults.dnsProvider == "cloudflare";
     assert lib.elem "${cfg.networking.fqdn},127.0.0.1,::1" cfg.services.dnsmasq.settings.host-record;
-    assert ((tcpConfig.routers or { }) == { } -> !(cfg.services.traefik.dynamicConfigOptions ? tcp));
-    assert ((tcpConfig.routers or { }) != { } -> cfg.services.traefik.dynamicConfigOptions ? tcp);
+    assert lib.hasInfix "backend route_homepage" cfg.services.haproxy.config;
+    assert lib.hasInfix "default_backend ingress-tls-backend" cfg.services.haproxy.config;
     assert lib.elem cfg.networking.fqdn cfg.networking.hosts."::1";
-    assert router.priority < (dashboard.priority or builtins.stringLength dashboard.rule);
+    assert router.priority == 1;
     assert cfg.security.acme.certs.main.domain == "*.dora.im";
     assert (
-      !(cfg.services.traefik.proxies ? open-webui)
-      || cfg.services.traefik.proxies.open-webui.homepage.category == "AI"
+      name != "arx8"
+      || (
+        !cfg.services.open-webui.enable
+        && !(cfg.services.haproxy.proxies ? open-webui)
+        && !(cfg.services.haproxy.proxies ? ollama-frontend)
+      )
     );
     assert (
-      !(cfg.services.traefik.proxies ? mihomo-dashboard)
-      || cfg.services.traefik.proxies.mihomo-dashboard.homepage.category == "Network"
+      !(cfg.services.haproxy.proxies ? mihomo-dashboard)
+      || cfg.services.haproxy.proxies.mihomo-dashboard.homepage.category == "Network"
     );
-    assert cfg.services.traefik.proxies.mihomo-dashboard.target == "http://127.0.0.1:9090/ui/";
+    assert cfg.services.haproxy.proxies.mihomo-dashboard.target == "http://127.0.0.1:9090/ui/";
     assert
-      cfg.services.traefik.proxies.mihomo-dashboard.rule == "Host(`mihomo.${cfg.networking.domain}`)";
-    assert cfg.services.traefik.proxies.mihomo-dashboard.middlewares == [ "auth" ];
-    assert (!(cfg.services.traefik.proxies ? strata) || checkStrata "strata" "Strata" cfg.ports.strata);
+      cfg.services.haproxy.proxies.mihomo-dashboard.rule == "Host(`mihomo.${cfg.networking.domain}`)";
+    assert cfg.services.haproxy.proxies.mihomo-dashboard.middlewares == [ "auth" ];
+    assert (!(cfg.services.haproxy.proxies ? strata) || checkStrata "strata" "Strata" cfg.ports.strata);
     assert (
       name != "arx8"
       || checkStrata "strata-ultra" "Qwen4 Ultra" cfg.services.local-llm.settings.strataUltra.port
@@ -114,13 +113,6 @@ let
       name != "arx8"
       || (findCard "Paseo").href == "http://${cfg.networking.hostName}.ts:${toString cfg.ports.paseo}"
     );
-    assert (
-      !(cfg.services.traefik.proxies ? open-webui)
-      ||
-        (findCard "Open WebUI").href
-        == "http://${cfg.networking.hostName}.ts:${toString cfg.ports.open-webui}"
-    );
-    assert (name != "arx8" || cfg.services.open-webui.host == "0.0.0.0");
     assert (
       name != "arx8"
       ||
@@ -143,18 +135,11 @@ let
     }
   );
   keycloakConfig = configurations.fra0.config;
-  keycloakTraefik = keycloakConfig.services.traefik;
+  keycloakHaproxy = keycloakConfig.services.haproxy;
 in
-assert builtins.hasAttr "ldaps" keycloakTraefik.staticConfigOptions.entryPoints;
-assert
-  keycloakTraefik.staticConfigOptions.entryPoints.ldaps.address
-  == ":${toString keycloakConfig.ports.ldaps}";
-assert
-  keycloakTraefik.dynamicConfigOptions.tcp.routers.ldaps.rule
-  == "HostSNI(`ldap.${keycloakConfig.networking.domain}`)";
-assert keycloakTraefik.dynamicConfigOptions.tcp.routers.ldaps.tls.certResolver == "zerossl";
-assert
-  !builtins.hasAttr "ldaps" configurations.arx8.config.services.traefik.staticConfigOptions.entryPoints;
+assert keycloakHaproxy.tcpProxies.ldaps.entryPoints == [ "ldaps" ];
+assert keycloakHaproxy.tcpProxies.ldaps.target == "localhost:3389";
+assert keycloakHaproxy.tcpProxies.ldaps.tls;
 assert !(keycloakConfig.ports ? ldap);
 pkgs.runCommand "homepage-config-test" { result = builtins.toJSON results; } ''
   printf '%s\n' "$result" > "$out"

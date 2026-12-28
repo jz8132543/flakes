@@ -16,7 +16,7 @@
       federation.enabled = true;
     };
   };
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     lemmy-ui = {
       rule = "Host(`lemmy.${config.networking.domain}`)";
       target = "http://localhost:${toString config.services.lemmy.ui.port}";

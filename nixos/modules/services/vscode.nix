@@ -241,7 +241,7 @@ in
     '';
   };
 
-  services.traefik.proxies.code = {
+  services.haproxy.proxies.code = {
     rule = "Host(`code.${config.networking.domain}`)";
     target = "http://localhost:${vscodeWebPort}";
     middlewares = [ "auth" ];

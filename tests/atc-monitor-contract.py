@@ -127,19 +127,30 @@ class MonitorContract(unittest.TestCase):
         self.assertNotIn("|| true", snapshot["script"])
 
     def test_edge_stats_route_precedes_redirect_and_rejects_forged_proxy_peer(self):
-        proxy = evaluate("services.traefik", "t: { inherit (t.staticConfigOptions) entryPoints; "
-                         "inherit (t.dynamicConfigOptions.http) routers services middlewares; }", host="sjc0")
-        self.assertLess(proxy["entryPoints"]["http"]["http"]["redirections"]["entryPoint"]["priority"],
-                        proxy["routers"]["atc-edge-astats"]["priority"])
-        for name in ("http", "https"):
-            self.assertIs(proxy["entryPoints"][name]["proxyProtocol"]["insecure"], False)
-            self.assertEqual(proxy["entryPoints"][name]["proxyProtocol"]["trustedIPs"],
-                             ["127.0.0.1/32", "::1/128"])
-        service = proxy["services"]["atc-edge"]["loadBalancer"]
-        self.assertEqual(service["servers"], [{"url": "http://127.0.0.1:8089"}])
-        self.assertEqual(service["healthCheck"]["port"], 9130)
-        self.assertEqual(service["healthCheck"]["path"], "/healthz")
-        self.assertNotIn("ipStrategy", proxy["middlewares"]["atc-edge-stats-allow"]["ipAllowList"])
+        proxy = evaluate(
+            "services.haproxy",
+            "t: { inherit (t.proxies) atc-edge-astats atc-edge-http atc-edge; "
+            "inherit (t.middlewares) atc-edge-stats-allow atc-edge-https-redirect; "
+            "inherit (t.frontends) ingress-http; config = t.config; }",
+            host="sjc0",
+        )
+        self.assertEqual(proxy["atc-edge-astats"]["entryPoints"], ["http", "https"])
+        self.assertEqual(proxy["atc-edge-astats"]["middlewares"], ["atc-edge-stats-allow"])
+        allow = proxy["atc-edge-stats-allow"]["allowCIDRs"]
+        self.assertIn("127.0.0.0/8", allow)
+        self.assertIn("::1/128", allow)
+        self.assertIn("94.249.174.75/32", allow)
+        self.assertEqual(proxy["atc-edge-https-redirect"]["redirectTo"], "https://%[req.hdr(host)]")
+        self.assertEqual(proxy["atc-edge"]["target"], "http://127.0.0.1:8089")
+        self.assertEqual(proxy["atc-edge"]["healthCheck"]["port"], 9130)
+        self.assertEqual(proxy["atc-edge"]["healthCheck"]["path"], "/healthz")
+        self.assertIn("acl route_atc_edge_astats_atc_edge_stats_allow_source_allowed src '127.0.0.0/8'", proxy["config"])
+        self.assertIn("acl route_atc_edge_astats_atc_edge_stats_allow_source_allowed src '94.249.174.75/32'", proxy["config"])
+        self.assertIn("http-request deny if { var(txn.route_atc_edge_astats) -m bool } !route_atc_edge_astats_atc_edge_stats_allow_source_allowed", proxy["config"])
+        stats_rule = "var(txn.route_atc_edge_astats)"
+        redirect_rule = "var(txn.route_atc_edge_http)"
+        self.assertLess(proxy["ingress-http"].index(stats_rule), proxy["ingress-http"].index(redirect_rule))
+        self.assertIn("src", proxy["ingress-http"])
 
     def test_profile_interval_mapping_and_shared_row_safety(self):
         expected = {

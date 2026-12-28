@@ -34,7 +34,7 @@
       keycloakReconcile = fra0.systemd.services.keycloak-ldap-reconcile.script;
     in
     assert !(fra0.systemd.services ? memos);
-    assert !(fra0.services.traefik.proxies ? memos);
+    assert !(fra0.services.haproxy.proxies ? memos);
     assert !(fra0.ports ? memos);
     assert !(fra0.sops.secrets ? "memos/oidc_client_secret");
     assert !(lib.any (client: client.clientId == "memos") realm.clients);
@@ -279,6 +279,7 @@
     assert lib.hasInfix "koofr-mount" coreServiceAlert.expr;
     assert lib.hasInfix "alist" coreServiceAlert.expr;
     assert lib.hasInfix "rustic-backups" coreServiceAlert.expr;
+    assert lib.hasInfix "\\\\.service" coreServiceAlert.expr;
     assert fra0.services.prometheus.alertmanager.configuration.route.repeat_interval == "24h";
     assert !(builtins.head telegram.telegram_configs).send_resolved;
     assert machineRow.repeat == "host";
@@ -313,6 +314,10 @@
     assert lib.any (script: lib.hasInfix "vertex-sync-upload-first-rule" (toString script)) preStart;
     assert lib.hasInfix ".minFreeSpace = \"50\"" syncRule;
     assert lib.hasInfix ".minFreeSpaceUnit = \"GiB\"" syncRule;
+    assert lib.hasInfix ".clientUrl = $clientUrl" syncRule;
+    assert lib.hasInfix "http://127.0.0.1:${toString fra0.ports.qbittorrent}" syncRule;
+    assert lib.hasInfix ".cron = \"*/15 * * * * *\"" syncRule;
+    assert lib.elem (builtins.elemAt preStart 1) vertexService.restartTriggers;
     assert qb.serverConfig.BitTorrent.Session.DHTEnabled == false;
     assert qb.serverConfig.BitTorrent.Session.PeXEnabled == false;
     assert qb.serverConfig.BitTorrent.Session.LSDEnabled == false;

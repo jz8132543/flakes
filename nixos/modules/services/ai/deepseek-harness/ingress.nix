@@ -188,34 +188,31 @@ in
         );
       };
     };
-    services.traefik.proxies.dsh = {
+    services.haproxy.proxies.dsh = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString ports.dsh-oauth}";
       entryPoints = [ "https" ];
       middlewares = [ "dsh-headers" ];
     };
-    services.traefik.dynamicConfigOptions.http = {
-      middlewares.dsh-headers.headers = {
-        customRequestHeaders = {
-          X-Dsh-Proxy-Auth = "";
-          Authorization = "";
-          X-Forwarded-Host = cfg.domain;
-          X-Forwarded-Proto = "https";
-          X-Auth-Request-Redirect = "";
-        };
-        customResponseHeaders.Cache-Control = "no-store";
-        referrerPolicy = "no-referrer";
-        contentTypeNosniff = true;
+    services.haproxy.middlewares.dsh-headers = {
+      removeRequestHeaders = [
+        "X-Dsh-Proxy-Auth"
+        "Authorization"
+        "X-Auth-Request-Redirect"
+      ];
+      requestHeaders = {
+        X-Forwarded-Host = cfg.domain;
+        X-Forwarded-Proto = "https";
       };
-      services.dsh.loadBalancer = {
-        serversTransport = "dsh-stream";
-        responseForwarding.flushInterval = "1ms";
-      };
-      serversTransports.dsh-stream.forwardingTimeouts = {
-        dialTimeout = "10s";
-        responseHeaderTimeout = "1h";
-        idleConnTimeout = "1h";
+      responseHeaders = {
+        Cache-Control = "no-store";
+        Referrer-Policy = "no-referrer";
+        X-Content-Type-Options = "nosniff";
       };
     };
+    services.haproxy.backends.route_dsh = lib.mkAfter ''
+      timeout server 1h
+      option http-keep-alive
+    '';
   };
 }

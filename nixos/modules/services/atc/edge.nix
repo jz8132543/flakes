@@ -364,7 +364,7 @@ in
       # Persistent recovery owns the budget; manual Nix activations must not consume it.
       startLimitIntervalSec = 0;
       startLimitBurst = 0;
-      # No direct ATS/stats ingress can bypass Traefik's RemoteAddr allowlist.
+      # No direct ATS/stats ingress can bypass HAProxy's peer-IP allowlist.
       environment.PROXY_LOCAL_INCOMING_IP_TO_BIND = "127.0.0.1";
       serviceConfig = {
         # One recovery owner; automatic Restart must not fight cooldown stop.
@@ -648,100 +648,53 @@ in
       };
     };
 
-    # 4. 边缘节点接入层：由 Traefik 统筹外部 TLS 终结并转发至本机 ATS 高速缓存
-    # 80 端口仅做 HTTP→HTTPS 重定向，不反代任何业务流量；
-    # 443 端口终结 TLS 后转发至 ATS，所有回源规则由 t3c 动态下发。
-    services.traefik = {
-      enable = mkDefault true;
-      staticConfigOptions.entryPoints = {
-        http = {
-          # Traefik's default redirect priority is higher than every user router.
-          http.redirections.entryPoint.priority = 1;
-          proxyProtocol = {
-            insecure = mkForce false;
-            # Traefik rejects an enabled PROXY listener without trusted IPs.
-            trustedIPs = mkForce [
-              "127.0.0.1/32"
-              "::1/128"
-            ];
-          };
-        };
-        https.proxyProtocol = {
-          insecure = mkForce false;
-          trustedIPs = mkForce [
-            "127.0.0.1/32"
-            "::1/128"
-          ];
-        };
+    # HAProxy terminates public TLS and forwards CDN traffic to local ATS.
+    services.haproxy.proxies = {
+      atc-edge-astats = {
+        rule = "Path(`/_astats`) || Path(`/healthz`)";
+        target = "http://127.0.0.1:9130";
+        middlewares = [ "atc-edge-stats-allow" ];
+        entryPoints = [
+          "http"
+          "https"
+        ];
+        priority = 1000;
       };
-      dynamicConfigOptions = {
-        http = {
-          middlewares = {
-            atc-edge-stats-allow = {
-              # An unset ipStrategy uses the peer RemoteAddr, never X-Forwarded-For.
-              ipAllowList.sourceRange = [
-                "127.0.0.0/8"
-                "::1/128"
-              ]
-              ++ concatMap (
-                c:
-                optional ((c.ipv4 or null) != null) "${c.ipv4}/32"
-                ++ optional ((c.ipv6 or null) != null) "${c.ipv6}/128"
-              ) controlNodes;
-            };
-            atc-edge-https-redirect = {
-              redirectScheme = {
-                scheme = "https";
-                permanent = true;
-              };
-            };
-          };
-          routers = {
-            atc-edge-astats = {
-              rule = "Path(`/_astats`) || Path(`/healthz`)";
-              service = "atc-edge-health";
-              middlewares = [ "atc-edge-stats-allow" ];
-              entryPoints = [
-                "http"
-                "https"
-              ];
-              priority = 1000;
-            };
-            atc-edge-http = {
-              rule = concatMapStringsSep " || " (
-                s: "Host(`${s}.${config.networking.domain}`) || Host(`${s}.cdn.${config.networking.domain}`)"
-              ) (attrNames (cdnData.services or { }));
-              entryPoints = [ "http" ];
-              middlewares = [ "atc-edge-https-redirect" ];
-              priority = 100;
-            };
-          };
-          services = {
-            atc-edge-health.loadBalancer.servers = [ { url = "http://127.0.0.1:9130"; } ];
-            atc-edge = {
-              loadBalancer = {
-                servers = mkForce [ { url = "http://127.0.0.1:8089"; } ];
-                # Override only the probe port: no traffic to a dead worker listener,
-                # and no router recursion through the public /healthz endpoint.
-                healthCheck = {
-                  port = 9130;
-                  path = "/healthz";
-                  interval = "5s";
-                  timeout = "2s";
-                };
-              };
-            };
-          };
-        };
+      atc-edge-http = lib.mkIf ((cdnData.services or { }) != { }) {
+        rule = concatMapStringsSep " || " (
+          s: "Host(`${s}.${config.networking.domain}`) || Host(`${s}.cdn.${config.networking.domain}`)"
+        ) (attrNames (cdnData.services or { }));
+        target = null;
+        service = "noop@internal";
+        middlewares = [ "atc-edge-https-redirect" ];
+        entryPoints = [ "http" ];
+        priority = 100;
       };
-      proxies.atc-edge = {
+      atc-edge = lib.mkIf ((cdnData.services or { }) != { }) {
         rule = concatMapStringsSep " || " (
           s: "Host(`${s}.${config.networking.domain}`) || Host(`${s}.cdn.${config.networking.domain}`)"
         ) (attrNames (cdnData.services or { }));
         target = "http://127.0.0.1:8089";
         entryPoints = [ "https" ];
+        healthCheck = {
+          port = 9130;
+          path = "/healthz";
+          interval = "5s";
+        };
         priority = 100;
       };
+    };
+    services.haproxy.middlewares = {
+      atc-edge-stats-allow.allowCIDRs = [
+        "127.0.0.0/8"
+        "::1/128"
+      ]
+      ++ concatMap (
+        c:
+        optional ((c.ipv4 or null) != null) "${c.ipv4}/32"
+        ++ optional ((c.ipv6 or null) != null) "${c.ipv6}/128"
+      ) controlNodes;
+      atc-edge-https-redirect.redirectTo = "https://%[req.hdr(host)]";
     };
 
     networking.firewall.allowedTCPPorts = mkDefault [

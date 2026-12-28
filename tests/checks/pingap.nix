@@ -7,15 +7,11 @@
 let
   pkgs = fra0Pkgs;
   cdn = import ../../nixos/modules/services/pingap/settings.nix { inherit lib; };
-  pingapRecipient = lib.concatStrings (lib.replicate 62 "a");
-  sopsRules =
-    (import ../../nixago/sops-yaml.nix {
-      inherit lib;
-      pingapSharedRecipient = pingapRecipient;
-    }).creation_rules;
   defaultSopsRules = (import ../../nixago/sops-yaml.nix { inherit lib; }).creation_rules;
+  sopsRules = defaultSopsRules;
   namespaceFiles = [
     "alist"
+    "cdn"
     "cortendesk"
     "dkim"
     "dsh"
@@ -41,11 +37,12 @@ let
     (hosts.${cdn.control}.extendModules {
       modules = [
         {
-          disabledModules = map (file: ../../nixos/modules/services/atc/${file}.nix) [
-            "edge"
-            "roles"
-            "ops"
-            "monitor"
+          disabledModules = [
+            ../../nixos/modules/services/cdn/control.nix
+            ../../nixos/modules/services/atc/edge.nix
+            ../../nixos/modules/services/atc/roles.nix
+            ../../nixos/modules/services/atc/ops.nix
+            ../../nixos/modules/services/atc/monitor.nix
           ];
         }
         ../../nixos/modules/services/pingap/control.nix
@@ -56,26 +53,22 @@ let
   host = "${cdn.probe.service}.${domain}";
   settings = (pkgs.formats.toml { }).generate "pingap-test-settings.toml" (cdn.settings domain ports);
   api = "127.0.0.1:${toString ports.etcd-client}";
-  gateway = "127.0.0.1:${toString ports.pingap-config}";
+  gateway = "127.0.0.1:${toString ports.cdn-config}";
   admin = control.systemd.services.pingap-admin;
-  inherit (edges.sjc0.services.traefik.dynamicConfigOptions) tcp;
+  tcpProxies = edges.sjc0.services.haproxy.tcpProxies;
   route = {
-    tcp.routers = { inherit (tcp.routers) pingap-cdn; };
-    tcp.services = { inherit (tcp.services) pingap-cdn; };
+    inherit (tcpProxies) pingap-cdn;
   };
   edgeContract =
     name:
     let
       c = edges.${name};
       original = hosts.${name}.config;
-      active = lib.elem name cdn.prepared;
-      shared = lib.elem name [
-        "hkg0"
-        "sjc0"
-      ];
-      inherit (c.services) traefik;
+      active = false;
+      inherit (cdn.edges.${name}) shared;
+      inherit (c.services) haproxy;
       unit = c.systemd.services.pingap;
-      routers = traefik.dynamicConfigOptions.tcp.routers or { };
+      routers = haproxy.tcpProxies;
     in
     (original.systemd.services ? pingap) == active
     && (original.sops.secrets ? "pingap/etcd_client_key") == active
@@ -83,28 +76,25 @@ let
       "etcd_client_cert"
       "etcd_client_key"
     ]
-    && (active || original.services.traefik.enable == (name != "sjc1"))
+    && original.services.haproxy.enable
     && unit.enable
     && c.systemd.services.shoes.enable
     && lib.elem 8555 c.networking.firewall.allowedTCPPorts
     && lib.elem 8555 c.networking.firewall.allowedUDPPorts
     && !(routers ? xray)
-    && !(traefik.dynamicConfigOptions ? tcp.services.xray)
+    && !(haproxy.tcpProxies ? xray)
     && (routers ? pingap-cdn) == shared
-    && traefik.enable == shared
-    && c.services.nginx.enable == shared
+    && haproxy.enable
     && unit.serviceConfig.AmbientCapabilities == lib.optional (!shared) "CAP_NET_BIND_SERVICE"
     && unit.environment.PINGAP_EDGE_ADDR == (if shared then "127.0.0.1:19443" else "[::]:443")
     && (
       !shared
       || (
-        routers.pingap-cdn.tls.passthrough
-        && traefik.proxies ? talk-edge-signaling
-        && !traefik.staticConfigOptions.entryPoints.https.proxyProtocol.insecure
-        && !traefik.staticConfigOptions.entryPoints.https.forwardedHeaders.insecure
+        routers.pingap-cdn.passthrough && lib.hasInfix "backend tcp_pingap_cdn" c.services.haproxy.config
       )
     )
-    && (name != "sjc0" || traefik.proxies ? derp);
+    && (name != "hkg0" && name != "sjc0" || haproxy.proxies ? talk-edge-signaling)
+    && (name != "sjc0" || haproxy.proxies ? derp);
 in
 {
   pingap-roles =
@@ -131,19 +121,8 @@ in
       in
       control.sops-file.namespace "matrix"
       == (if builtins.pathExists matrixFile then matrixFile else control.sops-file.get "common.yaml");
-    assert
-      let
-        rule = lib.findFirst (entry: entry.path_regex == "^secrets/pingap\\.yaml$") null sopsRules;
-      in
-      rule != null
-      &&
-        rule.key_groups == [
-          {
-            pgp = [ ];
-            age = [ pingapRecipient ];
-          }
-        ];
-    assert !(lib.any (rule: rule.path_regex == "^secrets/pingap\\.yaml$") defaultSopsRules);
+    assert lib.any (rule: rule.path_regex == "^secrets/cdn\\.yaml$") sopsRules;
+    assert !(lib.any (rule: rule.path_regex == "^secrets/pingap\\.yaml$") sopsRules);
     assert lib.all (
       name: lib.any (rule: rule.path_regex == "^secrets/${name}\\.yaml$") sopsRules
     ) namespaceFiles;
@@ -154,8 +133,8 @@ in
         ports.etcd-client
         ports.etcd-peer
         ports.pingap-admin
-        ports.pingap-config
-      ] control.networking.firewall.allowedTCPPorts == [ ports.pingap-config ];
+        ports.cdn-config
+      ] control.networking.firewall.allowedTCPPorts == [ ports.cdn-config ];
     pkgs.runCommand "pingap-roles" { } ''touch "$out"'';
 
   pingap-integration =
@@ -166,7 +145,7 @@ in
           openssl
           etcd
           nginx
-          traefik
+          haproxy
           pkgs.pingap
           coreutils
         ];

@@ -21,7 +21,7 @@
     relayHttpsPort = lib.mkOption {
       type = lib.types.port;
       default = 50569;
-      description = "cu's provider-mapped Traefik HTTPS port advertised to the browser client.";
+      description = "cu's provider-mapped HAProxy HTTPS port advertised to browser clients.";
     };
     iceServers = lib.mkOption {
       type = lib.types.nonEmptyListOf (lib.types.strMatching "stun:[A-Za-z0-9.-]+:[0-9]+");

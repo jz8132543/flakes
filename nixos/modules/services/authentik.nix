@@ -50,42 +50,4 @@
   #   "authentik/EMAIL_PASSWORD" = { };
   #   "authentik/SECRET_KEY" = { };
   # };
-  # services.traefik.dynamicConfigOptions.http = {
-  #   routers = {
-  #     authentik = {
-  #       # rule = "Host(`sso.${config.networking.domain}`) && PathPrefix(`/outpost.goauthentik.io/`)";
-  #       rule = "Host(`sso.${config.networking.domain}`)";
-  #       entryPoints = [ "https" ];
-  #       service = "authentik";
-  #     };
-  #   };
-  #   services = {
-  #     authentik.loadBalancer = {
-  #       passHostHeader = true;
-  #       servers = [ { url = "http://localhost:9000"; } ];
-  #     };
-  #   };
-  #   middlewares = {
-  #     authentik = {
-  #       forwardAuth = {
-  #         tls.insecureSkipVerify = true;
-  #         address = "https://localhost:9443/outpost.goauthentik.io/auth/traefik";
-  #         trustForwardHeader = true;
-  #         authResponseHeaders = [
-  #           "X-authentik-username"
-  #           "X-authentik-groups"
-  #           "X-authentik-email"
-  #           "X-authentik-name"
-  #           "X-authentik-uid"
-  #           "X-authentik-jwt"
-  #           "X-authentik-meta-jwks"
-  #           "X-authentik-meta-outpost"
-  #           "X-authentik-meta-provider"
-  #           "X-authentik-meta-app"
-  #           "X-authentik-meta-version"
-  #         ];
-  #       };
-  #     };
-  #   };
-  # };
 }

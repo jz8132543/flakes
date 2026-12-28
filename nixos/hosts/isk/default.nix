@@ -12,7 +12,7 @@
       ./hardware-configuration.nix
       ./_steam
       nixosModules.services.ddns
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.optimize.dev
       # nixosModules.services.postgres
       nixosModules.services.derp

@@ -1,6 +1,5 @@
 {
   lib,
-  pingapSharedRecipient ? null,
 }:
 let
   main = "23232A6D050ACE46DF02D72B84A772A8519FC163";
@@ -47,6 +46,7 @@ let
   allHostKeys = lib.mapAttrsToList (_: cfg: cfg.key) hosts;
   namespaceFiles = [
     "alist"
+    "cdn"
     "cortendesk"
     "dkim"
     "dsh"
@@ -67,16 +67,6 @@ let
       {
         pgp = [ main ];
         age = yubikeyKeys ++ allHostKeys ++ [ github ];
-      }
-    ];
-  };
-
-  mkPingapCreationRule = {
-    path_regex = "^secrets/pingap\\.yaml$";
-    key_groups = [
-      {
-        pgp = [ ];
-        age = [ pingapSharedRecipient ];
       }
     ];
   };
@@ -169,9 +159,6 @@ in
       ];
     }
   ]
-  # Do not silently authorize every host while the shared Pingap identity has
-  # not been bootstrapped. The bootstrap procedure pins this explicitly.
-  ++ lib.optional (pingapSharedRecipient != null) mkPingapCreationRule
   ++ map (name: mkSharedCreationRule "^secrets/${name}\\.yaml$") namespaceFiles
   ++ lib.mapAttrsToList (host: cfg: mkHostCreationRule host cfg.key) hosts;
 }

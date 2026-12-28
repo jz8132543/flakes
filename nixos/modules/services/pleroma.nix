@@ -154,7 +154,7 @@ in
     # in "${preScript}/bin/pleromaStartPre";
   };
 
-  services.traefik.proxies.pleroma = {
+  services.haproxy.proxies.pleroma = {
     rule = "Host(`zone.dora.im`)";
     target = "http://localhost:4000";
   };

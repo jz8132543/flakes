@@ -138,7 +138,7 @@ in
       };
     };
   };
-  services.traefik.proxies.opencloud = {
+  services.haproxy.proxies.opencloud = {
     rule = "Host(`cloud.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.opencloud}";
   };

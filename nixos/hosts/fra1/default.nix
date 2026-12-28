@@ -15,9 +15,11 @@
       nixosModules.users.tippy-server
       nixosModules.optimize.infini
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
         core = "shoes";
         realityServerNames = [
           "speedtest.dora.im"
@@ -27,7 +29,6 @@
       nixosModules.services.haproxy-proxy.relay
     ];
 
-  optimize.brutal.enable = false;
   cloud.btrfsCompression = "no";
 
   # The fra1 system closure exceeds the shared 6 GiB image default.

@@ -1,7 +1,4 @@
-{ config, lib, ... }:
-let
-  cfg = config.environment;
-in
+{ lib, ... }:
 {
   options.environment = {
     isNAT = lib.mkEnableOption "NAT mode";
@@ -17,15 +14,4 @@ in
     };
   };
 
-  config.services.traefik.staticConfigOptions.entryPoints = lib.optionalAttrs cfg.isNAT {
-    https-alt = {
-      address = lib.mkForce ":${toString cfg.altHTTPS}";
-      inherit (config.services.traefik.staticConfigOptions.entryPoints.https)
-        forwardedHeaders
-        proxyProtocol
-        transport
-        http
-        ;
-    };
-  };
 }

@@ -31,7 +31,7 @@ import time
 import unittest
 from unittest import mock
 
-from dnslib import DNSRecord, EDNS0, QTYPE, RCODE
+from dnslib import DNSRecord, EDNS0, EDNSOption, QTYPE, RCODE
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +54,30 @@ CONFIG = {
         "other": {"ipv4": "192.0.2.2", "ipv6": None},
     },
     "services": {"code": "control", "chat": "control", "office": "other", "unknown": "missing"},
+    "apex_origin": "control", "origin_bypass_services": ["chat"],
+}
+
+HAPROXY_CONFIG = {
+    "zone": "cdn.example.test", "nameservers": ["control.example.test"],
+    "admin": "admin.example.test", "ttl": 30, "max_age": 40,
+    "haproxy": True, "state_file": "/missing/atc-state.json",
+    "route_domain": "example.test",
+    "route_hosts": {"code": "code.example.test", "chat": "chat.example.test"},
+    "known_nodes": ["west", "east"],
+    "probe": {"host": "m.example.test", "path": "/_cdn_healthz", "port": 443},
+    "quality": {"cidrs": {
+        "ct": ["198.51.0.0/16", "198.51.100.0/24"],
+        "cu": ["203.0.113.0/24"], "cm": [],
+    }},
+    "edges": [
+        {"name": "west", "ipv4": "192.0.2.5", "ipv6": "2001:db8::5", "weight": 1},
+        {"name": "east", "ipv4": "192.0.2.8", "ipv6": None, "weight": 3},
+    ],
+    "origins": {
+        "control": {"ipv4": "192.0.2.1", "ipv6": "2001:db8::1"},
+        "other": {"ipv4": "192.0.2.2", "ipv6": None},
+    },
+    "services": {"code": "control", "chat": "control", "office": "other"},
     "apex_origin": "control", "origin_bypass_services": ["chat"],
 }
 
@@ -82,6 +106,28 @@ def fixtures(clock):
         "close_wait": 0, "listener_queue": 0, "listener_capacity": 512,
     }} for name in ("small", "large")}
     return monitor, metrics
+
+
+def successful_probes(config=HAPROXY_CONFIG, latency=0.05):
+    return {
+        (edge["name"], family): {
+            "address": edge[family], "tcp_rtt": latency / 2, "ttfb": latency / 2,
+            "status": 200, "body_ok": True,
+        }
+        for edge in config["edges"] for family in ("ipv4", "ipv6") if edge.get(family)
+    }
+
+
+def active_state(config=HAPROXY_CONFIG, **changes):
+    state = {
+        "updated_at": Clock().now,
+        "nodes": {edge["name"]: "active" for edge in config["edges"]},
+        "force_origin": False,
+        "load": {},
+        "routes": ["code.example.test"],
+    }
+    state.update(changes)
+    return state
 
 
 class SteeringTests(unittest.TestCase):
@@ -652,6 +698,14 @@ class SteeringTests(unittest.TestCase):
                         self.assertEqual(Counter(self.addresses(reply)), {"192.0.2.5": 5, "192.0.2.8": 8})
                         addresses.update(self.addresses(reply))
                 self.assertEqual(addresses, {"192.0.2.5", "192.0.2.8"})
+                ecs = DNSRecord.question("code.cdn.example.test")
+                ecs_data = struct.pack("!HBB", 1, 24, 0) + bytes((198, 51, 100))
+                ecs.add_ar(EDNS0(udp_len=1232, opts=[EDNSOption(8, ecs_data)]))
+                ecs_reply = DNSRecord.parse(ecs.send("127.0.0.1", public_port, timeout=2))
+                response_options = [option for rr in ecs_reply.ar if rr.rtype == QTYPE.OPT for option in rr.rdata]
+                self.assertEqual(len(response_options), 1)
+                self.assertEqual(response_options[0].code, 8)
+                self.assertEqual(response_options[0].data, struct.pack("!HBB", 1, 24, 0) + bytes((198, 51, 100)))
                 monitor, metrics = fixtures(self.clock)
                 for cache in monitor["caches"].values():
                     cache["isAvailable"] = False
@@ -667,9 +721,240 @@ class SteeringTests(unittest.TestCase):
             if process is not None:
                 process.terminate()
                 process.communicate(timeout=5)
-            for server in listeners:
-                server.shutdown()
-                server.server_close()
+                for server in listeners:
+                    server.shutdown()
+                    server.server_close()
+
+
+class HaproxySteeringTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.config = copy.deepcopy(HAPROXY_CONFIG)
+        self.scheduler = steering.Scheduler(
+            self.config, random.Random(17), wall=lambda: self.clock.now,
+            monotonic=lambda: self.clock.tick,
+        )
+        self.scheduler.set_state(active_state(self.config))
+        self.authority = steering.Authority(self.scheduler)
+
+    def probes(self, latency=0.05):
+        return successful_probes(self.config, latency)
+
+    def update(self, probes=None):
+        self.scheduler.update(None, {}, probes=self.probes() if probes is None else probes)
+
+    def prime(self):
+        for _ in range(3):
+            self.update()
+            self.clock.advance()
+
+    @staticmethod
+    def addresses(reply):
+        return [str(rr.rdata) for rr in reply.rr if rr.rtype in (QTYPE.A, QTYPE.AAAA)]
+
+    def test_single_weighted_random_answer_is_within_five_percent(self):
+        self.prime()
+        count = Counter()
+        for _ in range(3000):
+            reply = self.authority.resolve(DNSRecord.question("code.cdn.example.test"))[0]
+            answer = self.addresses(reply)
+            self.assertEqual(len(answer), 1)
+            count[answer[0]] += 1
+        self.assertLess(abs(count["192.0.2.8"] / 3000 - 0.75), 0.05)
+
+    def test_family_health_breaker_recovery_and_sixty_second_ramp(self):
+        self.prime()
+        initial = self.scheduler.status()["nodes"]["west"]["ipv4"]["weight"]
+        self.assertAlmostEqual(initial, 0.2)
+        self.assertEqual(len(self.scheduler.choose("ipv6")), 1)
+        self.assertEqual(self.scheduler.choose("ipv6", "east"), [])
+
+        self.clock.advance(60)
+        self.update()
+        self.assertAlmostEqual(self.scheduler.status()["nodes"]["west"]["ipv4"]["weight"], 1.0)
+        self.clock.advance()
+        self.update({})
+        self.assertGreater(self.scheduler.status()["nodes"]["west"]["ipv4"]["weight"], 0)
+        self.clock.advance()
+        self.update({})
+        self.assertEqual(self.scheduler.choose("ipv4", "west"), [])
+
+        for _ in range(2):
+            self.clock.advance()
+            self.update()
+            self.assertEqual(self.scheduler.choose("ipv4", "west"), [])
+        self.clock.advance()
+        self.update()
+        status = self.scheduler.status()["nodes"]["west"]["ipv4"]
+        self.assertAlmostEqual(status["weight"], 0.2)
+        self.assertEqual(status["failures"], 0)
+        self.assertGreater(status["availability_5m"], 0)
+        self.assertEqual(status["availability_5m"], status["availability_30m"])
+
+    def test_latency_ewma_jitter_and_ten_percent_hysteresis(self):
+        for _ in range(3):
+            self.update(self.probes(0.2))
+            self.clock.advance()
+        state = self.scheduler.status()["nodes"]["west"]["ipv4"]
+        self.assertAlmostEqual(state["score"], 0.75)
+        self.update(self.probes(0.21))
+        state = self.scheduler.status()["nodes"]["west"]["ipv4"]
+        self.assertAlmostEqual(state["score"], 0.75)
+        self.assertAlmostEqual(state["ewma_latency"], 0.2025)
+        self.clock.advance()
+        self.update(self.probes(0.4))
+        state = self.scheduler.status()["nodes"]["west"]["ipv4"]
+        self.assertLess(state["score"], 0.75)
+        self.assertGreater(state["jitter_p95"], 0)
+
+    def test_probe_uses_pinned_family_address_real_sni_and_health_json(self):
+        class ProbeSocket:
+            def __init__(self, response):
+                self.response = response
+                self.connected = None
+                self.request = b""
+
+            def settimeout(self, _):
+                pass
+
+            def connect(self, peer):
+                self.connected = peer
+
+            def sendall(self, request):
+                self.request += request
+
+            def makefile(self, _):
+                return io.BytesIO(self.response)
+
+            def shutdown(self, _):
+                pass
+
+            def close(self):
+                pass
+
+        class ProbeContext:
+            def wrap_socket(self, sock, server_hostname):
+                self.server_hostname = server_hostname
+                return sock
+
+        body = b'{"status":"ok"}'
+        response = (b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode()
+                    + b"\r\nConnection: close\r\n\r\n" + body)
+        sock = ProbeSocket(response)
+        context = ProbeContext()
+        with mock.patch.object(steering.socket, "socket", return_value=sock) as create:
+            result = steering.probe_haproxy("192.0.2.5", "ipv4", self.config["probe"], context,
+                                            time.monotonic() + 2, 1)
+        self.assertEqual(create.call_args.args[0], socket.AF_INET)
+        self.assertEqual(sock.connected, ("192.0.2.5", 443))
+        self.assertEqual(context.server_hostname, "m.example.test")
+        self.assertIn(b"GET /_cdn_healthz HTTP/1.1", sock.request)
+        self.assertEqual(result["status"], 200)
+        self.assertTrue(result["body_ok"])
+        self.assertGreaterEqual(result["tcp_rtt"], 0)
+        self.assertGreaterEqual(result["ttfb"], 0)
+
+        ipv6_sock = ProbeSocket(response)
+        with mock.patch.object(steering.socket, "socket", return_value=ipv6_sock) as create:
+            steering.probe_haproxy("2001:db8::5", "ipv6", self.config["probe"], context,
+                                   time.monotonic() + 2, 1)
+        self.assertEqual(create.call_args.args[0], socket.AF_INET6)
+        self.assertEqual(ipv6_sock.connected, ("2001:db8::5", 443, 0, 0))
+
+    def test_drain_load_force_origin_and_missing_state_fail_closed(self):
+        self.prime()
+        drained = active_state(self.config, nodes={"west": "drain", "east": "active"})
+        self.assertTrue(self.scheduler.set_state(drained))
+        self.assertEqual(self.scheduler.choose("ipv4", "west"), [])
+        self.assertEqual(self.scheduler.choose("ipv4", "east"), ["192.0.2.8"])
+
+        loaded = active_state(self.config, load={"east": {"connections": 0.9, "errors": 0.03}})
+        self.assertTrue(self.scheduler.set_state(loaded))
+        self.assertLess(self.scheduler._load_penalty("east", self.scheduler.state), 1)
+        self.assertEqual(self.scheduler._load_penalty("west", self.scheduler.state), 1)
+
+        self.assertTrue(self.scheduler.set_state(active_state(self.config, routes=[])))
+        self.assertEqual(self.addresses(self.authority.resolve(
+            DNSRecord.question("code.cdn.example.test"))[0]), ["192.0.2.1"])
+        self.assertTrue(self.scheduler.set_state(active_state(self.config, force_origin=True)))
+        self.assertEqual(self.addresses(self.authority.resolve(
+            DNSRecord.question("code.cdn.example.test"))[0]), ["192.0.2.1"])
+        self.assertFalse(self.scheduler.set_state(None))
+        self.assertFalse(self.scheduler.route_active("code"))
+        self.assertEqual(self.addresses(self.authority.resolve(
+            DNSRecord.question("code.cdn.example.test"))[0]), ["192.0.2.1"])
+        self.assertFalse(
+            self.scheduler.set_state(active_state(self.config, updated_at=self.clock.now - 91))
+        )
+
+    def test_quality_is_region_specific_and_stale_data_is_neutral(self):
+        self.prime()
+        self.scheduler.set_quality({("west", "ipv4", "ct"): 0.05, ("east", "ipv4", "ct"): 1.0})
+        regional = Counter(self.scheduler.choose("ipv4", region="ct")[0] for _ in range(1200))
+        self.assertLess(regional["192.0.2.5"] / 1200, 0.1)
+        neutral = Counter(self.scheduler.choose("ipv4")[0] for _ in range(2400))
+        self.assertLess(abs(neutral["192.0.2.5"] / 2400 - 0.25), 0.05)
+        self.scheduler.fail_quality()
+        self.assertTrue(self.scheduler.status()["quality"]["stale"])
+        stale = Counter(self.scheduler.choose("ipv4", region="ct")[0] for _ in range(2400))
+        self.assertLess(abs(stale["192.0.2.5"] / 2400 - 0.25), 0.05)
+
+    def test_ecs_longest_cidr_scope_echo_and_no_guess(self):
+        self.prime()
+        data = struct.pack("!HBB", 1, 24, 0) + bytes((198, 51, 100))
+        request = DNSRecord.question("code.cdn.example.test")
+        request.add_ar(EDNS0(udp_len=1232, opts=[EDNSOption(8, data)]))
+        response = DNSRecord.parse(self.authority.packet(request.pack()))
+        options = [option for rr in response.ar if rr.rtype == QTYPE.OPT for option in rr.rdata]
+        self.assertEqual(len(options), 1)
+        self.assertEqual(options[0].data, struct.pack("!HBB", 1, 24, 24) + bytes((198, 51, 100)))
+
+        incomplete = {"family": 1, "unknown": False,
+                      "network": steering.ipaddress.ip_network("198.0.0.0/8")}
+        self.assertEqual(self.scheduler.region_for(incomplete), (None, 0))
+        unknown_data = struct.pack("!HBB", 99, 0, 0)
+        unknown = steering.parse_ecs(EDNSOption(8, unknown_data))
+        self.assertTrue(unknown["unknown"])
+        unknown_query = DNSRecord.question("code.cdn.example.test")
+        unknown_query.add_ar(EDNS0(udp_len=1232, opts=[EDNSOption(8, unknown_data)]))
+        unknown_reply = DNSRecord.parse(self.authority.packet(unknown_query.pack()))
+        unknown_response = [option for rr in unknown_reply.ar if rr.rtype == QTYPE.OPT for option in rr.rdata]
+        self.assertEqual(unknown_response[0].data, unknown_data)
+        malformed = DNSRecord.question("code.cdn.example.test")
+        malformed.add_ar(EDNS0(udp_len=1232, opts=[EDNSOption(8, struct.pack("!HBB", 1, 33, 0))]))
+        self.assertEqual(DNSRecord.parse(self.authority.packet(malformed.pack())).header.rcode, RCODE.FORMERR)
+
+    def test_quality_sampling_does_not_block_dns_or_health_poll(self):
+        config = copy.deepcopy(HAPROXY_CONFIG)
+        config["edges"] = []
+        started = threading.Event()
+        release = threading.Event()
+
+        def blocked_sample(*_):
+            started.set()
+            release.wait(1)
+            return {}
+
+        with tempfile.TemporaryDirectory(prefix="atc-state-") as directory:
+            state_file = Path(directory) / "state.json"
+            config["state_file"] = str(state_file)
+            state_file.write_text(json.dumps(active_state(config, updated_at=time.time())))
+            scheduler = steering.Scheduler(config)
+            sampler = steering.Sampler(scheduler, threading.Event(), quality_sample=blocked_sample)
+            try:
+                self.assertTrue(started.wait(0.5))
+                before = time.monotonic()
+                sampler.poll()
+                self.assertLess(time.monotonic() - before, 0.2)
+                self.assertTrue(scheduler.state["valid"])
+                self.assertTrue(scheduler.quality_stale)
+                state_file.write_text("{")
+                sampler.poll()
+                self.assertFalse(scheduler.state["valid"])
+            finally:
+                release.set()
+                sampler.executor.shutdown(wait=True, cancel_futures=True)
+                sampler.quality_executor.shutdown(wait=True, cancel_futures=True)
 
 
 if __name__ == "__main__":

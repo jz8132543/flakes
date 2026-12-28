@@ -280,7 +280,7 @@ in
   // lib.optionalAttrs (config.services.new-api.oidc.enable or false) {
     "new-api/oidc_client_secret" = { };
   };
-  services.traefik.proxies.keycloak = {
+  services.haproxy.proxies.keycloak = {
     rule = "Host(`sso.dora.im`)";
     target = "http://localhost:${toString config.ports.keycloak}";
     homepage = {
@@ -291,20 +291,17 @@ in
     };
   };
 
-  services.traefik.tcpProxies.ldap = {
+  services.haproxy.tcpProxies.ldap = {
     rule = "HostSNI(`*`)";
     target = "localhost:3389"; # Internal 389ds port
     entryPoints = [ "ldap" ];
     tls = false;
   };
-  services.traefik.tcpProxies.ldaps = {
+  services.haproxy.tcpProxies.ldaps = {
     rule = "HostSNI(`ldap.${config.networking.domain}`)";
     target = "localhost:3389";
     entryPoints = [ "ldaps" ];
     tls = true;
-  };
-  services.traefik.staticConfigOptions.entryPoints = {
-    ldaps.address = ":${toString config.ports.ldaps}";
   };
 
   systemd.services.keycloak-ldap-bootstrap = {

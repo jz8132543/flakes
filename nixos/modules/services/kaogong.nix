@@ -21,7 +21,7 @@ in
       adminPasswordFile = config.sops.secrets."password".path;
     };
 
-    services.traefik.proxies.kaogong = lib.mkIf (config.services.traefik.enable or false) {
+    services.haproxy.proxies.kaogong = lib.mkIf (config.services.haproxy.enable or false) {
       rule = "Host(`kaogong.${config.networking.domain or "localhost"}`)";
       target = "http://127.0.0.1:${toString config.ports.nginx}";
     };

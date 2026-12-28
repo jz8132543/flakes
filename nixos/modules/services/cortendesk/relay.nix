@@ -97,25 +97,11 @@ in
     '';
   };
 
-  services.traefik = {
-    proxies.cortendesk-relay = {
-      rule = "Host(`${cfg.relayHost}`) && Path(`/ws/relay`)";
-      target = "http://127.0.0.1:${toString websocket}";
-      entryPoints = [ "https-alt" ];
-      priority = 200;
-      homepage.enable = false;
-    };
-    # Only the actual local proxy is trusted. Public XFF/PROXY must not be
-    # accepted before Traefik supplies hbbr's trusted forwarded client address.
-    staticConfigOptions.entryPoints.https-alt = {
-      forwardedHeaders = {
-        insecure = lib.mkForce false;
-        trustedIPs = trustedProxies;
-      };
-      proxyProtocol = {
-        insecure = lib.mkForce false;
-        trustedIPs = trustedProxies;
-      };
-    };
+  services.haproxy.proxies.cortendesk-relay = {
+    rule = "Host(`${cfg.relayHost}`) && Path(`/ws/relay`)";
+    target = "http://127.0.0.1:${toString websocket}";
+    entryPoints = [ "https-alt" ];
+    priority = 200;
+    homepage.enable = false;
   };
 }

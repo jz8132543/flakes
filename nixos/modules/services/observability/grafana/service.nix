@@ -260,7 +260,6 @@ let
     EOF
         cp ${./assets/postgresql.json} "$out/postgresql.json"
         cp ${./assets/services.json} "$out/services.json"
-        cp ${./assets/traefik.json} "$out/traefik.json"
         cat > "$out/hosts.json" <<'EOF'
     ${builtins.toJSON hostsDashboard}
     EOF
@@ -335,7 +334,7 @@ in
     };
   };
 
-  services.traefik.proxies.grafana = {
+  services.haproxy.proxies.grafana = {
     rule = "Host(`${domain}`)";
     target = "http://localhost:${toString config.ports.grafana}";
   };

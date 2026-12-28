@@ -1,0 +1,122 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus-default" },
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [] },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "atc_dns_edge_weight",
+          "legendFormat": "{{node}} IPv{{family}}",
+          "refId": "A"
+        }
+      ],
+      "title": "DNS Admission Weight",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus-default" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+      "id": 2,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "atc_dns_edge_tcp_rtt_seconds",
+          "legendFormat": "{{node}} IPv{{family}} TCP",
+          "refId": "A"
+        },
+        {
+          "expr": "atc_dns_edge_ttfb_seconds",
+          "legendFormat": "{{node}} IPv{{family}} TTFB",
+          "refId": "B"
+        },
+        {
+          "expr": "atc_dns_edge_jitter_p95_seconds",
+          "legendFormat": "{{node}} IPv{{family}} P95 jitter",
+          "refId": "C"
+        }
+      ],
+      "title": "Edge Latency and Jitter",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus-default" },
+      "fieldConfig": {
+        "defaults": { "min": 0, "max": 1, "unit": "percentunit" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 9 },
+      "id": 3,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "atc_dns_edge_availability_ratio{window=\"5m\"}",
+          "legendFormat": "{{node}} IPv{{family}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Five-Minute Availability",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus-default" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 9 },
+      "id": 4,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "time() - cdn_sync_heartbeat",
+          "legendFormat": "{{instance}} sync age",
+          "refId": "A"
+        }
+      ],
+      "title": "Edge Sync Heartbeat Age",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus-default" },
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+      "id": 5,
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(atc_dns_queries_total[5m]))",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Authoritative DNS Query Outcomes",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["cdn", "haproxy", "dns"],
+  "time": { "from": "now-6h", "to": "now" },
+  "title": "CDN Edge Steering",
+  "uid": "cdn-edge-steering",
+  "version": 1
+}

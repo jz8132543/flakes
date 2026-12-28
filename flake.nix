@@ -22,12 +22,6 @@
     };
     nixos-hardware.url = "github:nixos/nixos-hardware";
     macos-kvm-nix.url = "github:aspauldingcode/macOS-kvm-nix";
-    # Keep the release's own nixpkgs so the kernel matches the signed binary cache.
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
-    linux-surface = {
-      url = "github:linux-surface/linux-surface";
-      flake = false;
-    };
     impermanence = {
       url = "github:nix-community/impermanence";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -185,11 +179,6 @@
     office365 = {
       url = "github:Tombert/office365_flake";
       inputs.nixpkgs.follows = "nixpkgs";
-    };
-    tcp-brutal = {
-      url = "github:HyNetworks/tcp-brutal";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.flake-utils.follows = "flake-utils";
     };
     dde-nixos = {
       url = "github:linuxdeepin/dde-nixos";

@@ -16,7 +16,7 @@ let
     && proxy.homepage.category != null
     && (lib.hasInfix "Host(`" proxy.rule)
     && (!(lib.hasInfix "Path" proxy.rule) || proxy.homepage.href != null)
-  ) config.services.traefik.proxies;
+  ) config.services.haproxy.proxies;
 
   hostFromRule =
     rule:
@@ -105,7 +105,7 @@ let
   };
 in
 {
-  imports = [ nixosModules.services.traefik ];
+  imports = [ nixosModules.services.haproxy ];
 
   # Local browsers must not follow stale public AAAA records for this laptop.
   networking.hosts."::1" = [ config.networking.fqdn ];
@@ -147,7 +147,7 @@ in
     };
   };
 
-  services.traefik.proxies.homepage = {
+  services.haproxy.proxies.homepage = {
     rule = "Host(`${config.networking.fqdn}`)";
     target = "http://localhost:${toString config.ports.homepage}";
     entryPoints = [ "https" ];

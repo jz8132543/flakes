@@ -244,7 +244,7 @@ with lib.strings;
       };
     };
   };
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     headscale = {
       rule = "Host(`ts.${config.networking.domain}`)";
       target = "http://localhost:${toString config.services.headscale.port}";

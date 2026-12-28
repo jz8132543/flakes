@@ -14,7 +14,7 @@ let
 in
 {
   imports = [
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 
@@ -160,7 +160,7 @@ in
         cfg.dataDir
       ];
 
-      # Traefik 反向代理仅在明确需要外部暴露时配置，默认 persona-engine 纯内网回环 (127.0.0.1:5006) 运行，不暴露公网
+      # HAProxy 反向代理仅在明确需要外部暴露时配置，默认 persona-engine 纯内网回环 (127.0.0.1:5006) 运行，不暴露公网
     })
 
     (lib.mkIf (cfg.enable && cfg.qq.enable) {
@@ -176,8 +176,8 @@ in
         cfg.qq.dataDir
       ];
 
-      # Traefik 反向代理：AstrBot 管理后台与 NapCat 扫码控制面板
-      services.traefik.proxies = {
+      # HAProxy 反向代理：AstrBot 管理后台与 NapCat 扫码控制面板
+      services.haproxy.proxies = {
         astrbot = {
           rule = "Host(`${cfg.qq.domain}`)";
           target = "http://127.0.0.1:${toString config.ports.astrbot}";

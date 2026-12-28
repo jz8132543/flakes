@@ -13,7 +13,7 @@ in
 {
   imports = [
     nixosModules.services.podman
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.postgres
   ];
 
@@ -82,8 +82,8 @@ in
       ];
     };
 
-    # 4. Traefik 公网反向代理与 HTTPS
-    services.traefik.proxies.zotero-sync-server = {
+    # 4. HAProxy 公网反向代理与 HTTPS
+    services.haproxy.proxies.zotero-sync-server = {
       rule = "Host(`${zoteroHost}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
     };

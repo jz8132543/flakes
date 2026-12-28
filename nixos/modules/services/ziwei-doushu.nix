@@ -32,7 +32,7 @@ in
     };
   };
 
-  services.traefik.proxies.ziwei-doushu = {
+  services.haproxy.proxies.ziwei-doushu = {
     rule = "Host(`ziwei-doushu.ts`)";
     target = "http://127.0.0.1:${toString config.ports.ziwei-doushu}";
     homepage = {

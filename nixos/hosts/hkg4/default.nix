@@ -5,10 +5,10 @@
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.minimal
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.services.derp
       # nixosModules.services.stun
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
         needProxy = true;
       })
       # nixosModules.services.tuic

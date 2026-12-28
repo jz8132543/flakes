@@ -241,12 +241,12 @@ in
       ];
     };
 
-    services.traefik.proxies.adguard-mosdns = lib.mkIf (config.services.traefik.enable or false) {
+    services.haproxy.proxies.adguard-mosdns = lib.mkIf (config.services.haproxy.enable or false) {
       rule = "Host(`dns.${config.networking.domain}`)";
       target = "http://127.0.0.1:${toString cfg.webPort}";
     };
 
-    services.traefik.tcpProxies.adguard-dot = lib.mkIf (config.services.traefik.enable or false) {
+    services.haproxy.tcpProxies.adguard-dot = lib.mkIf (config.services.haproxy.enable or false) {
       rule = "HostSNI(`dns.${config.networking.domain}`)";
       target = "127.0.0.1:5300";
       entryPoints = [ "dot" ];

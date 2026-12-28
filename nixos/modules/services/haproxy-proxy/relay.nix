@@ -206,10 +206,9 @@ let
         V6_UDP_PREROUTE=""
         V6_UDP_ADDRS=""
 
-        cat > "$HAPROXY_TMP" <<EOF
+      cat > "$HAPROXY_TMP" <<EOF
     global
       log stdout format raw local0
-      master-worker
       maxconn ${toString cfg.haproxy.maxConn}
       nbthread ${toString cfg.haproxy.nbThreads}
       stats socket $runtime/haproxy.sock mode 660 level admin expose-fd listeners

@@ -104,23 +104,11 @@ in
       }
     '';
   };
-  services.traefik = {
-    proxies.cortendesk-id = {
-      rule = "Host(`${cfg.domain}`) && Path(`/ws/id`)";
-      target = "http://127.0.0.1:${toString config.ports.rustdesk-signal-ws}";
-      entryPoints = [ "https" ];
-      priority = 100;
-    };
-    staticConfigOptions.entryPoints.https = {
-      forwardedHeaders = {
-        insecure = lib.mkForce false;
-        trustedIPs = loopbackProxies;
-      };
-      proxyProtocol = {
-        insecure = lib.mkForce false;
-        trustedIPs = lib.mkForce loopbackProxies;
-      };
-    };
+  services.haproxy.proxies.cortendesk-id = {
+    rule = "Host(`${cfg.domain}`) && Path(`/ws/id`)";
+    target = "http://127.0.0.1:${toString config.ports.rustdesk-signal-ws}";
+    entryPoints = [ "https" ];
+    priority = 100;
   };
   environment.systemPackages = [
     (pkgs.writeShellScriptBin "rustdesk-server-key" ''

@@ -107,15 +107,15 @@ assert
     "stun:stun.chat.bilibili.com:3478"
     "stun:stun.miwifi.com:3478"
   ];
-assert fra0.services.traefik.proxies.cortendesk-id.target == "http://127.0.0.1:21118";
-assert cu.services.traefik.proxies.cortendesk-relay.target == "http://127.0.0.1:21119";
-assert cu.services.traefik.proxies.cortendesk-relay.entryPoints == [ "https-alt" ];
-assert fra0.services.traefik.proxies.cortendesk-id.entryPoints == [ "https" ];
-assert lib.hasInfix "!Path(`/ws/relay`)" fra0.services.traefik.proxies.cortendesk.rule;
-assert !fra0.services.traefik.staticConfigOptions.entryPoints.https.forwardedHeaders.insecure;
-assert !fra0.services.traefik.staticConfigOptions.entryPoints.https.proxyProtocol.insecure;
-assert !cu.services.traefik.staticConfigOptions.entryPoints.https-alt.forwardedHeaders.insecure;
-assert !cu.services.traefik.staticConfigOptions.entryPoints.https-alt.proxyProtocol.insecure;
+assert fra0.services.haproxy.proxies.cortendesk-id.target == "http://127.0.0.1:21118";
+assert cu.services.haproxy.proxies.cortendesk-relay.target == "http://127.0.0.1:21119";
+assert cu.services.haproxy.proxies.cortendesk-relay.entryPoints == [ "https-alt" ];
+assert fra0.services.haproxy.proxies.cortendesk-id.entryPoints == [ "https" ];
+assert lib.hasInfix "!Path(`/ws/relay`)" fra0.services.haproxy.proxies.cortendesk.rule;
+assert lib.hasInfix "backend route_cortendesk_id" fra0.services.haproxy.config;
+assert lib.hasInfix "backend route_cortendesk_relay" cu.services.haproxy.config;
+assert !lib.hasInfix "accept-proxy" fra0.services.haproxy.frontends.ingress-tcp-443;
+assert !lib.hasInfix "accept-proxy" cu.services.haproxy.frontends.ingress-tcp-alt;
 assert relay.environment.SINGLE_BANDWIDTH == "128" && relay.environment.LIMIT_SPEED == "128";
 assert relay.environment.TOTAL_BANDWIDTH == "572.20458984375";
 assert !(lib.hasInfix "redirect" cu.networking.nftables.tables.rustdesk-ports.content);

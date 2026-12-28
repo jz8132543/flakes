@@ -11,7 +11,7 @@ CU exposes four client ingress addresses:
 | `cuv6.dora.im` | `2408:8207:25b1:2701:6666:16:3efc:9adf` | IPv6, Unicom              |
 | `cmv6.dora.im` | `2409:8a00:272a:2361:6666:16:3efc:9adf` | IPv6, Mobile              |
 
-Each logical proxy node is expanded by `nixos/modules/services/sub.nix` into
+Each logical proxy node is expanded by `nixos/modules/services/sub/common.nix` into
 transport variants (TCP/XHTTP and Hysteria2/QUIC) and address-family leaves.
 Nodes that use CU ingress set the generic `entryBalance` flag; the host-owned
 `entryBalancePaths` defines the four client addresses. They are independent
@@ -29,9 +29,9 @@ so UDP cannot reuse its TCP SNI routing.
 ## Generic Summary Groups
 
 `subscriptionPublisher.nodes[].summaryGroup` optionally names a generic parent
-group. `sub.nix` gathers nodes with the same value, creates that group using
+group. `services/sub/common.nix` gathers nodes with the same value, creates that group using
 the configured smart scheduler, places it in `ALL`, and omits those children
-from `ALL` to avoid duplication. `sub.nix` does not special-case CU or embed a
+from `ALL` to avoid duplication. The shared generator does not special-case CU or embed a
 provider/host name. For CU, each logical relay node in `fra0/default.nix`
 declares `summaryGroup = "cu"`; other nodes can use a different group name or
 leave the option unset. Region groups continue to contain their configured
@@ -92,9 +92,9 @@ test process and profiles were removed afterward.
 
 ## Congestion Control
 
-TCP Brutal is disabled on the proxy servers. The generated Hysteria2 profiles
-omit fixed `up` and `down` targets and use Hysteria's default BBR congestion
-controller. This avoids a configured rate ceiling but does not guarantee
+The generated Hysteria2 profiles omit fixed `up` and `down` targets and use
+Hysteria's default BBR congestion controller. This avoids a configured rate
+ceiling but does not guarantee
 immediate discovery of provider capacity or bypass external policers. CU's
 existing FQ queue configuration remains unchanged.
 
@@ -144,7 +144,7 @@ requests and sampled controller connection chains:
   network unreachable). TCP IPv6 checks therefore failed before reaching the
   remote servers and do not establish remote IPv6 health. Active Hysteria
   variants also omitted `ip-version`, so the named IPv4/IPv6 variants were not
-  pinned. `sub.nix` now emits Mihomo's Hysteria `ip-version` per family and its
+  pinned. `services/sub/hysteria2.nix` now emits Mihomo's Hysteria `ip-version` per family and its
   regression passes, but this source correction has not yet been deployed.
 
 The direct fra0 IPv4 TCP and UDP leaves both returned HTTP 200. CU's `cu-v4`

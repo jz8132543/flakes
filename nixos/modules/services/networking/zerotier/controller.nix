@@ -325,7 +325,7 @@ in
         };
       };
 
-      services.traefik.proxies.zerotier-enrollment = mkIf cfg.exposeEnrollmentApi {
+      services.haproxy.proxies.zerotier-enrollment = mkIf cfg.exposeEnrollmentApi {
         rule = "Host(`${cfg.publicHost}`)";
         target = "http://127.0.0.1:${toString cfg.enrollmentPort}";
       };

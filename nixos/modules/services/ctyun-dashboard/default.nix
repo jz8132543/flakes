@@ -11,7 +11,7 @@ in
 {
   imports = [
     nixosModules.services.podman
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 
@@ -33,7 +33,7 @@ in
     port = lib.mkOption {
       type = lib.types.port;
       default = config.ports.ctyun-dashboard;
-      description = "Loopback port exposed to Traefik.";
+      description = "Loopback port exposed to HAProxy.";
     };
 
     dataDir = lib.mkOption {
@@ -84,22 +84,22 @@ in
       '';
     };
 
-    services.traefik.proxies.ctyun-dashboard = {
+    services.haproxy.proxies.ctyun-dashboard = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
     };
 
     # These upstream endpoints bypass application authentication. Keep them
     # unreachable publicly without interfering with normal Bearer tokens/SSE.
-    services.traefik.dynamicConfigOptions.http.routers.ctyun-dashboard-unsafe = {
+    services.haproxy.proxies.ctyun-dashboard-unsafe = {
       rule = "Host(`${cfg.domain}`) && (Path(`/api/keeper/restart`) || Path(`/api/ctyun-proxy`))";
+      target = null;
       priority = 1000;
       entryPoints = [
         "https"
         "https-alt"
       ];
       service = "noop@internal";
-      tls = if config.environment.isNAT then { } else { certResolver = "zerossl"; };
     };
 
     # Remove only this deployment's temporary overrides on a normal NixOS
@@ -108,7 +108,7 @@ in
       for unit in \
         podman-ctyun-dashboard.service \
         multi-user.target.wants/podman-ctyun-dashboard.service \
-        traefik.service.d/ctyun-dashboard-bootstrap.conf; do
+        haproxy.service.d/ctyun-dashboard-bootstrap.conf; do
         file="/etc/systemd/system.control/$unit"
         case "$(${pkgs.coreutils}/bin/readlink "$file" || true)" in
           /nix/store/*-ctyun-dashboard-deployment/*) ${pkgs.coreutils}/bin/rm -f "$file" ;;

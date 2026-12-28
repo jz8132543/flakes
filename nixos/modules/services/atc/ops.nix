@@ -28,7 +28,7 @@ let
   baselineRecords = import ../../../../lib/data/atc-records.nix;
   monitorCfg = config.services.atc.monitor;
   # In TC 8.0.2 "health" is the stats interval; "heartbeat" is availability.
-  # The bridge is reachable on HTTP :80 via Traefik, not directly on :9130.
+  # The bridge is reachable on HTTP :80 via HAProxy, not directly on :9130.
   monitoringParameters = [
     {
       profile = "RASCAL_GLOBAL";
@@ -108,7 +108,7 @@ let
         write_timeout = 60;
         idle_timeout = 300;
         # The backend serves HTTPS with the runtime certificate above;
-        # Traefik terminates public TLS and connects to this local backend.
+        # HAProxy terminates public TLS and connects to this local backend.
         log_location_error = "stderr";
         log_location_warning = "stderr";
         log_location_info = "null";
@@ -572,7 +572,7 @@ in
     port = mkOption {
       type = types.port;
       default = 8084;
-      description = "Local HTTPS API port; Traefik terminates public TLS separately.";
+      description = "Local HTTPS API port; HAProxy terminates public TLS separately.";
     };
 
     dbHost = mkOption {
@@ -797,15 +797,15 @@ in
       };
     };
 
-    # 6. 网络可达性：Traefik 统一配置 HTTPS 反代入口与防火墙端口放行
-    services.traefik.proxies.traffic-ops-version = mkIf (config.services.traefik.enable or false) {
+    # 6. 网络可达性：HAProxy 统一配置 HTTPS 反代入口与防火墙端口放行
+    services.haproxy.proxies.traffic-ops-version = mkIf (config.services.haproxy.enable or false) {
       rule = "Host(`ops.${domain}`) && (Path(`/version.json`) || Path(`/api/version.json`))";
       target = "http://127.0.0.1:8092";
       entryPoints = [ "https" ];
       priority = 2000;
     };
 
-    services.traefik.proxies.traffic-ops = mkIf (config.services.traefik.enable or false) {
+    services.haproxy.proxies.traffic-ops = mkIf (config.services.haproxy.enable or false) {
       rule = "Host(`ops.${domain}`)";
       target = "https://127.0.0.1:${toString cfg.port}";
       entryPoints = [ "https" ];

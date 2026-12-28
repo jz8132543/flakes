@@ -128,7 +128,7 @@ in
 
   systemd.services.immich-machine-learning.serviceConfig.MemoryMax = "3G";
 
-  services.traefik.proxies.immich = {
+  services.haproxy.proxies.immich = {
     rule = "Host(`photos.dora.im`)";
     target = "http://127.0.0.1:${toString config.services.immich.port}";
     homepage = {

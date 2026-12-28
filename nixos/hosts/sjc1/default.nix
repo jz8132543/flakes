@@ -10,13 +10,16 @@
       nixosModules.services.komari.route-probe-helper
       nixosModules.optimize.infini
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
       nixosModules.services.haproxy-proxy.relay
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray { core = "shoes"; })
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
+        core = "shoes";
+      })
     ];
 
-  optimize.brutal.enable = false;
   services.dn42.enable = true;
 
   environment.networkTune = {

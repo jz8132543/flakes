@@ -82,47 +82,32 @@ in
       };
     };
 
-    services.traefik.proxies.openhands = {
+    services.haproxy.proxies.openhands = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString proxyPort}";
       entryPoints = [ "https" ];
       middlewares = [ "openhands-security" ];
     };
 
-    services.traefik.dynamicConfigOptions.http = lib.mkMerge [
-      (lib.mkIf (cfg.aliasDomains != [ ]) {
-        routers.openhands-aliases = {
-          rule = lib.concatStringsSep " || " (map (domain: "Host(`${domain}`)") cfg.aliasDomains);
-          entryPoints = [ "https" ];
-          tls = { };
-          middlewares = [ "openhands-canonical-domain" ];
-          service = "noop@internal";
-        };
-        middlewares.openhands-canonical-domain.redirectRegex = {
-          regex = "^https://[^/]+/(.*)$";
-          replacement = "https://${cfg.domain}/$1";
-          permanent = false;
-        };
-      })
-      {
-        middlewares.openhands-security.headers = {
-          contentTypeNosniff = true;
-          referrerPolicy = "no-referrer";
-          stsSeconds = 31536000;
-          customResponseHeaders.Cache-Control = "no-store";
-        };
-        serversTransports.openhands-stream.forwardingTimeouts = {
-          dialTimeout = "10s";
-          responseHeaderTimeout = "3600s";
-          idleConnTimeout = "3600s";
-          readIdleTimeout = "3600s";
-          pingTimeout = "15s";
-        };
-        services.openhands.loadBalancer = {
-          serversTransport = "openhands-stream";
-          responseForwarding.flushInterval = "1ms";
-        };
-      }
-    ];
+    services.haproxy.proxies.openhands-aliases = lib.mkIf (cfg.aliasDomains != [ ]) {
+      rule = lib.concatStringsSep " || " (map (domain: "Host(`${domain}`)") cfg.aliasDomains);
+      target = null;
+      service = "noop@internal";
+      entryPoints = [ "https" ];
+      middlewares = [ "openhands-canonical-domain" ];
+    };
+    services.haproxy.middlewares = {
+      openhands-canonical-domain.redirectTo = "https://${cfg.domain}";
+      openhands-security.responseHeaders = {
+        Cache-Control = "no-store";
+        Referrer-Policy = "no-referrer";
+        Strict-Transport-Security = "max-age=31536000";
+        X-Content-Type-Options = "nosniff";
+      };
+    };
+    services.haproxy.backends.route_openhands = lib.mkAfter ''
+      timeout server 1h
+      option http-keep-alive
+    '';
   };
 }

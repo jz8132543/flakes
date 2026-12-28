@@ -9,7 +9,7 @@
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.minimal
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
       })
     ];
 

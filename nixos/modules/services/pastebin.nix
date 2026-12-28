@@ -8,7 +8,7 @@ let
   port = config.ports.pastebin;
 in
 {
-  imports = [ nixosModules.services.traefik ];
+  imports = [ nixosModules.services.haproxy ];
 
   # MicroBin: A fast, feature-rich pastebin written in Rust.
   # Supports:
@@ -37,7 +37,7 @@ in
     MICROBIN_ADMIN_PASSWORD=${config.sops.placeholder."password"}
   '';
 
-  services.traefik.proxies.microbin = {
+  services.haproxy.proxies.microbin = {
     rule = "Host(`${domain}`)";
     target = "http://localhost:${toString port}";
   };

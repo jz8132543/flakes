@@ -1,27 +1,5 @@
 { config, lib, ... }:
 {
-  local-webui-config-test =
-    let
-      host = config.flake.nixosConfigurations.arx8;
-      cfg = host.config;
-    in
-    host.pkgs.runCommand "local-webui-config-test"
-      {
-        nativeBuildInputs = [ host.pkgs.python3 ];
-        LOCAL_WEBUI_CONFIG = builtins.unsafeDiscardStringContext (
-          builtins.toJSON {
-            inherit (cfg.services.open-webui) environment host;
-            inherit (cfg.systemd.services.open-webui) preStart;
-            strataPort = cfg.ports.strata;
-            swapPort = cfg.services.llama-swap.port;
-          }
-        );
-      }
-      ''
-        python3 -B ${../test-open-webui-local-config.py} -v
-        touch "$out"
-      '';
-
   ai-agent-config-test =
     let
       cfg = config.flake.nixosConfigurations.arx8.config;

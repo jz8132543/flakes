@@ -20,7 +20,7 @@ in
     nixosModules.services.nginx
   ];
 
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     doraim = {
       rule = "Host(`dora.im`) && PathPrefix(`/.well-known`)";
       target = "http://localhost:${toString config.ports.nginx}";

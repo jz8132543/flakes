@@ -10,7 +10,7 @@ in
 {
   imports = [
     nixosModules.services.podman
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 

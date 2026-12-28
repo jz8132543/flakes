@@ -58,7 +58,7 @@ architecture, release asset, or package changes.
 
 ### Current package
 
-`nixos/modules/services/xray.nix` defines `shoesPackage` as a `stdenvNoCC`
+`nixos/modules/services/proxy/vless.nix` defines `shoesPackage` as a `stdenvNoCC`
 package that downloads the pinned v0.3.8 x86_64 musl tarball and installs its
 `shoes` executable and notices. It does not compile Shoes from source. The
 upstream release is already a release-profile binary; its v0.3.8 Cargo manifest
@@ -176,7 +176,7 @@ without separately justifying and testing that maintenance cost.
 
 ## What the current configuration needs
 
-`shoesConfig` in `nixos/modules/services/xray.nix` configures:
+`shoesConfig` in `nixos/modules/services/proxy/vless.nix` configures:
 
 - a TLS REALITY target for the configured `serverName`;
 - XHTTP using the configured path, mode, and padding;
@@ -191,7 +191,7 @@ does not install GeoIP data. Therefore there is no GeoIP executable-adjacent
 file to pin, and adding one would neither match the active rules nor be
 necessary for this service.
 
-The current [Shoes module](../nixos/modules/services/xray.nix) SOPS template
+The current [VLESS proxy module](../nixos/modules/services/proxy/vless.nix) SOPS template
 for `shoes-config-current.yaml` is rendered under `/run/secrets`, not
 persisted as a plaintext Nix-store file. systemd's `LoadCredential` gives Shoes
 a service-scoped copy at `${CREDENTIALS_DIRECTORY}/config.yaml`, which is also

@@ -28,18 +28,20 @@ DNS：业务 CNAME -> <服务>.cdn.dora.im -> route-<服务>.cdn.dora.im -> A/AA
 
 ## 配置与凭据
 
-`control.nix` 使用单成员 etcd，数据目录 `/var/lib/etcd`，自动压缩保留 24 小时，后端限额 128 MiB。客户端 `2379`、peer `2380` 仅监听 IPv4 loopback；nftables 将前者限制为 root、pingap、nginx，后者限制为 root、etcd。Nginx 的 `12379/tcp` 是唯一对外配置端口，使用 `main` ACME 证书提供服务端身份，使用专用客户端 CA 验证边缘。`gateway.nix` 只代理 gRPC `KV/Range` 和 `Watch/Watch`，拒绝写入和 JSON API。**这是方法级只读，不是前缀隔离。** 持证边缘能读全部键和历史，Nginx 本机进程也能访问可写端口；此实例不得保存秘密或与其他应用共用。
+`control.nix` 使用单成员 etcd，数据目录 `/var/lib/etcd`，自动压缩保留 24 小时，后端限额 128 MiB。客户端 `2379`、peer `2380` 仅监听 IPv4 loopback；nftables 将前者限制为 root、cdn-control、nginx，后者限制为 root、etcd。Nginx 的 `12379/tcp` 是唯一对外配置端口，使用 `main` ACME 证书提供服务端身份，使用专用客户端 CA 验证边缘。`gateway.nix` 只代理 gRPC `KV/Range` 和 `Watch/Watch`，拒绝写入和 JSON API。**这是方法级只读，不是前缀隔离。** 持证边缘能读全部键和历史，Nginx 本机进程也能访问可写端口；此实例不得保存秘密或与其他应用共用。
 
-由操作者使用 SOPS 在独立 `secrets/pingap.yaml` 添加以下 PEM 字段，不能把明文放入 Git、Nix 表达式、命令行或日志。当前工作树尚无该文件，也未提供证书材料；生产门控保持关闭：
+使用 `python3 -B nixos/modules/services/cdn/scripts/project-secrets.py cdn-init` 初始化加密母本 `secrets/cdn.yaml`。脚本为所有 CDN 节点共用的一套 etcd clientAuth CA/client cert/private key/CSR 生成材料，并在内存中验证证书链；CA 签名私钥留在仓库外的 `~/.config/flakes-secrets/cdn-etcd-ca-key.pem`。母本不是主机运行时直接读取的文件：对每台主机执行 `cdn-provision-host HOST --recipient AGE_PUBLIC_KEY`，从母本复制同一组值并加密为 `secrets/cdn-hosts/HOST.yaml`，运行时只读取该主机自己的 CDN 文件。目标公钥可在主机上用 `sudo age-keygen -y /var/lib/sops-nix/key`（持久化主机按实际 `sops.age.keyFile` 路径）导出；只传公钥，不传私钥。新增边缘只需新增该主机的 encrypted CDN host file 并部署该主机，不必修改/重加密 fra0 的配置。Git-backed flake 不包含未跟踪文件，部署新主机前只暂存该加密文件：`git add secrets/cdn-hosts/HOST.yaml`。
 
-| 位置                  | 键                        | 内容与使用者                                                      |
-| --------------------- | ------------------------- | ----------------------------------------------------------------- |
-| `secrets/pingap.yaml` | `pingap/etcd_ca`          | 仅客户端 CA 公共证书或轮换期间的 CA 证书包，fra0 上 nginx 0400    |
-| 同一文件              | `pingap/etcd_client_cert` | 所有 Pingap 边缘共用的客户端证书，必要时附中间证书链，pingap 0400 |
-| 同一文件              | `pingap/etcd_client_key`  | 与共享证书匹配的 PEM 私钥，所有 Pingap 边缘以 pingap 0400 读取    |
-| 同一文件              | `pingap/etcd_client_csr`  | 用户要求保留的共享 CSR；服务运行时不读取                          |
+| 位置                          | 键                     | 内容与使用者                                           |
+| ----------------------------- | ---------------------- | ------------------------------------------------------ |
+| `secrets/cdn-hosts/HOST.yaml` | `cdn/etcd_ca`          | 共享 CA 公共证书；fra0 上 nginx 0400                   |
+| 同一 CDN host 文件            | `cdn/etcd_client_cert` | 所有主机内容相同；边缘 `cdn-sync` 0400                 |
+| 同一 CDN host 文件            | `cdn/etcd_client_key`  | 所有主机内容相同的共享 mTLS 私钥；边缘 `cdn-sync` 0400 |
+| 同一 CDN host 文件            | `cdn/etcd_client_csr`  | 所有主机内容相同的 CSR 归档；服务运行时不读取          |
 
-共享客户端私钥意味着任一边缘失陷都可冒充其他边缘，这是用户选定的凭据模型；CA 签名私钥离线保管，不下发。SOPS 使用另一套独立的共享 age identity：`secrets/pingap.yaml` 只加密给一个 age recipient，所有 Pingap 节点在安全 provisioning 时把对应 identity 追加到既有 `sops.age.keyFile`。这避免每新增边缘就改 recipients 和重加密，但任一安装该 identity 的机器都能解密 Pingap 文件；不要把它用于其他 SOPS 文件。首次创建后将公钥固定到 `nixago/sops-yaml.nix` 的 `pingapSharedRecipient` 并重新生成 `.sops.yaml`。可用 `openssl verify -purpose sslclient -CAfile ca.pem client.pem` 验证证书链。CA 私钥、age identity 和客户端私钥都不得进入仓库。轮换时先让网关信任新旧 CA，再更新共享客户端材料并验证，最后移除旧 CA。变更 CA 触发 Nginx reload，变更客户端材料触发 Pingap 重启。
+共享客户端私钥意味着任一节点失陷都可冒充所有 CDN 客户端；共享 mTLS identity 是有意的运维取舍。每个 host 文件只加密给那台主机 age recipient，新增机器不需要把它的 recipient 加入母本，也不需要重加密/重部署 fra0。CA 私钥和每台机器 age identity 均不得进入仓库。证书轮换应先让网关信任新旧 CA，再更新各主机 host 文件并部署相应节点，最后移除旧 CA。
+
+其他项目密钥可用 `python3 -B nixos/modules/services/cdn/scripts/project-secrets.py catalog` 列出代码引用的 key 名称和来源，不解密任何内容。`generate secrets/new-service.yaml service/token token` 可为新消费者生成随机值；`import secrets/new-service.yaml service/provider-token /secure/local/value` 从本地文件导入服务商签发值。先在 `nixago/sops-yaml.nix` 的 `namespaceFiles` 注册新 namespace 并重新生成 `.sops.yaml`。脚本只创建新 SOPS 文件，拒绝改写所有已存在文件，避免改变原有接收者或轮换现网凭据；新增 namespace 后仍需显式更新对应消费者配置。服务商 token、登录 session 和现有数据库/加密身份必须导入或保留，不能用随机值替代；Xray/SSH 等配对私钥应使用对应服务工具生成，不能单独轮换一侧。
 
 指定的 `traefik`、`matrix`、`mastodon`、`hydra`、`alist`、`xray`、`cortendesk`、`ssh`、`dkim`、`media`、`telegram` 和 `openclaw` namespace 使用 `secrets/<namespace>.yaml`。迁移期选择器在目标文件存在时使用新文件，否则继续从 `common.yaml` 读取；密文仍由操作者安全迁移并重新加密，确认新文件可由所有实际消费者解密后再从 `common.yaml` 删除对应 namespace。文件存在不能代替接收方核对。
 

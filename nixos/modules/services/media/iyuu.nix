@@ -58,7 +58,7 @@
       return = "301 /iyuu/";
     };
 
-    services.traefik.proxies.nixflix-apps-iyuu = {
+    services.haproxy.proxies.nixflix-apps-iyuu = {
       rule = "(Host(`iyuu.${config.networking.domain}`) || Host(`tv.${config.networking.domain}`) || Host(`${config.networking.fqdn}`)) && PathPrefix(`/iyuu`)";
       target = "http://127.0.0.1:${toString config.ports.nginx}";
     };

@@ -348,7 +348,7 @@ in
         };
       };
     };
-    services.traefik.proxies.rustdesk-api = lib.mkIf apiEnabled {
+    services.haproxy.proxies.rustdesk-api = lib.mkIf apiEnabled {
       rule = "Host(`${cluster.api.domain}`)";
       target = "http://127.0.0.1:${toString cluster.api.port}";
       priority = 20;

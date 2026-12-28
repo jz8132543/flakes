@@ -15,14 +15,16 @@
       nixosModules.optimize.infini
       nixosModules.optimize.ext4
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       # nixosModules.services.derp
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray { core = "shoes"; })
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
+        core = "shoes";
+      })
     ];
-
-  optimize.brutal.enable = false;
 
   # Shoes needs the wildcard certificate even though infini disables web servers and ACME.
   systemd.services.acme-order-renew-main.enable = lib.mkOverride 40 true;

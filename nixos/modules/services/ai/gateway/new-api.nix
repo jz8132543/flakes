@@ -86,7 +86,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.postgres
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
   ];
 
   options.services.new-api = {
@@ -536,8 +536,8 @@ in
       '';
     };
 
-    # Traefik 反向代理
-    services.traefik.proxies.new-api = {
+    # HAProxy 反向代理
+    services.haproxy.proxies.new-api = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
     };

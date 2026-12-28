@@ -503,6 +503,43 @@ class PublishedSubscriptionTest(unittest.TestCase):
             Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
         )
 
+    def test_published_configs_include_awa_ads_and_tailnet_routing(self):
+        paths = (
+            "PUBLISHED_MIHOMO_CONFIG",
+            "PUBLISHED_MIHOMO_SMART_CONFIG",
+            "PUBLISHED_ASTER_CONFIG",
+        )
+        for key in paths:
+            document = yaml.safe_load(Path(os.environ[key]).read_text())
+            tailscale = next(proxy for proxy in document["proxies"] if proxy["name"] == "Tailscale")
+            self.assertEqual(tailscale["type"], "tailscale")
+            self.assertEqual(tailscale["control-url"], "https://ts.dora.im")
+            self.assertEqual(tailscale["state-dir"], "./tailscale")
+            self.assertFalse(tailscale["ephemeral"])
+            self.assertTrue(tailscale["udp"])
+            self.assertTrue(tailscale["accept-routes"])
+            self.assertNotIn("hostname", tailscale)
+            provider = document["rule-providers"]["awavenue-ads"]
+            self.assertEqual(provider["behavior"], "domain")
+            self.assertEqual(provider["format"], "mrs")
+            self.assertIn("AWAvenue-Ads-Rule-Clash.mrs", provider["url"])
+            self.assertEqual(provider["interval"], 86400)
+            self.assertIn("RULE-SET,awavenue-ads,REJECT", document["rules"])
+            self.assertLess(
+                document["rules"].index("IP-CIDR,fd7a:115c:a1e0::/48,Tailscale,no-resolve"),
+                document["rules"].index("IP-CIDR,fd00::/8,DIRECT,no-resolve"),
+            )
+            self.assertEqual(document["dns"]["nameserver-policy"]["+.ts"], ["ts://Tailscale"])
+            self.assertNotIn("100.64.0.0/10", document["tun"]["route-exclude-address"])
+            self.assertNotIn("fd00::/8", document["tun"]["route-exclude-address"])
+            self.assertIn("tailscale0", document["tun"]["exclude-interface"])
+
+        meow = yaml.safe_load(Path(os.environ["PUBLISHED_MEOW_CONFIG"]).read_text())
+        self.assertFalse(any(proxy["type"] == "tailscale" for proxy in meow["proxies"]))
+        self.assertIn("DOMAIN-SUFFIX,ts,DIRECT", meow["rules"])
+        self.assertIn("RULE-SET,awavenue-ads,REJECT", meow["rules"])
+        self.assertEqual(meow["dns"]["nameserver-policy"]["+.ts"], ["100.100.100.100:53"])
+
     def test_published_vless_nodes_use_matching_xhttp_and_reality_settings(self):
         document = yaml.safe_load(
             Path(os.environ["PUBLISHED_MIHOMO_CONFIG"]).read_text()
@@ -830,7 +867,11 @@ class PublishedSubscriptionTest(unittest.TestCase):
         self.assertTrue(smart["profile"]["store-fake-ip"])
         self.assertNotIn("sniffing", smart["sniffer"])
         self.assertEqual(smart["sniffer"]["sniff"], main["sniffer"]["sniff"])
-        self.assertEqual(smart["sniffer"]["skip-domain"], ["*.dora.im", "*.ts", "*.et"])
+        self.assertEqual(smart["sniffer"]["skip-domain"], ["*.ts", "*.et"])
+        self.assertNotIn("*.dora.im", main["sniffer"]["skip-domain"])
+        dora_direct = main["rules"].index("DOMAIN-SUFFIX,dora.im,DIRECT")
+        proxy_fallback = main["rules"].index("GEOSITE,geolocation-!cn,PROXY")
+        self.assertLess(dora_direct, proxy_fallback)
         self.assertTrue(smart["geo-auto-update"])
         self.assertTrue(smart["lgbm-auto-update"])
         with tempfile.TemporaryDirectory() as directory:
@@ -897,9 +938,16 @@ class PublishedSubscriptionTest(unittest.TestCase):
             self.assertNotIn(field, meow["tun"])
         self.assertNotIn("ipv6", meow["dns"])
         self.assertNotIn("prefer-ipv4", meow["dns"])
-        self.assertEqual(meow["proxies"], main["proxies"])
+        self.assertEqual(
+            meow["proxies"],
+            [proxy for proxy in main["proxies"] if proxy["type"] != "tailscale"],
+        )
         self.assertEqual(meow["proxy-groups"], main["proxy-groups"])
-        self.assertEqual(meow["rules"], main["rules"])
+        self.assertEqual(
+            meow["rules"],
+            [rule.replace("Tailscale", "DIRECT") for rule in main["rules"]],
+        )
+        self.assertEqual(meow["rule-providers"], main["rule-providers"])
         self.assertEqual(meow["mixed-port"], main["mixed-port"])
         self.assertEqual(meow["mode"], main["mode"])
         self.assertEqual(meow["external-controller"], main["external-controller"])

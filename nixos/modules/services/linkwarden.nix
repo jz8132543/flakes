@@ -11,7 +11,7 @@ let
 in
 {
   imports = [
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.postgres
   ];
 
@@ -45,7 +45,7 @@ in
     NEXTAUTH_SECRET=${config.sops.placeholder."password"}
   '';
 
-  services.traefik.proxies.linkwarden = {
+  services.haproxy.proxies.linkwarden = {
     rule = "Host(`${domain}`)";
     target = "http://localhost:${toString port}";
   };

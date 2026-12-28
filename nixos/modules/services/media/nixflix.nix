@@ -71,7 +71,7 @@ let
       prowlarrUrl = "http://127.0.0.1:${toString config.ports.prowlarr}/prowlarr";
     };
 
-  # Helper for Traefik proxy definitions
+  # Helper for HAProxy proxy definitions
   mkProxy = subdomain: port: {
     rule = "Host(`${subdomain}.${domain}`) || Host(`${subdomain}.${fqdn}`)";
     target = "http://127.0.0.1:${toString port}";
@@ -494,7 +494,7 @@ in
       };
     };
 
-    services.traefik.proxies = {
+    services.haproxy.proxies = {
       jellyfin = mkHomepageProxy {
         name = "jellyfin";
         port = config.ports.jellyfin;

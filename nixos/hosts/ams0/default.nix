@@ -10,7 +10,7 @@
     # ++ nixosModules.services.mail.all
     ++ [
       ./hardware-configuration.nix
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.services.derp
       nixosModules.services.proxy
       # nixosModules.services.tuic

@@ -54,6 +54,7 @@
             ) plasma.panels
           );
           shellUnit = cfg.systemd.user.units."plasma-plasmashell.service".text or "";
+          sddmInputConfig = cfg.environment.etc."sddm/kcminputrc".text;
         in
         assert cfg.services.desktopManager.plasma6.enable && plasma.enable;
         assert cfg.services.displayManager.defaultSession == "plasma";
@@ -61,6 +62,10 @@
         assert sddm.enable && sddm.wayland.enable && sddm.wayland.compositor == "kwin";
         assert sddm.autoNumlock && sddm.settings.General.Numlock == "on";
         assert plasma.input.keyboard.numlockOnStartup == "on";
+        assert sddmInputConfig == "[Keyboard]\nNumLock=0\n";
+        assert lib.any (
+          rule: lib.hasSuffix "/.config/kcminputrc - - - - /etc/sddm/kcminputrc" rule
+        ) cfg.systemd.tmpfiles.rules;
         assert managedCodeSettings == [ ];
         assert home.programs.chromium.enable;
         assert lib.any (package: lib.getName package == "chromium") home.home.packages;

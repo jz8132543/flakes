@@ -7,7 +7,6 @@
   imports = [ ./minimal.nix ];
 
   config = {
-    services.traefik.enable = lib.mkForce false;
     services.tailscale.enable = lib.mkForce false;
     systemd.services.tailscale-setup.enable = lib.mkForce false;
     # services.easytierMesh.enable = lib.mkForce false;
@@ -39,7 +38,6 @@
     # 彻底关闭系统默认 OOMD，只保留 earlyoom
     systemd.oomd.enable = lib.mkForce false;
 
-    systemd.services.traefik-certs-dumper.enable = lib.mkForce false;
     systemd.services.networkd-dispatcher.enable = lib.mkForce false;
 
     # 4. 极致压缩内核常驻内存

@@ -111,7 +111,7 @@ in
         else
           "https://ops.${config.networking.domain}";
       defaultText = "if ops.enable then local 127.0.0.1:port else https://ops.<networking.domain>";
-      description = "Traffic Ops API URL. Must use HTTPS (Traefik terminates TLS).";
+      description = "Traffic Ops API URL. Must use HTTPS (HAProxy terminates TLS).";
     };
 
     trafficOpsUser = mkOption {

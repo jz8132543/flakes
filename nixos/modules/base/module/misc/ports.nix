@@ -16,7 +16,7 @@
           let
             inherit (config) ports;
             filteredPorts =
-              if ports.easytier-traefik-wss == ports.easytier-quic then
+              if ports.easytier-haproxy-wss == ports.easytier-quic then
                 lib.removeAttrs ports [ "easytier-quic" ]
               else
                 ports;
@@ -36,18 +36,19 @@
       https-alternative = 8443;
       etcd-client = 2379;
       etcd-peer = 2380;
-      pingap-config = 12379;
+      cdn-config = 12379;
       pingap-admin = 3018;
       pingap-stream = 19443;
       pingap-http = 19080;
-      pingap-metrics = 9132;
+      cdn-haproxy-metrics = 9132;
+      cdn-health = 19081;
       ipsec-ike = 500;
       ssh = 1022;
+      cu-ssh-forward = 50560;
       homepage = 3005;
       homepage-machine = 3006;
       pi-web = 30141;
       komari = 25774;
-      open-webui = 8081;
       pastebin = 3000;
       vaultwarden-http = 3010;
       vaultwarden-websocket = 3011;
@@ -135,7 +136,7 @@
       morty = 3001;
       easytier-tcp = 11010;
       easytier-ws = 11011;
-      easytier-traefik-wss = 444;
+      easytier-haproxy-wss = 444;
       easytier-wss = 11012;
       easytier-udp = 11013;
       easytier-faketcp = 11014;
@@ -151,7 +152,6 @@
       perplexica-frontend = 3002;
       perplexica-backend = 3003;
       ollama-api = 11434;
-      ollama-ui = 11435;
       llama-cpp = 11436;
       strata = 11437;
       strata-ultra = 11438;
@@ -209,7 +209,7 @@
       node-exporter = 9100;
       redis-exporter = 9121;
       matrix-metrics = 9092;
-      traefik-metrics = 8082;
+      haproxy-metrics = 8082;
 
       # ── AI 搜索与情感陪伴引擎 ────────────────────────────────
       degoog-mcp = 5005; # Degoog FastMCP & OpenAPI 搜索桥接

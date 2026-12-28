@@ -7,6 +7,15 @@
   inputs.sops-nix.overlays.default
   inputs.rust-overlay.overlays.default
   inputs.chinese-fonts-overlay.overlays.default
+  (final: prev: {
+    # cmcc-jtydn still accesses these through the deprecated xorg namespace.
+    xorg = prev.xorg // {
+      xcbutilwm = final.libxcb-wm;
+      xcbutilimage = final.libxcb-image;
+      xcbutilkeysyms = final.libxcb-keysyms;
+      xcbutilrenderutil = final.libxcb-render-util;
+    };
+  })
   inputs.nur-packages.overlays.default
   (
     _final: prev:

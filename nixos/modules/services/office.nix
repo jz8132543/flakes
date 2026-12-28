@@ -58,7 +58,7 @@ in
     log-driver = "journald";
   };
 
-  services.traefik.proxies.office = {
+  services.haproxy.proxies.office = {
     rule = "Host(`office.${config.networking.domain}`)";
     target = "http://127.0.0.1:${toString config.ports.office}";
   };

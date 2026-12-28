@@ -18,7 +18,7 @@ in
 {
   imports = [
     inputs.degoog.nixosModules.default
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.media.flaresolverr
   ];
 
@@ -88,11 +88,11 @@ in
       environmentFile = config.sops.templates."degoog-env".path;
 
       environment = {
-        # HTTP 端口监听，Traefik 反向代理
+        # HTTP 端口监听，HAProxy 反向代理
         DEGOOG_PORT = config.ports.degoog;
         DEGOOG_UNIX_SOCKET = null;
 
-        # 信任 Traefik 反向代理的 X-Forwarded-For 真实客户端 IP
+        # 信任 HAProxy 反向代理的 X-Forwarded-For 真实客户端 IP
         DEGOOG_DISTRUST_PROXY = false;
 
         # PostgreSQL via Unix socket peer auth（trust，无密码）
@@ -267,8 +267,8 @@ in
     environment.systemPackages =
       (lib.optional cfg.ketch.enable pkgs.ketch) ++ (lib.optional cfg.valkey.enable pkgs.valkey);
 
-    # ── Traefik（仅保留 search 域名）────────────────────────────────────────
-    services.traefik.proxies.degoog = {
+    # ── HAProxy（仅保留 search 域名）────────────────────────────────────────
+    services.haproxy.proxies.degoog = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString config.ports.degoog}";
     };

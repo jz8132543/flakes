@@ -29,7 +29,11 @@
       virtualisation.podman = {
         enable = true;
         dockerCompat = true;
-        autoPrune.enable = true;
+        autoPrune = {
+          enable = true;
+          # Remove every image not referenced by a container, including tagged images.
+          flags = [ "--all" ];
+        };
         defaultNetwork.settings = {
           network_interface = "podman0";
           dns_enabled = true;

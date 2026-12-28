@@ -38,7 +38,7 @@ in
     ./settings.nix
     ./signal.nix
     ./oidc.nix
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
   ];
 
   assertions = [
@@ -190,7 +190,7 @@ in
     '';
   };
 
-  services.traefik.proxies.cortendesk = {
+  services.haproxy.proxies.cortendesk = {
     rule = "Host(`${cfg.domain}`) && !Path(`/ws/relay`)";
     entryPoints = [ "https" ];
     target = "http://127.0.0.1:${toString port}";

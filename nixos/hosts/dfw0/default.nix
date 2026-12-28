@@ -4,7 +4,7 @@
     ++ nixosModules.users.tippy.all
     ++ [
       ./hardware-configuration.nix
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       # nixosModules.services.headscale
       nixosModules.services.derp
       nixosModules.services.proxy

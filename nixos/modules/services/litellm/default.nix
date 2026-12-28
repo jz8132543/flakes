@@ -19,7 +19,7 @@ in
     subdomain = lib.mkOption {
       type = lib.types.str;
       default = "ai";
-      description = "Traefik subdomain for LiteLLM public endpoint.";
+      description = "HAProxy subdomain for LiteLLM public endpoint.";
     };
     publicBaseUrl = lib.mkOption {
       type = lib.types.str;
@@ -168,7 +168,7 @@ in
       };
     };
 
-    services.traefik.proxies = {
+    services.haproxy.proxies = {
       litellm = {
         rule = "Host(`${cfg.subdomain}.${config.networking.domain}`)";
         target = "http://${cfg.host}:${toString cfg.port}";

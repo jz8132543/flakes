@@ -16,9 +16,6 @@
   const completedAge =
     completedAt > 0 ? Math.max(0, now - completedAt) : addedAge;
 
-  // Give new torrents time to obtain metadata, complete, and enter the swarm.
-  if (addedAge < 30 * 60) return false;
-
   const progress = Number(item.progress || 0);
   const completed = progress >= 1;
   const uploadSpeedValue = Number(item.uploadSpeed);
@@ -35,7 +32,7 @@
   const lastActivityAt = Number(origin.last_activity || 0);
   const lastActivityAge =
     lastActivityAt > 0 ? Math.max(0, now - lastActivityAt) : addedAge;
-  const freeSpaceValue = Number(data.freeSpaceOnDisk);
+  const freeSpaceValue = data.freeSpaceOnDisk;
   const freeSpace =
     Number.isFinite(freeSpaceValue) && freeSpaceValue >= 0
       ? freeSpaceValue
@@ -70,6 +67,10 @@
       candidateHashes[(randomValue >>> 0) % candidateHashes.length];
     return String(item.hash || "") === selectedHash;
   }
+
+  // The under-30-GiB last resort must not deadlock on a newly added torrent.
+  // At higher free space, give new torrents time to enter the swarm.
+  if (addedAge < 30 * 60) return false;
 
   // Normal operation never deletes a torrent. Download speed is deliberately
   // not considered; this policy is based on disk pressure and upload activity.

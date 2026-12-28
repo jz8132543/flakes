@@ -19,7 +19,7 @@
     '';
   };
 
-  services.traefik.proxies.ntopng = {
+  services.haproxy.proxies.ntopng = {
     rule = "Host(`${config.networking.fqdn}`) && PathPrefix(`/ntopng`)";
     target = "http://localhost:${toString config.services.ntopng.httpPort}";
   };

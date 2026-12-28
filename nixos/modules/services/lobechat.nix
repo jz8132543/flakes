@@ -16,7 +16,7 @@ in
   imports = [
     nixosModules.services.podman
     nixosModules.services.postgres
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
   ];
 
   sops.secrets = {
@@ -215,7 +215,7 @@ in
     "f /run/lobechat-models.env 0644 root root -"
   ];
 
-  services.traefik.proxies.lobechat = {
+  services.haproxy.proxies.lobechat = {
     rule = "Host(`${domain}`)";
     target = "http://127.0.0.1:${toString port}";
   };

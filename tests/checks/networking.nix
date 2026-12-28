@@ -132,57 +132,79 @@
     assert !(lib.hasInfix "AUTH_KEY=$(cat" script);
     fra0Pkgs.runCommand "tailscale-recovery-test" { } "touch $out";
 
-  tcp-brutal-routing-test =
+  ssh-haproxy-routing-test =
     let
-      render =
-        target:
-        let
-          module = import ../../nixos/modules/optimize/brutal.nix {
-            inherit inputs;
-            inherit (fra0Pkgs) lib;
-            pkgs = fra0Pkgs // {
-              writeShellScriptBin = _: text: { outPath = text; };
-            };
-            config = {
-              boot.kernelPackages = fra0Pkgs.linuxPackages;
-              optimize.brutal = {
-                inherit target;
-                enable = true;
-                globalBandwidth = 500;
-                chinaBandwidth = 320;
-                enableIpv4 = true;
-                enableIpv6 = true;
-                extraCidrs = [
-                  "198.51.100.0/24"
-                  "2001:db8:ffff::/48"
-                ];
-              };
-            };
-          };
-          script = lib.removeSuffix "/bin/tcp-brutal-apply-rules" module.config.content.systemd.services.tcp-brutal-china-rules.serviceConfig.ExecStart;
-        in
-        # The test replaces kernel/proc and binary paths; do not build a kernel.
-        fra0Pkgs.writeText "tcp-brutal-${if target == "cn" then "cn" else "non-cn"}-test.sh" (
-          builtins.unsafeDiscardStringContext script
-        );
+      hosts = config.flake.nixosConfigurations;
+      cu = hosts.cu.config;
+      fra0 = hosts.fra0.config;
+      proxyIngress =
+        fra0.services.haproxy.tcpProxies.shoes or fra0.services.haproxy.tcpProxies.proxy-public;
+      tcpRelays = lib.filter (route: route.protocol == "tcp") cu.services.kernel-relay.mappings;
+      udpRelays = cu.services.kernel-relay.udpStreamRelay.routes;
+      acmeDomains = hosts.arx8.config.security.acme.certs.main.extraDomainNames;
+      fra0AcmeDomains = hosts.fra0.config.security.acme.certs.main.extraDomainNames;
     in
-    fra0Pkgs.runCommand "tcp-brutal-routing-test"
+    assert lib.all (host: host.config.services.haproxy.enable) (lib.attrValues hosts);
+    assert fra0.services.haproxy.maxConnections == 32768;
+    assert lib.hasInfix "maxconn 2000" fra0.services.haproxy.frontends.socks5_front;
+    assert lib.all (host: lib.elem host.config.ports.ssh host.config.services.openssh.ports) (
+      lib.attrValues hosts
+    );
+    assert cu.services.haproxy.frontends ? ssh-cu-50560;
+    assert lib.hasInfix "bind [::]:${toString cu.ports.cu-ssh-forward} v4v6" cu.services.haproxy.config;
+    assert lib.hasInfix "server local 127.0.0.1:${toString cu.ports.ssh}" cu.services.haproxy.config;
+    assert proxyIngress.target == "127.0.0.1:8555";
+    assert proxyIngress.passthrough && proxyIngress.splice;
+    assert !(lib.elem "ziwei-doushu.ts" acmeDomains);
+    assert acmeDomains == [ ];
+    assert lib.elem "dora.im" fra0AcmeDomains;
+    assert lib.elem "autobrr.fra0.dora.im" fra0AcmeDomains;
+    assert !(lib.elem "fra0.dora.im" fra0AcmeDomains);
+    assert lib.all (route: route.remotePort == cu.ports.https) tcpRelays;
+    assert lib.all (route: route.remotePort == cu.ports.proxy-public) udpRelays;
+    fra0Pkgs.runCommand "ssh-haproxy-routing-test" { } "touch $out";
+
+  haproxy-auth-test =
+    let
+      host = config.flake.nixosConfigurations.arx8.config;
+      auth = host.systemd.services.haproxy-auth-config;
+      renewal = host.systemd.services.acme-order-renew-main;
+      legacyCertificateDirectory = "/var/lib/acme/.lego/main/d5e387f32ea6db3c27df";
+      certificateBundle = host.security.acme.certs.main.postRun;
+    in
+    assert auth.serviceConfig.User == host.services.haproxy.user;
+    assert auth.serviceConfig.RuntimeDirectory == "haproxy-auth";
+    assert lib.elem "acme-main.service" auth.after;
+    assert host.security.acme.certs.main.accountKeyType == "EC384";
+    assert lib.elem "/var/lib/acme/.lego/accounts/0bdfb1b32277d81030c3:/tmp/accounts"
+      renewal.serviceConfig.BindPaths;
+    assert lib.hasInfix legacyCertificateDirectory renewal.preStart;
+    assert lib.hasInfix "_.dora.im.crt" renewal.preStart;
+    assert renewal.environment.LEGO_HTTP_TIMEOUT == "30";
+    assert renewal.serviceConfig.TimeoutStartSec == "3min";
+    assert lib.hasInfix "-f /run/haproxy-auth/auth.cfg"
+      host.systemd.services.haproxy.serviceConfig.ExecStart;
+    fra0Pkgs.runCommand "haproxy-auth-test"
       {
-        nativeBuildInputs = with fra0Pkgs; [
-          python3
-          bash
-          gawk
-          coreutils
-          gnugrep
+        nativeBuildInputs = [
+          fra0Pkgs.python3
+          fra0Pkgs.apacheHttpd
+          fra0Pkgs.openssl
+          host.services.haproxy.package
         ];
-        TCP_BRUTAL_CN_SCRIPT = render "cn";
-        TCP_BRUTAL_NON_CN_SCRIPT = render "!cn";
-        TCP_BRUTAL_ALL_SCRIPT = render "all";
+        fixture = fra0Pkgs.writeText "haproxy-auth-test.json" (
+          builtins.toJSON {
+            generatorCommand = auth.serviceConfig.ExecStart;
+            inherit legacyCertificateDirectory;
+            inherit certificateBundle;
+            config = host.environment.etc."haproxy.cfg".source;
+            renewalPreStart = renewal.preStart;
+          }
+        );
       }
       ''
-        mkdir -p tests
-        cp ${../tcp-brutal-routing-test.py} tests/tcp-brutal-routing-test.py
-        python3 -B tests/tcp-brutal-routing-test.py -v
+        python3 -B ${../haproxy-auth.py} "$fixture"
         touch "$out"
       '';
+
 }

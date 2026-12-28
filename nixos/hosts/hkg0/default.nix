@@ -16,16 +16,18 @@
       nixosModules.optimize.minimal
       nixosModules.optimize.ext4
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
       # ../../modules/optimize/disk-reliability.nix
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       # nixosModules.services.derp
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray { core = "shoes"; })
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
+        core = "shoes";
+      })
       nixosModules.nextcloud.talk-edge
     ];
-
-  optimize.brutal.enable = false;
 
   # ── 分布式 Nextcloud Talk HPB 边缘数据/信令面 ────────────────
   services.nextcloud-talk-edge = {

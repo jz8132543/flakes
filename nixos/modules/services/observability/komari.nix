@@ -335,7 +335,7 @@ in
     };
   };
 
-  services.traefik.proxies.komari = {
+  services.haproxy.proxies.komari = {
     rule = "Host(`${hostName}`)";
     target = "http://127.0.0.1:${toString config.ports.komari}";
     homepage = {

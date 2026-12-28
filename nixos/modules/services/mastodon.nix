@@ -131,7 +131,7 @@
       "tailscaled.service"
     ];
   };
-  services.traefik.proxies.mastodon = {
+  services.haproxy.proxies.mastodon = {
     rule = "Host(`${config.services.mastodon.extraConfig.WEB_DOMAIN}`)";
     target = "http://localhost:${toString config.ports.nginx}";
   };

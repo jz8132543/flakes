@@ -16,12 +16,16 @@
       nixosModules.optimize.minimal
       nixosModules.optimize.ext4
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.services.derp
       # nixosModules.services.stun
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray { core = "shoes"; })
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
+        core = "shoes";
+      })
       # nixosModules.services.tuic
       # nixosModules.services.perplexica
       # nixosModules.media.jellyfin
@@ -29,8 +33,6 @@
       # (import nixosModules.services.alist { })
       nixosModules.nextcloud.talk-edge
     ];
-
-  optimize.brutal.enable = false;
 
   services.nextcloud-talk-edge = {
     enable = true;

@@ -21,7 +21,7 @@ let
   envName = "easytier.env";
   settingsFormat = pkgs.formats.toml { };
   # wsPort = config.ports.easytier-ws;
-  easytierTraefikRule = "PathPrefix(`/`)";
+  easytierRootRule = "PathPrefix(`/`)";
 
   listenerUris = [
     "ws://0.0.0.0:${toString cfg.protocols.ws.port}"
@@ -144,7 +144,7 @@ let
   );
 in
 {
-  imports = [ nixosModules.services.traefik ];
+  imports = [ nixosModules.services.haproxy ];
 
   options.services.easytierMesh = {
     enable = (mkEnableOption "EasyTier mesh") // {
@@ -212,12 +212,12 @@ in
       ws.port = mkOption {
         type = types.port;
         default = config.ports.easytier-ws;
-        description = "Public TCP port exposed by Traefik for EasyTier WS.";
+        description = "Public TCP port exposed by HAProxy for EasyTier WS.";
       };
       wss.port = mkOption {
         type = types.port;
-        default = config.ports.easytier-traefik-wss;
-        description = "Public TCP port exposed by Traefik for EasyTier WSS.";
+        default = config.ports.easytier-haproxy-wss;
+        description = "Public TCP port exposed by HAProxy for EasyTier WSS.";
       };
 
       quic.port = mkOption {
@@ -587,7 +587,7 @@ in
         };
       };
 
-      services.traefik.proxies.easytier-rpc = {
+      services.haproxy.proxies.easytier-rpc = {
         rule = "(Host(`${config.networking.fqdn}`) || Host(`et.${config.networking.domain}`)) && (Path(`/et`) || PathPrefix(`/et/`))";
         target = "http://${cfg.rpcPortal}";
         middlewares = [
@@ -596,25 +596,22 @@ in
         ];
       };
 
-      services.traefik.dynamicConfigOptions.http.middlewares.easytier-rpc-stripprefix.stripPrefix.prefixes =
-        [ "/et" ];
+      services.haproxy.middlewares.easytier-rpc-stripprefix.stripPrefix = [ "/et" ];
     }
 
     {
-      services.traefik.staticConfigOptions.entryPoints.easytier = {
+      services.haproxy.entryPoints.easytier = {
         address = ":${toString cfg.protocols.wss.port}";
-        forwardedHeaders.insecure = true;
-        proxyProtocol.insecure = true;
-        transport.respondingTimeouts = {
-          readTimeout = 180;
-          writeTimeout = 180;
-          idleTimeout = 180;
-        };
-        http.tls = { };
+        tls = true;
+        alpn = [ "http/1.1" ];
       };
+      services.haproxy.frontends.ingress-custom-easytier = lib.mkAfter ''
+        timeout client 180s
+        timeout server 180s
+      '';
 
-      services.traefik.proxies.easytier-wss = {
-        rule = easytierTraefikRule;
+      services.haproxy.proxies.easytier-wss = {
+        rule = easytierRootRule;
         target = "http://127.0.0.1:${toString cfg.protocols.ws.port}";
         entryPoints = [ "easytier" ];
       };
@@ -704,7 +701,7 @@ in
         "d /var/lib/easytier-web 0755 root root -"
       ];
 
-      services.traefik.proxies.easytier-web = mkIf (cfg.role == "bootstrap") {
+      services.haproxy.proxies.easytier-web = mkIf (cfg.role == "bootstrap") {
         rule = "Host(`et.${config.networking.domain}`)";
         target = "http://127.0.0.1:${toString cfg.web.port}";
         middlewares = [ "auth" ];

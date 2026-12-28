@@ -149,7 +149,7 @@ in
       '';
     };
 
-    services.traefik.proxies = lib.mkIf cfg.enableLocalSignaling {
+    services.haproxy.proxies = lib.mkIf cfg.enableLocalSignaling {
       nextcloud-talk-hpb = {
         rule = "Host(`${cfg.localSignalingHost}`)";
         target = "http://localhost:${toString config.ports.nextcloud-talk-hpb}";

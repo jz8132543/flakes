@@ -12,7 +12,7 @@
   builderMachineEntry ? null,
   enableGithubAuth ? true,
   enableEmail ? true,
-  enableTraefik ? true,
+  enableHaproxy ? true,
   enableBuilderMachine ? true,
   extraHydraConfig ? ''
     <githubstatus>
@@ -156,8 +156,8 @@ in
       };
     }
 
-    (lib.mkIf enableTraefik {
-      services.traefik.proxies = {
+    (lib.mkIf enableHaproxy {
+      services.haproxy.proxies = {
         hydra = {
           rule = "Host(`" + resolvedHydraHost + "`)";
           target = "http://localhost:${toString config.ports.hydra}";

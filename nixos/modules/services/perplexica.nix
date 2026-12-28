@@ -50,7 +50,7 @@
       OLLAMA = "https://ollama.${config.networking.domain}" # Ollama API URL - http://host.docker.internal:11434
     '';
   };
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     perplexica-frontend = {
       rule = "Host(`p.${config.networking.domain}`)";
       target = "http://localhost:${toString config.ports.perplexica-frontend}";

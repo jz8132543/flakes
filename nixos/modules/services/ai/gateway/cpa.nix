@@ -10,7 +10,7 @@ in
 {
   imports = [
     nixosModules.services.podman
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 
@@ -223,8 +223,8 @@ in
       requires = [ "cpa-init-config.service" ];
     };
 
-    # Traefik 反向代理：统一通过 cpa.${domain} 访问 CPA 原生 WebUI 控制面板与 API
-    services.traefik.proxies.cpa = {
+    # HAProxy 反向代理：统一通过 cpa.${domain} 访问 CPA 原生 WebUI 控制面板与 API
+    services.haproxy.proxies.cpa = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
     };

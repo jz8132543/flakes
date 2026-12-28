@@ -224,7 +224,7 @@ in
       };
     };
 
-    services.traefik.proxies = {
+    services.haproxy.proxies = {
       openclaw = {
         rule = "Host(`${cfg.subdomain}.${config.networking.domain}`)";
         target = "http://127.0.0.1:18789";

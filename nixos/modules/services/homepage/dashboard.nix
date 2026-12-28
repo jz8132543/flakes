@@ -104,38 +104,9 @@ in
       {
         "Tools" = [
           {
-            "Traefik" = {
-              href = "https://${config.networking.fqdn}/dashboard/";
-              icon = "traefik.png";
-              description = "Reverse Proxy";
-              widget = {
-                type = "prometheusmetric";
-                url = "https://metrics.${config.networking.domain}";
-                username = "i";
-                password = "{{HOMEPAGE_VAR_PASSWORD}}";
-                metrics = [
-                  {
-                    label = "Req/s";
-                    query = "sum(rate(traefik_entrypoint_requests_total[1m]))";
-                    format = {
-                      type = "number";
-                      options = {
-                        maximumFractionDigits = 2;
-                      };
-                    };
-                  }
-                  {
-                    label = "Errors/s";
-                    query = "sum(rate(traefik_entrypoint_requests_total{code!~\"2..\"}[1m]))";
-                    format = {
-                      type = "number";
-                      options = {
-                        maximumFractionDigits = 2;
-                      };
-                    };
-                  }
-                ];
-              };
+            "HAProxy" = {
+              icon = "si-haproxy";
+              description = "HTTP, TLS, SSH, and TCP ingress";
             };
           }
           {
@@ -416,7 +387,7 @@ in
     '';
   };
 
-  services.traefik.proxies.homepage = {
+  services.haproxy.proxies.homepage = {
     rule = "Host(`${domain}`)";
     target = "http://127.0.0.1:${toString config.ports.homepage}";
     # priority = 10;

@@ -92,7 +92,7 @@ in
     };
   };
 
-  services.traefik.proxies.seafile = {
+  services.haproxy.proxies.seafile = {
     rule = "Host(`box.${config.networking.domain}`)";
     target = "http://localhost:${toString config.ports.nginx}";
   };

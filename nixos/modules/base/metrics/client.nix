@@ -298,12 +298,12 @@ let
         ];
       };
 
-  traefikTarget = lib.optional (cfg.tier == "standard" && (config.services.traefik.enable or false)) {
-    job_name = "traefik";
+  haproxyTarget = lib.optional (cfg.tier == "standard" && (config.services.haproxy.enable or false)) {
+    job_name = "haproxy";
     metrics_path = "/metrics";
     static_configs = [
       {
-        targets = [ "127.0.0.1:${toString config.ports.traefik-metrics}" ];
+        targets = [ config.services.haproxy.stats.address ];
         labels = {
           instance = config.networking.hostName;
         };
@@ -317,7 +317,7 @@ let
   ++ postgresTarget
   ++ redisTarget
   ++ synapseTarget
-  ++ traefikTarget
+  ++ haproxyTarget
   ++ cfg.extraScrapeTargets;
 
   vmagentScrapeConfig = pkgs.writeText "vmagent-promscrape.json" (
@@ -750,7 +750,7 @@ in
           [
             "--no-collector.cpu.info"
             "--no-collector.cpu.guest"
-            "--collector.systemd.unit-include=^(sys-.*|systemd-.*|sshd|networking|prometheus-vmagent|vmagent|alist|fail2ban|koofr-mount|postgresql|restic-backups-.*|rustic-backups-.*|tailscaled|traefik)\\.service$"
+            "--collector.systemd.unit-include=^(sys-.*|systemd-.*|sshd|networking|prometheus-vmagent|vmagent|alist|fail2ban|haproxy|koofr-mount|postgresql|restic-backups-.*|rustic-backups-.*|tailscaled)\\.service$"
           ]
         else
           [

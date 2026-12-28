@@ -156,7 +156,7 @@ in
     # NETBIRD_AUTH_PKCE_DISABLE_PROMPT_LOGIN=true
   '';
 
-  services.traefik.proxies.netbird = {
+  services.haproxy.proxies.netbird = {
     rule = "Host(`${netbirdDomain}`)";
     target = "http://${netbirdDomain}:${toString config.ports.nginx}";
   };

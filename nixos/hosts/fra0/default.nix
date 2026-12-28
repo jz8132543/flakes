@@ -18,14 +18,13 @@
       ./hardware-configuration.nix
       nixosModules.services.komari.agent
       nixosModules.services.komari.route-probe-helper
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.services.koofr.mount
       nixosModules.services.immich
       nixosModules.services.cortendesk.central
       (import nixosModules.services.hydra { PG = "127.0.0.1"; })
       nixosModules.optimize.dev
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
       nixosModules.services.headscale
       # nixosModules.services.derp
       nixosModules.services.postgres
@@ -39,8 +38,11 @@
       nixosModules.services.obsidian-livesync
       nixosModules.services.zotero-sync-server
       # nixosModules.services.reader
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
         core = "shoes";
         realityServerNames = [
           "speedtest.dora.im"
@@ -48,7 +50,7 @@
           "fra0-fra1-cu.speedtest.dora.im"
         ];
       })
-      nixosModules.services.sub
+      nixosModules.services.sub.settings
       nixosModules.services.cookiecloud
       nixosModules.services.moviepilot
       nixosModules.services.homepage.dashboard
@@ -195,7 +197,7 @@
       {
         name = "fra0";
         server = "fra0";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         transports = [ "tcp" ];
         regions = [ "EU" ];
@@ -220,7 +222,7 @@
       {
         name = "fra1";
         server = "fra1";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         transports = [ "tcp" ];
         regions = [ "EU" ];
@@ -238,14 +240,14 @@
       {
         name = "tyo0";
         server = "tyo0";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
       {
         name = "tyo1";
         server = "tyo1";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "JP" ];
       }
@@ -262,14 +264,14 @@
       {
         name = "hkg5";
         server = "hkg5";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "HK" ];
       }
       {
         name = "hkg0";
         server = "hkg0";
-        port = config.ports.proxy-public;
+        port = 443;
         ipFamilies = [ "ipv4" ];
         xPaddingObfsMode = false;
         transports = [ "tcp" ];
@@ -288,14 +290,14 @@
       {
         name = "sjc0";
         server = "sjc0";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "US" ];
       }
       {
         name = "sjc1";
         server = "sjc1";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "US" ];
         # mihomo-smart policy-priority 系数：仅在策略组 type = "smart" 时生效。
@@ -325,14 +327,14 @@
       {
         name = "sjc2";
         server = "sjc2";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "US" ];
       }
       {
         name = "lax0";
         server = "lax0";
-        port = config.ports.proxy-public;
+        port = 443;
         xPaddingObfsMode = false;
         regions = [ "US" ];
         smartFactor = 2.1;
@@ -397,6 +399,4 @@
       size = 4 * 1024;
     }
   ];
-
-  optimize.brutal.enable = false;
 }

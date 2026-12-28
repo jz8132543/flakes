@@ -37,6 +37,8 @@ in
         ../tests/checks/proxy.nix
         ../tests/checks/pingap.nix
         ../tests/checks/cdn-dns.nix
+        ../tests/checks/cdn-haproxy.nix
+        ../tests/checks/project-secrets.nix
         ../tests/checks/ai-local.nix
       ];
     }

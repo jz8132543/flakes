@@ -696,9 +696,9 @@ in
     };
 
     # ─────────────────────────────────────────────────────────────
-    # Traefik Routes
+    # HAProxy Routes
     # ─────────────────────────────────────────────────────────────
-    services.traefik.proxies = {
+    services.haproxy.proxies = {
       moviepilot = {
         rule = "Host(`${cfg.domain}`) || Host(`moviepilot.${config.networking.domain}`) || Host(`movie.${config.networking.fqdn}`) || Host(`moviepilot.${config.networking.fqdn}`)";
         target = "http://127.0.0.1:${toString cfg.webPort}";
@@ -710,8 +710,6 @@ in
       };
     };
 
-    services.traefik.dynamicConfigOptions.http.middlewares = {
-      moviepilot-stripprefix.stripPrefix.prefixes = [ "/moviepilot" ];
-    };
+    services.haproxy.middlewares.moviepilot-stripprefix.stripPrefix = [ "/moviepilot" ];
   };
 }

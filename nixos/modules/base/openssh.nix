@@ -60,13 +60,13 @@
       default = {
         cu = {
           hostname = "cu.dora.im";
-          port = 50560;
+          port = config.ports.cu-ssh-forward;
           addressFamily = "inet";
           proxyCommand = "none";
         };
         "cu.dora.im" = {
           hostname = "cu.dora.im";
-          port = 50560;
+          port = config.ports.cu-ssh-forward;
           addressFamily = "inet";
           proxyCommand = "none";
         };

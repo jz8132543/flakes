@@ -177,10 +177,21 @@ for name, fixture in FIXTURES.items():
     assert {8443, 8444} <= set(fixture["firewall"]["udp"])
     assert (port in fixture["firewall"]["udp"]) == fixture["tsubasaEnabled"]
     assert 1080 not in fixture["firewall"]["tcp"]
-    assert "xray" not in fixture["traefik"].get("services", {})
-    assert "xray" not in fixture["traefik"].get("routers", {})
+    assert "xray" not in fixture["haproxy"]
     reality_names = args.get("realityServerNames", [args.get("serverName", "speedtest.dora.im")])
+    if core != "shoes":
+        assert "shoes" not in fixture["haproxy"]
+        assert fixture["haproxy"]["proxy-public"]["target"] == f"127.0.0.1:{port}"
+        assert fixture["haproxy"]["proxy-public"]["entryPoints"] == ["https"]
+        assert fixture["haproxy"]["proxy-public"]["passthrough"] is True
+        assert fixture["haproxy"]["proxy-public"]["splice"] is True
+        assert fixture["haproxy"]["proxy-public"]["serverNames"] == reality_names
     if core == "shoes":
+        assert fixture["haproxy"]["shoes"]["target"] == f"127.0.0.1:{port}"
+        assert fixture["haproxy"]["shoes"]["entryPoints"] == ["https"]
+        assert fixture["haproxy"]["shoes"]["passthrough"] is True
+        assert fixture["haproxy"]["shoes"]["splice"] is True
+        assert fixture["haproxy"]["shoes"]["serverNames"] == reality_names
         config_text = json.dumps(config).lower()
         assert "geoip" not in config_text
         assert "geosite" not in config_text

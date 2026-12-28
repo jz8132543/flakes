@@ -44,12 +44,12 @@ let
     injectedCredential =
       lib.hasInfix "secretSource.fromFile" ingressSource
       && lib.hasInfix "CREDENTIALS_DIRECTORY}/proxy-auth" ingressSource;
-    traefikLoopback =
-      testCfg.services.traefik.proxies.dsh.target
+    haproxyLoopback =
+      testCfg.services.haproxy.proxies.dsh.target
       == "http://127.0.0.1:${toString testCfg.ports.dsh-oauth}";
     spoofedHeadersCleared =
-      testCfg.services.traefik.dynamicConfigOptions.http.middlewares.dsh-headers.headers.customRequestHeaders.X-Dsh-Proxy-Auth
-      == "";
+      builtins.elem "X-Dsh-Proxy-Auth" testCfg.services.haproxy.middlewares.dsh-headers.removeRequestHeaders
+      && builtins.elem "Authorization" testCfg.services.haproxy.middlewares.dsh-headers.removeRequestHeaders;
     backupIsolated =
       testCfg.services.restic.backups.dsh.repository == "/mnt/koofr/Services/restic/fra0/deepseek-harness"
       && builtins.elem "/var/lib/dsh/home/sessions/.segments/sessions.sqlite" testCfg.services.restic.backups.dsh.exclude

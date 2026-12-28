@@ -142,7 +142,6 @@ in
   utils.disk = "/dev/nvme0n1";
   nix.gc.automatic = lib.mkForce false;
   environment.systemPackages = with pkgs; [
-    lenovo-legion
     nvtop # 监控显卡状态
     libva-utils
   ];

@@ -78,7 +78,7 @@ in
       webui = pkgs.metacubexd;
       configFile = "/etc/mihomo/config.yaml";
     };
-    services.traefik.proxies.mihomo-dashboard = lib.mkIf config.services.mihomo.enable {
+    services.haproxy.proxies.mihomo-dashboard = lib.mkIf config.services.mihomo.enable {
       rule = "Host(`mihomo.${config.networking.domain}`)";
       target = "http://127.0.0.1:9090/ui/";
       middlewares = [ "auth" ];

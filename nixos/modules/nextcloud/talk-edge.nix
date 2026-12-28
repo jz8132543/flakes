@@ -547,7 +547,7 @@ in
       };
     };
 
-    services.traefik.proxies.talk-edge-signaling = {
+    services.haproxy.proxies.talk-edge-signaling = {
       rule = "Host(`${cfg.edgeDomain}`) && PathPrefix(`/standalone-signaling`)";
       target = "http://127.0.0.1:${toString config.ports.nginx}";
       priority = 100;

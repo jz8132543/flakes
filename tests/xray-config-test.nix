@@ -22,6 +22,32 @@ let
       type = lib.types.attrsOf lib.types.port;
       default = { };
     };
+    options.sops-file.namespace = lib.mkOption {
+      type = lib.types.raw;
+    };
+    options.services.haproxy.tcpProxies = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            target = lib.mkOption { type = lib.types.str; };
+            entryPoints = lib.mkOption { type = lib.types.listOf lib.types.str; };
+            passthrough = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+            };
+            splice = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+            };
+            serverNames = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+            };
+          };
+        }
+      );
+      default = { };
+    };
     options.sops = lib.mkOption {
       type = lib.types.submodule {
         options = {
@@ -30,6 +56,7 @@ let
             type = lib.types.attrsOf (
               lib.types.submodule {
                 options = {
+                  sopsFile = lib.mkOption { type = lib.types.str; };
                   mode = lib.mkOption { type = lib.types.str; };
                   restartUnits = lib.mkOption {
                     type = lib.types.listOf lib.types.str;
@@ -60,6 +87,7 @@ let
       };
     };
     config = {
+      sops-file.namespace = namespace: "/tmp/${namespace}.yaml";
       ports.proxy-public = 8555;
       security.acme.certs."main".domain = "*.dora.im";
       sops.placeholder = lib.genAttrs (map (name: "xray/${name}") secretNames) (name: "@${name}@") // {
@@ -185,7 +213,7 @@ let
           system = pkgs.stdenv.hostPlatform.system;
           modules = [
             fixtureSops
-            (import ../nixos/modules/services/xray.nix args)
+            (import ../nixos/modules/services/proxy/settings.nix args)
             {
               ports.proxy-public = 8555;
               networking.nftables.enable = name != "default";
@@ -228,7 +256,7 @@ let
         else
           lib.getExe package;
       moduleAssertions =
-        ((import ../nixos/modules/services/xray.nix args) {
+        ((import ../nixos/modules/services/proxy/vless.nix args) {
           config = cfg;
           inherit pkgs lib;
         }).assertions;
@@ -262,7 +290,7 @@ let
         extraCommands = cfg.networking.firewall.extraCommands;
         extraInputRules = cfg.networking.firewall.extraInputRules;
       };
-      traefik = cfg.services.traefik.dynamicConfigOptions.tcp or { };
+      haproxy = cfg.services.haproxy.tcpProxies;
       tsubasaEnabled = cfg.services.tsubasa.enable or false;
     };
   fixtures = builtins.toJSON (lib.mapAttrs evaluate cases);

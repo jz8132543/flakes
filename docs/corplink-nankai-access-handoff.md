@@ -63,7 +63,7 @@ file contents.
   - Applies `pkgs/corplink-rs/reconnect-verified.patch` to the Rust source.
   - Applies `pkgs/corplink-rs/patches/wireguard-go/0001-cleanup-netstack-listener.patch`
     to the pinned Go source and runs `go test ./libwg`.
-- `nixos/modules/services/sub.nix`
+- `nixos/modules/services/sub/`
   - Mihomo TUN excludes UID 997 so Corplink's outer transport can bypass Mihomo.
   - Preserve this and the existing routing ownership constraints.
 - `nixos/modules/desktop/mihomo/core.nix` and

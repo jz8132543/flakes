@@ -11,7 +11,6 @@
       services = host.config.systemd.services;
       relay = host.config.services.kernel-relay;
       firewall = host.config.networking.firewall;
-      endpoint = m: { inherit (m) listenPort remoteAddr remotePort; };
       overrideHost =
         family:
         (host.extendModules {
@@ -33,15 +32,21 @@
     assert relay.udpStreamRelay.enable;
     assert lib.all (
       m:
+      let
+        udpRoutes = lib.filter (route: route.listenPort == m.listenPort) relay.udpStreamRelay.routes;
+      in
       m.protocol == "tcp"
       && m.listenPort != host.config.services.tailscalePeerRelay.port
       && lib.elem m.listenPort firewall.allowedTCPPorts
       && lib.elem m.listenPort firewall.allowedUDPPorts
-      &&
-        map endpoint (lib.filter (r: r.listenPort == m.listenPort) relay.udpStreamRelay.routes)
-        == [ (endpoint m) ]
+      && lib.length udpRoutes == 1
+      && (builtins.head udpRoutes).remoteAddr == m.remoteAddr
+      && (builtins.head udpRoutes).remotePort == host.config.ports.proxy-public
     ) relay.mappings;
     assert lib.length relay.udpStreamRelay.routes == lib.length relay.mappings;
+    assert lib.all (
+      route: route.remotePort == host.config.ports.proxy-public
+    ) relay.udpStreamRelay.routes;
     assert services.kernel-relay.requires == [ ];
     assert
       bestServices.kernel-relay.requires == [
@@ -115,7 +120,12 @@
     fra0Pkgs.runCommand "mihomo-runtime-policy-test"
       {
         nativeBuildInputs = [ (fra0Pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
-        routing = builtins.toJSON (import ../ssh-public-tcp-routing-test.nix { inherit lib; });
+        routing = builtins.toJSON (
+          import ../ssh-public-tcp-routing-test.nix {
+            inherit lib;
+            pkgs = fra0Pkgs;
+          }
+        );
       }
       ''
         python3 -B ${source}/tests/test-mihomo-runtime-policy.py -v
@@ -240,7 +250,10 @@
 
   mihomo-smart-group-test =
     let
-      assertions = import ../mihomo-smart-group-test.nix { inherit lib; };
+      assertions = import ../mihomo-smart-group-test.nix {
+        inherit lib;
+        pkgs = fra0Pkgs;
+      };
       failures = lib.attrNames (lib.filterAttrs (_: v: v.expected != v.result) assertions);
     in
     fra0Pkgs.runCommand "mihomo-smart-group-test"

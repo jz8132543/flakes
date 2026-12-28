@@ -9,9 +9,9 @@
     ++ [
       ./hardware-configuration.nix
       nixosModules.optimize.minimal
-      # nixosModules.services.traefik
+      # nixosModules.services.haproxy
       # nixosModules.services.derp
-      (import nixosModules.services.xray {
+      (import nixosModules.services.proxy.settings {
       })
     ];
 

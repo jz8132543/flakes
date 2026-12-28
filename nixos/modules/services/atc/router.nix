@@ -11,11 +11,20 @@ let
   data = (builtins.fromJSON (builtins.readFile ../../../../lib/data/data.json)).cdn;
   controls = filter builtins.isAttrs (data.controlNodes or [ ]);
   pingap = import ../pingap/settings.nix { inherit lib; };
-  edgeNodes = mapAttrsToList (name: edge: {
-    inherit name;
-    inherit (edge) weight;
-    host = "${name}.${domain}";
-  }) pingap.activeEdges;
+  haproxy = import ../cdn/settings.nix { inherit lib; };
+  activeEdges = if cfg.haproxy.enable then haproxy.activeEdges else pingap.activeEdges;
+  probe = if cfg.haproxy.enable then haproxy.probe else pingap.probe;
+  edgeNodes = mapAttrsToList (
+    name: edge:
+    {
+      inherit name;
+      inherit (edge) weight;
+      host = "${name}.${domain}";
+    }
+    // optionalAttrs cfg.haproxy.enable {
+      inherit (edge) ipv4 ipv6;
+    }
+  ) activeEdges;
   origins = controls ++ (filter builtins.isAttrs (data.originNodes or [ ]));
   nsHosts = data.nsHosts or [ data.nsHost ];
   selfNode = findFirst (n: n.name == config.networking.hostName) null controls;
@@ -26,33 +35,52 @@ let
     ipv6 = n.ipv6 or null;
   };
   python = pkgs.python3.withPackages (ps: [ ps.dnslib ]);
+  qualityModule =
+    if cfg.haproxy.enable then
+      pkgs.runCommand "atc-dns-quality-module" { } ''
+        mkdir -p "$out"
+        ln -s ${../cdn/quality.py} "$out/quality.py"
+      ''
+    else
+      null;
 
   # Whitelist public routing data; no Ops credentials enter this derivation.
   steeringConfig = pkgs.writeText "atc-steering.json" (
-    builtins.toJSON {
-      zone = "cdn.${domain}";
-      nameservers = map (n: "${n}.${domain}") nsHosts;
-      admin = "admin.${domain}";
-      ttl = cfg.dns.ttl;
-      edges = edgeNodes;
-      probe = {
-        host = "${pingap.probe.service}.${domain}";
-        inherit (pingap.probe) path;
-        port = config.ports.https;
-      };
-      origins = listToAttrs (map (n: nameValuePair n.name (addresses n)) origins);
-      inherit (data) services;
-      apex_origin = cfg.steering.apexOrigin;
-      origin_bypass_services = cfg.steering.originBypassServices;
-      dns_port = cfg.steering.port;
-      status_port = cfg.steering.statusPort;
-      poll_interval = cfg.steering.pollInterval;
-      poll_budget = cfg.steering.pollBudget;
-      http_timeout = cfg.steering.httpTimeout;
-      max_age = cfg.steering.maxAge;
-      recovery_successes = cfg.steering.recoverySuccesses;
-      slow_start = cfg.steering.slowStartSeconds;
-    }
+    builtins.toJSON (
+      {
+        zone = "cdn.${domain}";
+        nameservers = map (n: "${n}.${domain}") nsHosts;
+        admin = "admin.${domain}";
+        ttl = cfg.dns.ttl;
+        edges = edgeNodes;
+        probe = {
+          host = "${probe.service}.${domain}";
+          inherit (probe) path;
+          port = config.ports.https;
+        };
+        origins = listToAttrs (map (n: nameValuePair n.name (addresses n)) origins);
+        inherit (data) services;
+        apex_origin = cfg.steering.apexOrigin;
+        origin_bypass_services = cfg.steering.originBypassServices;
+        dns_port = cfg.steering.port;
+        status_port = cfg.steering.statusPort;
+        poll_interval = cfg.steering.pollInterval;
+        poll_budget = cfg.steering.pollBudget;
+        http_timeout = cfg.steering.httpTimeout;
+        max_age = cfg.steering.maxAge;
+        recovery_successes = cfg.steering.recoverySuccesses;
+        slow_start = cfg.steering.slowStartSeconds;
+      }
+      // optionalAttrs cfg.haproxy.enable {
+        haproxy = true;
+        state_file = "/var/lib/cdn-control/state.json";
+        known_nodes = attrNames haproxy.edges;
+        route_domain = domain;
+        route_hosts = mapAttrs (name: _: "${name}.${domain}") data.services;
+        quality = import ../cdn/quality.nix { inherit lib config; };
+        quality_max_age = 300;
+      }
+    )
   );
   corefile = pkgs.writeText "Corefile" ''
     cdn.${domain}:${toString cfg.dns.port} {
@@ -77,6 +105,11 @@ in
       default = pkgs.coredns;
       description = "CoreDNS public DNS front door package.";
     };
+    haproxy.enable = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Use pinned HAProxy ingress addresses and local state for weighted CDN DNS steering.";
+    };
     dns = {
       listenAddresses = mkOption {
         type = types.listOf types.str;
@@ -91,7 +124,7 @@ in
       ttl = mkOption {
         type = types.ints.between 1 300;
         default = 30;
-        description = "DNS TTL. Effective weights expand repeated address records; recursive resolvers may deduplicate them.";
+        description = "DNS TTL. HAProxy mode returns one weighted address; legacy Pingap mode expands weights into repeated records.";
       };
       log = mkOption {
         type = types.bool;
@@ -163,8 +196,8 @@ in
       {
         assertion =
           all (n: isInt n.weight && n.weight >= 1) edgeNodes
-          && foldl' (sum: n: sum + n.weight) 0 edgeNodes <= 256;
-        message = "services.atc.router: weights must be positive integers totaling at most 256 repeated DNS records.";
+          && (cfg.haproxy.enable || foldl' (sum: n: sum + n.weight) 0 edgeNodes <= 256);
+        message = "services.atc.router: weights must be positive; legacy repeated-record totals may not exceed 256.";
       }
       {
         assertion = selfNode != null && cfg.dns.listenAddresses != [ ];
@@ -216,7 +249,7 @@ in
     environment.etc."traffic_router/steering.json".source = steeringConfig;
 
     systemd.services.atc-dns-steering = {
-      description = "CDN authoritative DNS and Pingap end-to-end probes";
+      description = "CDN authoritative DNS and end-to-end edge probes";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
@@ -225,8 +258,11 @@ in
         Type = "simple";
         User = "trafficrouter";
         Group = "trafficrouter";
-        ExecStart = "${python}/bin/python3 ${./steering.py} /etc/traffic_router/steering.json";
-        Environment = "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+        ExecStart = "${python}/bin/python3 -B ${./steering.py} /etc/traffic_router/steering.json";
+        Environment = [
+          "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+        ]
+        ++ optional cfg.haproxy.enable "PYTHONPATH=${qualityModule}";
         Restart = "always";
         RestartSec = "2s";
         TimeoutStopSec = "5s";
@@ -246,7 +282,8 @@ in
       restartTriggers = [
         steeringConfig
         ./steering.py
-      ];
+      ]
+      ++ optional cfg.haproxy.enable qualityModule;
     };
     systemd.services.traffic-router = {
       description = "CoreDNS CDN public DNS front door";

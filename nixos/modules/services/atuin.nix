@@ -18,7 +18,7 @@ in
     database.uri = "postgresql://atuin@${PG}/atuin";
     openRegistration = false;
   };
-  services.traefik.proxies.atuin = {
+  services.haproxy.proxies.atuin = {
     rule = "Host(`atuin.${config.networking.domain}`)";
     target = "http://localhost:${toString cfg.port}";
   };

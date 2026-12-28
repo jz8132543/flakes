@@ -27,7 +27,7 @@ let
 in
 {
   imports = [
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.stun
   ];
 
@@ -205,7 +205,7 @@ in
     '';
   };
 
-  services.traefik.proxies.mas = {
+  services.haproxy.proxies.mas = {
     rule = "Host(`m.dora.im`) && (Path(`/.well-known/openid-configuration`) || Path(`/.well-known/webfinger`) || Path(`/.well-known/change-password`) || PathPrefix(`/account`) || PathPrefix(`/authorize`) || PathPrefix(`/login`) || PathPrefix(`/logout`) || PathPrefix(`/register`) || PathPrefix(`/oauth2`) || PathPrefix(`/upstream`) || PathPrefix(`/recover`) || PathPrefix(`/reauth`) || PathPrefix(`/add-email`) || PathPrefix(`/verify-email`) || PathPrefix(`/change-password`) || PathPrefix(`/consent`) || PathPrefix(`/link`) || PathPrefix(`/device`) || PathPrefix(`/complete-compat-sso`) || PathPrefix(`/graphql`) || PathPrefix(`/assets`))";
     target = "http://localhost:${toString config.ports.mas}";
   };

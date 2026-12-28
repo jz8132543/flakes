@@ -9,6 +9,8 @@ let
   safeName = node: lib.replaceStrings [ "." ] [ "_" ] node;
 in
 {
+  imports = [ ./haproxy.nix ];
+
   options.services.tailscale-proxy-pool = {
     enable = lib.mkEnableOption "Tailscale local Docker proxy pool";
 
@@ -154,36 +156,27 @@ in
       };
 
     services.haproxy = {
-      enable = true;
-      config = ''
-        global
-          log stdout format raw local0
-          maxconn 2000
-          user haproxy
-          group haproxy
-
-        defaults
-          log global
-          mode tcp
-          option tcplog
-          timeout connect 5s
-          timeout client  300s
-          timeout server  300s
-          timeout check   8s
-
-        frontend socks5_front
-          bind 127.0.0.1:${toString cfg.poolPort}
-          default_backend socks5_back
-
-        backend socks5_back
-          balance roundrobin
-          option tcp-check
-          default-server inter 10s fall 2 rise 1
-          ${lib.concatStringsSep "\n          " (
-            lib.imap1 (
-              i: node: "server proxy_${safeName node} 127.0.0.1:${toString (10080 + i)} check"
-            ) cfg.exitNodes
-          )}
+      defaultsConfig = lib.mkAfter ''
+        option tcplog
+        timeout connect 5s
+        timeout client 300s
+        timeout server 300s
+        timeout check 8s
+      '';
+      frontends.socks5_front = ''
+        bind 127.0.0.1:${toString cfg.poolPort}
+        maxconn 2000
+        default_backend socks5_back
+      '';
+      backends.socks5_back = ''
+        balance roundrobin
+        option tcp-check
+        default-server inter 10s fall 2 rise 1
+        ${lib.concatStringsSep "\n" (
+          lib.imap1 (
+            i: node: "server proxy_${safeName node} 127.0.0.1:${toString (10079 + i)} check"
+          ) cfg.exitNodes
+        )}
       '';
     };
   };

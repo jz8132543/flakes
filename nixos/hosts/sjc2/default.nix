@@ -9,10 +9,12 @@
       nixosModules.services.komari.route-probe-helper
       nixosModules.optimize.infini
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
-      nixosModules.services.tsubasa
-      (import nixosModules.services.xray {
+      nixosModules.services.haproxy
+      (import nixosModules.services.proxy.settings {
+        protocols = [
+          "tsubasa"
+          "vless"
+        ];
         core = "shoes";
         realityServerNames = [
           "speedtest.dora.im"
@@ -20,8 +22,6 @@
         ];
       })
     ];
-
-  optimize.brutal.enable = false;
 
   environment.networkTune = {
     enable = true;

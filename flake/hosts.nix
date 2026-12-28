@@ -37,6 +37,7 @@ let
   };
 
   commonModules = nixosModules.base.all ++ [
+    nixosModules.services.haproxy
     inputs.home-manager.nixosModules.home-manager
     inputs.nur.modules.nixos.default
     {
@@ -53,7 +54,7 @@ let
     }
   ];
 
-  cdn = import ../nixos/modules/services/pingap/settings.nix { inherit lib; };
+  cdn = import ../nixos/modules/services/cdn/settings.nix { inherit lib; };
   hostModules = lib.mapAttrs (
     name: system:
     [
@@ -63,15 +64,13 @@ let
         nixpkgs.hostPlatform = system;
       })
     ]
-    # Keep the existing control plane until the mTLS material is provisioned.
+    # Keep the old Pingap graph available for rollback, but use the new
+    # dedicated HAProxy graph whenever a host is explicitly prepared.
     ++ (
       if lib.elem name cdn.prepared then
         [
           (
-            if name == cdn.control then
-              nixosModules.services.pingap.control
-            else
-              nixosModules.services.pingap.service
+            if name == cdn.control then nixosModules.services.cdn.control else nixosModules.services.cdn.service
           )
         ]
       else

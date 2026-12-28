@@ -216,7 +216,7 @@ let
 in
 {
   imports = [
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 
@@ -255,7 +255,7 @@ in
       port = lib.mkOption {
         type = lib.types.port;
         default = config.ports.magpie;
-        description = "Port passed to `magpie serve --web` and exposed to Traefik.";
+        description = "Port passed to `magpie serve --web` and exposed to HAProxy.";
       };
     };
 
@@ -440,7 +440,7 @@ in
       };
     };
 
-    services.traefik.proxies.magpie = lib.mkIf cfg.web.enable {
+    services.haproxy.proxies.magpie = lib.mkIf cfg.web.enable {
       rule = "Host(`${cfg.domain}`)";
       target = "http://${cfg.web.bind}:${toString cfg.web.port}";
     };

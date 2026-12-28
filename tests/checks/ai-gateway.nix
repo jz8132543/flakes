@@ -25,7 +25,7 @@
           && !(cfg.systemd.services ? podman-contextforge)
           && !(cfg.systemd.services ? contextforge-db-init)
           && !(cfg.systemd.services ? contextforge-bootstrap)
-          && !(cfg.services.traefik.proxies ? contextforge)
+          && !(cfg.services.haproxy.proxies ? contextforge)
           && !(cfg.ports ? mcp-contextforge-api)
           && !(cfg.sops.templates ? "contextforge-secret.env")
           && !(cfg.sops.secrets ? "contextforge/mcp_api_key")
@@ -63,7 +63,7 @@
           containers.openhands.ports == [ ]
           && lib.elem "--ip=${cfg.services.ai.openhands.network.containerAddress}" containers.openhands.extraOptions
           &&
-            cfg.services.traefik.proxies.openhands.target
+            cfg.services.haproxy.proxies.openhands.target
             == "http://127.0.0.1:${toString cfg.ports.openhands-oauth}"
           && lib.hasInfix "openhands-oauth2-proxy-start" openhands
           && cfg.systemd.services.openhands-oauth2-proxy.serviceConfig.DynamicUser;
@@ -83,15 +83,14 @@
           && lib.hasInfix "10.231.48.1:3280/v1" cfg.services.ai.openhands.gatewayBaseUrl;
         openhandsLegacyEntryRedirects =
           let
-            http = cfg.services.traefik.dynamicConfigOptions.http;
-            alias = http.routers.openhands-aliases;
+            alias = cfg.services.haproxy.proxies.openhands-aliases;
           in
           alias.rule == "Host(`chat.dora.im`)"
           && alias.service == "noop@internal"
           && alias.middlewares == [ "openhands-canonical-domain" ]
           &&
-            http.middlewares.openhands-canonical-domain.redirectRegex.replacement
-            == "https://openhands.dora.im/$1"
+            cfg.services.haproxy.middlewares.openhands-canonical-domain.redirectTo
+            == "https://openhands.dora.im"
           && openhandsClient.redirectUris == [ "https://openhands.dora.im/oauth2/callback" ];
       };
       failed = lib.attrNames (lib.filterAttrs (_: passed: !passed) results);
@@ -234,7 +233,7 @@
       cfg = config.flake.nixosConfigurations.fra0.config;
       gateway = cfg.services.workbuddy2api-hub;
       container = cfg.virtualisation.oci-containers.containers.workbuddy2api-hub;
-      proxy = cfg.services.traefik.proxies.workbuddy2api-hub;
+      proxy = cfg.services.haproxy.proxies.workbuddy2api-hub;
       env = cfg.sops.templates."workbuddy2api-hub-env";
     in
     assert lib.assertMsg (

@@ -9,7 +9,7 @@ let
       weight = 1;
     };
     lax0 = {
-      shared = false;
+      shared = true;
       weight = 2;
     };
     sjc0 = {
@@ -17,7 +17,7 @@ let
       weight = 5;
     };
     sjc1 = {
-      shared = false;
+      shared = true;
       weight = 4;
     };
   };
@@ -109,7 +109,7 @@ assert lib.all (name: edges ? ${name} && lib.elem name prepared) published;
       http_to_https = true;
     };
     servers.metrics = {
-      addr = "127.0.0.1:${toString ports.pingap-metrics}";
+      addr = "127.0.0.1:${toString ports.cdn-haproxy-metrics}";
       prometheus_metrics = "/metrics";
       locations = [ "health" ];
     };

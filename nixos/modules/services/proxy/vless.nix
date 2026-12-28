@@ -460,27 +460,27 @@ in
         "sing-box-extended"
         "shoes"
       ];
-      message = "xray.nix: core must be xray, sing-box-extended, sing-box or shoes";
+      message = "proxy/vless.nix: core must be xray, sing-box-extended, sing-box or shoes";
     }
     {
       assertion = !isXray || lib.versionAtLeast config.services.xray.package.version "26.11.9";
-      message = "xray.nix: REALITY requires Xray 26.11.9 or later";
+      message = "proxy/vless.nix: REALITY requires Xray 26.11.9 or later";
     }
     {
       assertion = realityServerNames != [ ] && lib.elem serverName realityServerNames;
-      message = "xray.nix: realityServerNames must include serverName and contain at least one hostname";
+      message = "proxy/vless.nix: realityServerNames must include serverName and contain at least one hostname";
     }
     {
       assertion = lib.length (lib.unique realityServerNames) == lib.length realityServerNames;
-      message = "xray.nix: REALITY server names must be unique";
+      message = "proxy/vless.nix: REALITY server names must be unique";
     }
     {
       assertion = isXray || isShoes || realityServerNames == [ serverName ];
-      message = "xray.nix: additional REALITY names require Xray or Shoes server core";
+      message = "proxy/vless.nix: additional REALITY names require Xray or Shoes server core";
     }
     {
       assertion = !needProxy || proxyHosts != [ ];
-      message = "xray.nix: needProxy requires at least one proxy host";
+      message = "proxy/vless.nix: needProxy requires at least one proxy host";
     }
     {
       assertion = lib.elem xhttpMode [
@@ -488,44 +488,21 @@ in
         "stream-up"
         "packet-up"
       ];
-      message = "xray.nix: unsupported XHTTP mode";
+      message = "proxy/vless.nix: unsupported XHTTP mode";
     }
     {
       assertion = lib.hasPrefix "/" xhttpPath;
-      message = "xray.nix: XHTTP path must start with /";
+      message = "proxy/vless.nix: XHTTP path must start with /";
     }
     {
       assertion = lib.hasPrefix "https://" healthCheckUrl;
-      message = "xray.nix: health checks must use HTTPS";
+      message = "proxy/vless.nix: health checks must use HTTPS";
     }
     {
       assertion = !socks || socksPort != listenPort;
-      message = "xray.nix: SOCKS and primary inbound ports must differ";
+      message = "proxy/vless.nix: SOCKS and primary inbound ports must differ";
     }
   ];
-  sops.secrets = {
-    "xray/uuid" = {
-      sopsFile = config.sops-file.namespace "xray";
-      mode = "0400";
-    };
-    "xray/private_key" = {
-      sopsFile = config.sops-file.namespace "xray";
-      mode = "0400";
-    };
-    "xray/short_id" = {
-      sopsFile = config.sops-file.namespace "xray";
-      mode = "0400";
-    };
-    "xray/cf_tunnel_token" = {
-      sopsFile = config.sops-file.namespace "xray";
-      mode = "0400";
-    };
-    "xray/public_key" = {
-      sopsFile = config.sops-file.namespace "xray";
-      mode = "0400";
-    };
-  };
-
   sops.templates."xray-config.json" = lib.mkIf isXray {
     mode = "0400";
     restartUnits = [ "xray.service" ];
@@ -718,6 +695,20 @@ in
   services.xray = {
     enable = isXray;
     settingsFile = lib.mkIf isXray config.sops.templates."xray-config.json".path;
+  };
+  services.haproxy.tcpProxies.shoes = lib.mkIf isShoes {
+    target = "127.0.0.1:${toString listenPort}";
+    entryPoints = [ "https" ];
+    passthrough = true;
+    splice = true;
+    serverNames = realityServerNames;
+  };
+  services.haproxy.tcpProxies.proxy-public = lib.mkIf (!isShoes) {
+    target = "127.0.0.1:${toString listenPort}";
+    entryPoints = [ "https" ];
+    passthrough = true;
+    splice = true;
+    serverNames = realityServerNames;
   };
   services.sing-box = {
     enable = !isXray && !isShoes;

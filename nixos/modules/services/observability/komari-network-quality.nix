@@ -270,13 +270,13 @@ in
       publicPort = lib.mkOption {
         type = lib.types.ints.u16;
         default = 8444;
-        description = "Dedicated public mTLS gateway port, separate from Traefik HTTP listeners.";
+        description = "Dedicated public mTLS gateway port, separate from HAProxy HTTP listeners.";
       };
 
       publicHost = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        description = "SNI hostname routed by Traefik to the loopback mTLS gateway.";
+        description = "SNI hostname routed by HAProxy to the loopback mTLS gateway.";
       };
 
       ingressCertificateFile = lib.mkOption {

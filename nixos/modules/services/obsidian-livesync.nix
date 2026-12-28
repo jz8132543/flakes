@@ -126,7 +126,7 @@ in
       couchdbDataDir
     ];
 
-    services.traefik.proxies.obsidian-livesync = {
+    services.haproxy.proxies.obsidian-livesync = {
       rule = "Host(`${syncHost}`)";
       target = "http://127.0.0.1:${toString couchdbPort}";
     };

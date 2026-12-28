@@ -9,7 +9,7 @@ let
   port = config.ports.cookiecloud;
 in
 {
-  imports = [ nixosModules.services.traefik ];
+  imports = [ nixosModules.services.haproxy ];
 
   options.services.cookiecloud = {
     enable = lib.mkOption {
@@ -39,7 +39,7 @@ in
       ];
     };
 
-    services.traefik.proxies.cookiecloud = {
+    services.haproxy.proxies.cookiecloud = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://localhost:${toString port}";
     };

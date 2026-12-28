@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 {
   security.acme = {
     acceptTerms = true;
@@ -13,8 +13,21 @@
   security.acme.certs."main" = {
     domain = "*.dora.im";
     keyType = "EC384";
+    # Keep the pre-accountKeyType NixOS ACME identity and persisted lego state.
+    accountKeyType = "EC384";
     # extraDomainNames = ["dora.im"];
   };
+  systemd.services.acme-order-renew-main.preStart = lib.mkBefore ''
+    legacyCertificateDirectory=/var/lib/acme/.lego/main/d5e387f32ea6db3c27df
+    if [ -s "$legacyCertificateDirectory/_.dora.im.crt" ] \
+      && [ -s "$legacyCertificateDirectory/_.dora.im.key" ]; then
+      for certificateFile in _.dora.im.crt _.dora.im.key _.dora.im.issuer.crt _.dora.im.json; do
+        if [ ! -s "certificates/$certificateFile" ] && [ -s "$legacyCertificateDirectory/$certificateFile" ]; then
+          cp -p -- "$legacyCertificateDirectory/$certificateFile" "certificates/$certificateFile"
+        fi
+      done
+    fi
+  '';
   sops.secrets = {
     "traefik/cloudflare_token" = {
       sopsFile = config.sops-file.namespace "traefik";

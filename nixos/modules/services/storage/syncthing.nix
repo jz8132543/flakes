@@ -123,7 +123,7 @@ in
       "+${pkgs.coreutils}/bin/chmod -R 775 /var/lib/syncthing"
     ];
 
-  services.traefik.proxies.syncthing = {
+  services.haproxy.proxies.syncthing = {
     rule = "Host(`${config.networking.fqdn}`) && PathPrefix(`/syncthing`)";
     target = "http://localhost:${toString config.ports.syncthing}";
     middlewares = [ "strip-prefix" ];

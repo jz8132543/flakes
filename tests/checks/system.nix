@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  inputs,
   fra0Pkgs,
   ...
 }:
@@ -67,11 +66,11 @@
     let
       host = config.flake.nixosConfigurations.arx8;
       kernel = host.config.boot.kernelPackages.kernel;
-      upstream = inputs.nix-cachyos-kernel.packages.x86_64-linux.linux-cachyos-bore-lto-zen4;
+      cacheableKernel = host.pkgs.linuxPackages_latest.kernel;
     in
     assert lib.assertMsg (
-      kernel.drvPath == upstream.drvPath
-    ) "arx8 must use the cacheable upstream BORE LTO Zen 4 kernel";
+      kernel.drvPath == cacheableKernel.drvPath
+    ) "arx8 must use the cacheable NixOS kernel so NVIDIA modules can substitute";
     assert host.config.hardware.nvidia.open;
     host.pkgs.runCommand "arx8-kernel-test"
       {
@@ -80,7 +79,7 @@
         release = kernel.modDirVersion;
       }
       ''
-        for module in nvidia nvidia_drm nvidia_modeset nvidia_uvm legion_laptop brutal v4l2loopback; do
+        for module in nvidia nvidia_drm nvidia_modeset nvidia_uvm legion_laptop v4l2loopback; do
           vermagic=$(modinfo -b "$moduleTree" -k "$release" -F vermagic "$module")
           test "''${vermagic%% *}" = "$release"
         done

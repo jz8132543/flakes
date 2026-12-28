@@ -1,10 +1,14 @@
-{ lib }:
+{ lib, pkgs }:
 let
   # Capture the YAML value without building it or reading any secrets.
   mkSubscription =
     publisher:
-    (import ../nixos/modules/services/sub.nix {
-      inherit lib;
+    let
+      testPkgs = pkgs // {
+        formats = pkgs.formats // {
+          yaml = _: { generate = _: value: value; };
+        };
+      };
       config = {
         networking.domain = "example.test";
         ports.ssh = 1022;
@@ -14,6 +18,7 @@ let
           "xray/uuid" = "@xray/uuid@";
           "xray/public_key" = "@xray/public_key@";
           "xray/short_id" = "@xray/short_id@";
+          tailscale_preauth_key_u = "@tailscale_preauth_key_u@";
         };
         services = {
           mihomo = {
@@ -30,7 +35,7 @@ let
             ];
           };
           # 以独立模块方式导入时不经过模块系统，选项默认值不会自动生效，
-          # 因此在此提供 sub.nix 中被引用的默认值；调用方的取值优先。
+          # 因此在此提供 common.nix 中被引用的默认值；调用方的取值优先。
           subscriptionPublisher = {
             enable = true;
             healthCheckUrl = "https://www.gstatic.com/generate_204";
@@ -76,8 +81,53 @@ let
           // publisher;
         };
       };
-      pkgs.formats.yaml = _: { generate = _: value: value; };
-    }).config.content;
+      protocolConfig = lib.foldl' lib.recursiveUpdate { } (
+        map
+          (
+            path:
+            (import path {
+              inherit config lib;
+              pkgs = testPkgs;
+            }).config
+          )
+          [
+            ../nixos/modules/services/sub/vless.nix
+            ../nixos/modules/services/sub/hysteria2.nix
+            ../nixos/modules/services/sub/tsubasa.nix
+            ../nixos/modules/services/sub/shadowsocks.nix
+          ]
+      );
+      configWithProtocols = lib.recursiveUpdate config protocolConfig;
+      common =
+        (import ../nixos/modules/services/sub/common.nix {
+          config = configWithProtocols;
+          inherit lib;
+          pkgs = testPkgs;
+        }).config.content;
+      generatedConfig = lib.recursiveUpdate configWithProtocols {
+        services.subscriptionPublisher._generated = common.services.subscriptionPublisher._generated;
+      };
+      outputModules =
+        map
+          (
+            path:
+            import path {
+              inherit generatedConfig lib;
+              config = generatedConfig;
+              pkgs = testPkgs;
+            }
+          )
+          [
+            ../nixos/modules/services/sub/mihomo.nix
+            ../nixos/modules/services/sub/mihomo-smart.nix
+            ../nixos/modules/services/sub/aster.nix
+            ../nixos/modules/services/sub/meow.nix
+            ../nixos/modules/services/sub/v2ray.nix
+            ../nixos/modules/services/sub/honk.nix
+          ];
+      outputs = lib.foldl' lib.recursiveUpdate { } (map (module: module.config.content) outputModules);
+    in
+    lib.recursiveUpdate common outputs;
 
   nodes = [
     {
@@ -119,6 +169,16 @@ let
   mainGroups = document: document.sops.templates."subscription/mihomo.yaml".file.proxy-groups;
   # smart 文档：由 smartGroupType 决定是否把 url-test 组升级为 smart。
   smartGroups = document: document.sops.templates."subscription/mihomo-smart.yaml".file.proxy-groups;
+  mainConfig = urlTest.sops.templates."subscription/mihomo.yaml".file;
+  smartConfig = smart.sops.templates."subscription/mihomo-smart.yaml".file;
+  meowConfig = urlTest.sops.templates."subscription/meow.yaml".file;
+  asterConfig = urlTest.sops.templates."subscription/aster.yaml".file;
+  byProxyName = document: name: lib.lists.findFirst (proxy: proxy.name == name) null document.proxies;
+  indexOf =
+    rules: target:
+    (lib.findFirst (entry: entry.rule == target) { index = builtins.length rules; } (
+      lib.imap0 (index: rule: { inherit index rule; }) rules
+    )).index;
   byMainName = document: name: lib.lists.findFirst (g: g.name == name) null (mainGroups document);
   bySmartName = document: name: lib.lists.findFirst (g: g.name == name) null (smartGroups document);
 
@@ -258,6 +318,98 @@ let
   };
 in
 {
+  tailscaleOutboundIsSharedAndPersistent = {
+    expected = {
+      name = "Tailscale";
+      type = "tailscale";
+      control-url = "https://ts.example.test";
+      auth-key = "@tailscale_preauth_key_u@";
+      state-dir = "./tailscale";
+      ephemeral = false;
+      udp = true;
+      accept-routes = true;
+      hostnameUnset = true;
+    };
+    result =
+      let
+        proxy = byProxyName mainConfig "Tailscale";
+      in
+      {
+        inherit (proxy)
+          name
+          type
+          control-url
+          auth-key
+          state-dir
+          ephemeral
+          udp
+          accept-routes
+          ;
+        hostnameUnset = !(proxy ? hostname);
+      };
+  };
+
+  awavenueAndTailnetRulesArePublished = {
+    expected = {
+      provider = {
+        type = "http";
+        behavior = "domain";
+        format = "mrs";
+        url = "https://fastly.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash.mrs";
+        path = "./ruleset/AWAvenue-Ads-Rule-Clash.mrs";
+        interval = 86400;
+      };
+      tailnetRulesBeforePrivateFallback = true;
+      awavenueBeforeGeositeAds = true;
+      magicDnsUsesEmbeddedTailnet = true;
+    };
+    result = {
+      provider = mainConfig."rule-providers".awavenue-ads;
+      tailnetRulesBeforePrivateFallback =
+        indexOf mainConfig.rules "IP-CIDR,fd7a:115c:a1e0::/48,Tailscale,no-resolve"
+        < indexOf mainConfig.rules "IP-CIDR,fd00::/8,DIRECT,no-resolve";
+      awavenueBeforeGeositeAds =
+        indexOf mainConfig.rules "RULE-SET,awavenue-ads,REJECT"
+        < indexOf mainConfig.rules "GEOSITE,category-ads-all,REJECT";
+      magicDnsUsesEmbeddedTailnet = mainConfig.dns.nameserver-policy."+.ts" == [ "ts://Tailscale" ];
+    };
+  };
+
+  sharedTunLeavesTailnetReachable = {
+    expected = {
+      tailscaleInterfaceExcluded = true;
+      ipv4TailnetAddressNotExcluded = true;
+      ulaRangeNotExcluded = true;
+    };
+    result = {
+      tailscaleInterfaceExcluded = builtins.elem "tailscale0" mainConfig.tun.exclude-interface;
+      ipv4TailnetAddressNotExcluded =
+        !(builtins.elem "100.64.0.0/10" mainConfig.tun.route-exclude-address);
+      ulaRangeNotExcluded = !(builtins.elem "fd00::/8" mainConfig.tun.route-exclude-address);
+    };
+  };
+
+  meowRemovesUnsupportedTailnetOutbound = {
+    expected = {
+      hasTailscaleOutbound = false;
+      tailnetRulesUseDirectFallback = true;
+      awavenueRuleSetKept = true;
+      magicDnsUsesNativeResolver = [ "100.100.100.100:53" ];
+    };
+    result = {
+      hasTailscaleOutbound = byProxyName meowConfig "Tailscale" != null;
+      tailnetRulesUseDirectFallback = builtins.elem "DOMAIN-SUFFIX,ts,DIRECT" meowConfig.rules;
+      awavenueRuleSetKept =
+        meowConfig."rule-providers".awavenue-ads == mainConfig."rule-providers".awavenue-ads;
+      magicDnsUsesNativeResolver = meowConfig.dns.nameserver-policy."+.ts";
+    };
+  };
+
+  asterAndSmartKeepTailnetOutbound = {
+    expected = true;
+    result = byProxyName smartConfig "Tailscale" != null && byProxyName asterConfig "Tailscale" != null;
+  };
+
   # 主文档必须保持上游 mihomo 可解析：区域组恒为 url-test，
   # 且不出现任何 smart 专属键，否则普通内核会拒绝启动。
   mainDocumentStaysUpstreamCompatible = {

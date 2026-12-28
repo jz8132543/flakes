@@ -12,7 +12,7 @@ in
 {
   imports = [
     nixosModules.services.podman
-    nixosModules.services.traefik
+    nixosModules.services.haproxy
     nixosModules.services.rustic
   ];
 
@@ -34,7 +34,7 @@ in
     port = lib.mkOption {
       type = lib.types.port;
       default = config.ports.workbuddy2api-hub;
-      description = "Loopback port exposed to Traefik.";
+      description = "Loopback port exposed to HAProxy.";
     };
 
     dataDir = lib.mkOption {
@@ -113,7 +113,7 @@ in
       '';
     };
 
-    services.traefik.proxies.workbuddy2api-hub = {
+    services.haproxy.proxies.workbuddy2api-hub = {
       rule = "Host(`${cfg.domain}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
     };

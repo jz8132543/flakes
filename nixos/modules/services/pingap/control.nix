@@ -94,7 +94,7 @@ in
         map
           (addr: {
             inherit addr;
-            port = ports.pingap-config;
+            port = ports.cdn-config;
             ssl = true;
           })
           [
@@ -110,7 +110,7 @@ in
       };
     };
     systemd.services.nginx.after = [ "sops-install-secrets.service" ];
-    networking.firewall.allowedTCPPorts = [ ports.pingap-config ];
+    networking.firewall.allowedTCPPorts = [ ports.cdn-config ];
 
     systemd.services.pingap-seed = {
       description = "Validate and atomically publish the Pingap edge configuration";

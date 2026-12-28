@@ -28,7 +28,7 @@ let
     }
   ];
 
-  # Extract domain names from Traefik proxies rules: Host(`...`)
+  # Extract public domain names from HAProxy route match expressions.
   extractHostFromRule =
     rule:
     let
@@ -36,9 +36,9 @@ let
     in
     if m != null then builtins.head m else null;
 
-  traefikProxyHosts = lib.unique (
+  haproxyProxyHosts = lib.unique (
     lib.filter (h: h != null) (
-      lib.mapAttrsToList (_name: proxy: extractHostFromRule proxy.rule) config.services.traefik.proxies
+      lib.mapAttrsToList (_name: proxy: extractHostFromRule proxy.rule) config.services.haproxy.proxies
     )
   );
 
@@ -69,9 +69,9 @@ let
   isPrimaryDomainPublic =
     h: lib.hasSuffix ".${config.networking.domain}" h || h == config.networking.domain;
 
-  traefikPublicHosts = lib.filter (
+  haproxyPublicHosts = lib.filter (
     h: !isInternalOrRegex h && !isNodeSpecific h && isPrimaryDomainPublic h
-  ) traefikProxyHosts;
+  ) haproxyProxyHosts;
 
   # Build list of blackbox targets (public endpoints only)
   allBlackboxTargets = lib.unique cfg.publicEndpoints;
@@ -88,7 +88,7 @@ let
 
   unmonitoredHosts = lib.filter (
     host: !(builtins.elem host monitoredHostnames) && !(builtins.elem host cfg.exemptedEndpoints)
-  ) traefikPublicHosts;
+  ) haproxyPublicHosts;
 in
 {
   options.services.cluster-monitoring.server = {
@@ -160,7 +160,7 @@ in
       {
         assertion = unmonitoredHosts == [ ];
         message = ''
-          The following Traefik public service endpoints are not included in blackbox monitoring:
+          The following HAProxy public service endpoints are not included in blackbox monitoring:
             ${lib.concatStringsSep ", " unmonitoredHosts}
           Please add them to services.cluster-monitoring.server.publicEndpoints or exemptedEndpoints.
         '';
@@ -207,8 +207,8 @@ in
       };
     };
 
-    # Traefik proxy for VictoriaMetrics protected by auth middleware
-    services.traefik.proxies.victoriametrics = {
+    # HAProxy proxy for VictoriaMetrics protected by BasicAuth middleware
+    services.haproxy.proxies.victoriametrics = {
       rule = "Host(`metrics.${config.networking.domain}`)";
       target = "http://127.0.0.1:${toString config.ports.victoriametrics}";
       middlewares = [ "auth" ];

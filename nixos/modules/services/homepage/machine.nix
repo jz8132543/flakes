@@ -121,9 +121,8 @@ in
     {
       "System" = [
         {
-          "Traefik" = {
-            href = "/dashboard/";
-            icon = "traefik.png";
+          "HAProxy" = {
+            icon = "si-haproxy";
             description = "Reverse Proxy";
           };
         }
@@ -164,14 +163,14 @@ in
     }
   ];
 
-  services.traefik.proxies.homepage-machine = {
+  services.haproxy.proxies.homepage-machine = {
     rule = "Host(`${fqdn}`) && (Path(`/home`) || PathPrefix(`/home/`))";
     target = "http://127.0.0.1:${toString config.ports.homepage-machine}";
     priority = 50;
     middlewares = [ "strip-prefix" ];
   };
 
-  services.traefik.proxies.homepage-machine-assets = {
+  services.haproxy.proxies.homepage-machine-assets = {
     rule = "Host(`${fqdn}`) && (PathPrefix(`/home/_next`) || PathPrefix(`/_next`) || PathPrefix(`/home/images`) || PathPrefix(`/images`) || PathPrefix(`/home/api/config`) || PathPrefix(`/api/config`) || PathPrefix(`/home/icons`) || PathPrefix(`/icons`) || PathPrefix(`/home/site.webmanifest`) || PathPrefix(`/site.webmanifest`))";
     target = "http://127.0.0.1:${toString config.ports.homepage-machine}";
     priority = 50;

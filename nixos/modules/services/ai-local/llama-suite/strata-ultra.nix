@@ -155,16 +155,7 @@ in
       '';
     };
 
-    services.open-webui.environment = {
-      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
-      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local";
-    };
-    systemd.services.open-webui.environment = {
-      OPENAI_API_BASE_URLS = lib.mkForce "http://127.0.0.1:${toString cfg.port}/v1;http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
-      OPENAI_API_KEYS = lib.mkForce "sk-local;sk-local";
-    };
-
-    services.traefik.proxies.strata-ultra = {
+    services.haproxy.proxies.strata-ultra = {
       rule = "Host(`strata-ultra.${config.networking.domain}`)";
       target = "http://127.0.0.1:${toString cfg.port}";
       middlewares = [ "auth" ];

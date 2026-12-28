@@ -9,13 +9,10 @@
       ./hardware-configuration.nix
       ./hardware.nix
       nixosModules.optimize.network-desktop
-      nixosModules.optimize.brutal
-      nixosModules.services.traefik
+      nixosModules.services.haproxy
       nixosModules.optimize.dev
       nixosModules.services.qbittorrent
     ];
-
-  optimize.brutal.target = "!cn";
 
   environment.desktop.dpi = 192;
   desktop.nvidia.mode = "sync";

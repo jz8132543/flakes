@@ -106,7 +106,7 @@
     restartUnits = [ "nextcloud-setup.service" ];
   };
 
-  services.traefik.proxies.owncloud = {
+  services.haproxy.proxies.owncloud = {
     rule = "Host(`cloud.${config.networking.domain}`)";
     target = "http://localhost:${toString config.services.nginx.defaultHTTPListenPort}";
   };

@@ -18,7 +18,7 @@ let
   };
   # The relay module opens its own TCP and UDP listeners.
   otherMappedPorts = [
-    50560
+    config.ports.cu-ssh-forward
     config.ports.tailscale-peer-relay-cu
     50567
     50568
@@ -36,7 +36,6 @@ in
       nixosModules.services.komari.route-probe-helper
       nixosModules.optimize.minimal
       nixosModules.optimize.anti-balloon
-      nixosModules.optimize.brutal
       nixosModules.nextcloud.talk-edge
       # nixosModules.optimize.infini
       # nixosModules.services.derp
@@ -44,7 +43,6 @@ in
       nixosModules.services.cortendesk.relay
     ];
 
-  optimize.brutal.enable = false;
   services.tailscalePeerRelay = {
     port = config.ports.tailscale-peer-relay-cu;
   };
@@ -120,20 +118,21 @@ in
       {
         listenPort = 50561;
         remoteAddr = "fra0.dora.im";
-        remotePort = config.ports.proxy-public;
+        remotePort = config.ports.https;
         tcpLoadBalance = "roundrobin";
         protocol = "tcp";
       }
       {
         listenPort = 50562;
         remoteAddr = "fra1.dora.im";
-        remotePort = config.ports.proxy-public;
+        remotePort = config.ports.https;
         tcpLoadBalance = "roundrobin";
         protocol = "tcp";
       }
       (
         tyo1Relay
         // {
+          remotePort = config.ports.https;
           tcpLoadBalance = "roundrobin";
           protocol = "tcp";
         }
@@ -141,7 +140,7 @@ in
       {
         listenPort = 50564;
         remoteAddr = "sjc2.dora.im";
-        remotePort = config.ports.proxy-public;
+        remotePort = config.ports.https;
         tcpFamily = "ipv4";
         tcpLoadBalance = "roundrobin";
         tcpBalancePathNames = [ "unicom-v4" ];
@@ -150,6 +149,7 @@ in
       (
         hkg5Relay
         // {
+          remotePort = config.ports.https;
           tcpLoadBalance = "roundrobin";
           protocol = "tcp";
         }
@@ -177,7 +177,7 @@ in
     };
   };
   # ports.derp-stun = lib.mkForce 50568;
-  # services.traefik.proxies.derp.rule = lib.mkForce "Host(`${config.networking.fqdn}`)";
+  # services.haproxy.proxies.derp.rule = lib.mkForce "Host(`${config.networking.fqdn}`)";
   # ports.turn-stun = lib.mkForce 50568;
   environment.altHTTPS = 50569;
 

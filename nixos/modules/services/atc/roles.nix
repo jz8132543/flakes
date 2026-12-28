@@ -29,8 +29,8 @@ in
     (mkIf isEdgeNode {
       services.atc.edge.enable = mkDefault true;
       services.atc.tuning.enable = mkDefault true;
-      # 确保边缘节点覆盖任何优化模块 (如 infini.nix) 中的关闭设定，强制开启 Traefik 与证书
-      services.traefik.enable = mkOverride 40 true;
+      # Keep the shared HAProxy ingress enabled on CDN edges.
+      services.haproxy.enable = mkOverride 40 true;
       security.acme.certs.main.domain = mkOverride 40 "*.${config.networking.domain}";
       systemd.services.acme-order-renew-main.enable = mkOverride 40 true;
       systemd.timers.acme-renew-main.enable = mkOverride 40 true;

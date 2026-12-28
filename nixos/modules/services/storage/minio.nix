@@ -21,7 +21,7 @@
     MINIO_ROOT_PASSWORD=${config.sops.placeholder."minio/password"}
     MINIO_UPDATE=off
   '';
-  services.traefik.proxies = {
+  services.haproxy.proxies = {
     minio = {
       rule = "Host(`minio.${config.networking.domain}`)";
       target = "http://localhost:${toString config.ports.minio}";

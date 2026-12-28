@@ -31,7 +31,7 @@
 | **3. 协议穿透与隔离层** | `pkgs/mimic/`<br>`dn42/base.nix`<br>`overlay-isolation.nix`      | **Fake-TCP 穿透 + 内核协议栈隔离**：将 UDP 4500 包装为伪 TCP 突破运营商封锁；nftables raw notrack 杜绝 conntrack 丢包；Priority 80/81/90 策略路由保障底层隧道直通。 |
 | **4. 内部动态路由层**   | `dn42/mesh.nix` (BIRD 2)                                         | **ETX 丢包率 + RTT 往返时延联合寻优**：通配接口 `dn42x-*` 采用 `type wireless`，实时感知线路丢包与 Bufferbloat 拥塞，秒级无缝倒换。外部 eBGP 严格隔离。             |
 | **5. 专网权威 DNS 层**  | `services/networking/dn42/base.nix` (dnsmasq)                    | **原生树状 DNS 权威解析**：由 DN42 模块内的 dnsmasq 托管 `dora.dn42` 及反向解析 PTR Zone，与 ATC CDN 的 Traffic Router 完全解耦，不共享代码与端口。                 |
-| **6. L7 代理与分流层**  | `services/sub.nix`<br>`desktop/mihomo/core.nix`                  | **双链路节点裂变与免打标跨端通用**：自动裂变公网与 `.dora.dn42` 节点；修复 TUN 路由自捕获死锁；保障手机端（Box for KernelSU）免打标全局可用。                       |
+| **6. L7 代理与分流层**  | `services/sub/`<br>`desktop/mihomo/core.nix`                     | **双链路节点裂变与免打标跨端通用**：自动裂变公网与 `.dora.dn42` 节点；修复 TUN 路由自捕获死锁；保障手机端（Box for KernelSU）免打标全局可用。                       |
 | **7. 实时监控层**       | `metrics/client.nix`<br>`hosts.json`                             | **Material Design 拓扑大屏**：纯 Bash textfile 采集器导出吞吐/延迟/丢包；ECharts 拓扑流光图在线变绿、离线变红，全数据驱动无硬编码。                                 |
 
 ---
@@ -345,7 +345,7 @@ Mihomo TUN 开启后，会在内核中创建虚拟网卡 `Meta`，并向策略�
 
 无需在订阅配置中手动维护任何公网节点的 IP 排除列表，在操作系统内核层（`nixos/modules/desktop/mihomo/routing.nix`）实现前置拦截：
 
-1. **多端订阅（`sub.nix`）彻底解耦**：
+1. **多端订阅（`services/sub/`）彻底解耦**：
    - 保持 `auto-detect-interface = false;`（兼顾手机与 DN42 多路径选路）；
    - 绝不往 `route-exclude-address` 注入动态节点公网 IP（新增节点零变更、零构建）；
    - 移除 `proxy-server-nameserver`，交由 `nameserver-policy` 分流树处理，杜绝公网 DNS 抢答造成的 NXDOMAIN 负缓存死锁。
@@ -391,7 +391,7 @@ Mihomo TUN 开启后，会在内核中创建虚拟网卡 `Meta`，并向策略�
 
 #### 2. 终极解法
 
-- **多端订阅配置文件（`sub.nix`）内部严禁出现 `routing-mark` 配置**；
+- **多端订阅配置文件（`services/sub/`）内部严禁出现 `routing-mark` 配置**；
 - 电脑端（NixOS）的防回环能力完全由系统级 `mihomo/routing.nix`（通过 nftables `skuid 998` 匹配守护进程）在操作系统层面独立承载；
 - 手机端交给 Box for KernelSU 自身的 VpnService / iptables 机制自闭环，一套订阅在手机与电脑间完美通用。
 
@@ -452,7 +452,7 @@ Priority 90:  ip rule add to 172.20.0.0/14 lookup main
 
 #### 1. 深度病因剖析
 
-在桌面/笔记本（如 ARX8）环境中，大量基础服务依赖 `network-online.target`（包括 `mihomo.service`、`strongswan-swanctl.service`、`traefik.service`、`tcp-brutal-china-rules.service` 等）。
+在桌面/笔记本（如 ARX8）环境中，大量基础服务依赖 `network-online.target`（包括 `mihomo.service`、`strongswan-swanctl.service`、`haproxy.service` 等）。
 开机时出现“概率性连不上外网”，其关键根因在于：
 
 1. **NetworkManager 默认纳管了虚拟网卡**：NetworkManager 默认会去监控 `dn42`（dummy 网卡）以及动态创建的 `xfrm*`、`Meta`、`tailscale0` 等。这些网卡在开机瞬间尚未完成密钥协商或未分配常规 DHCP IP，导致 NetworkManager 将其视为“未稳定接口”；
@@ -562,12 +562,6 @@ Priority 90:  ip rule add to 172.20.0.0/14 lookup main
 物理接口上的地址变化仍由 MOBIKE 处理。接口名单在 daemon 初始化时加载；新增或替换物理接口后需要重新启动 daemon，不能仅凭文件改写或普通配置 reload 断言接口名单已更新。如果没有可用 underlay 名，使用不匹配的占位名而不是空字符串，避免退回“允许所有接口”。
 
 抓包同时看到 arx8 向 fra0 发送 Babel Hello/IHU，而该时段 fra0 对应 XFRM 未看到这些入站包。Metric 65535 / RTT 0 是缺少反向 IHU 的结果，不足以单独证明 RTT 参数、重复 link-local 或 MOBIKE 是唯一丢包原因。部署后仍须用双向 SA/包计数、Babel 邻居与内核 FIB 验证实际恢复；本地隔离测试通过不等于现网 ping 已恢复。
-
-### 3.10 独立服务错误：TCP Brutal 丢失 IPv6 onlink 标志
-
-hkg5 地址 `2401:2660:2:93::a/64` 的默认网关是该 `/64` 外的 `2401:2660:2::1`，networkd 已正确配置 `GatewayOnLink=true`，实际 default route 有 `onlink`。`optimize/brutal.nix` 的旧生成器仅复制 `via/dev`，向 China CIDR 安装路由时触发 `RTNETLINK answers: No route to host`。
-
-修复从同一条默认路由/下一跳记录提取设备、网关和 flag，只有实际选中的带网关记录含 `onlink` 时才继承；同时覆盖 `cn`、`!cn`、排除网段和额外 CIDR。不能无条件给所有网关加 `onlink`，也不能从另一个默认出口混取网关或 flag。该错误独立于 DN42 租约与 Babel；回归使用隔离 `ip`/proc 替身，不修改真实内核路由。
 
 ---
 
@@ -693,7 +687,7 @@ vmstat 1 5
 #### 4. 仓库回归测试（不部署）
 
 ```bash
-nix build path:.#checks.x86_64-linux.dn42-sdwan-state-test path:.#checks.x86_64-linux.tcp-brutal-routing-test --no-link
+nix build path:.#checks.x86_64-linux.dn42-sdwan-state-test --no-link
 ```
 
-测试使用临时状态目录、隔离网络命名空间和命令替身，验证租约续期/过期、动态注册、并发写入、非法输入拒绝、实际生成的 Controller/Agent、Babel 路由优先级、精确 underlay 名和 TCP Brutal onlink 继承，不连接生产节点或启动生产服务。网络命名空间不可用时内核 FIB 测试会明确跳过，其余模拟器检查仍运行。`path:.` 包含工作区新增文件，并使用仓库锁定输入，不依赖全局 Flake registry。
+测试使用临时状态目录、隔离网络命名空间和命令替身，验证租约续期/过期、动态注册、并发写入、非法输入拒绝、实际生成的 Controller/Agent、Babel 路由优先级和精确 underlay 名，不连接生产节点或启动生产服务。网络命名空间不可用时内核 FIB 测试会明确跳过，其余模拟器检查仍运行。`path:.` 包含工作区新增文件，并使用仓库锁定输入，不依赖全局 Flake registry。

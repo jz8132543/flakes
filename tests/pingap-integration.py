@@ -214,12 +214,26 @@ def exercise(f, stack):
     port = int(shared["PINGAP_EDGE_ADDR"].rsplit(":", 1)[1])
     pingap = stack.enter_context(service(*command, env=env | shared, stop=signal.SIGINT))
     ready(pingap, lambda: tls_request(port, host), "shared Pingap stream")
-    Path("route.yml").write_text(json.dumps(f["route"]))
-    traefik = stack.enter_context(service(
-        "traefik", "--entrypoints.https.address=127.0.0.1:18444", f"--providers.file.filename={root}/route.yml",
-        "--providers.file.watch=false", "--global.checknewversion=false", "--log.level=ERROR",
-    ))
-    ready(traefik, lambda: tls_request(18444, host), "Traefik passthrough")
+    pingap_target = f["route"]["pingap-cdn"]["target"].rsplit(":", 1)[1]
+    Path("haproxy.cfg").write_text(f"""global
+  maxconn 128
+defaults
+  mode tcp
+  timeout connect 5s
+  timeout client 15m
+  timeout server 15m
+frontend ingress
+  bind 127.0.0.1:18444
+  tcp-request inspect-delay 3s
+  acl pingap_sni req.ssl_sni -i {host}
+  tcp-request content reject unless pingap_sni
+  use_backend pingap if pingap_sni
+backend pingap
+  server pingap 127.0.0.1:{pingap_target}
+""")
+    run("haproxy", "-c", "-f", str(root / "haproxy.cfg"))
+    ingress = stack.enter_context(service("haproxy", "-db", "-f", str(root / "haproxy.cfg")))
+    ready(ingress, lambda: tls_request(18444, host), "HAProxy passthrough")
 
     secret = secrets.token_urlsafe(24)
     Path("admin").write_text(secret)
@@ -250,9 +264,9 @@ def exercise(f, stack):
     assert tls_request(port, "changed.invalid"), "data plane failed after gateway shutdown"
     rejected(port, host)
     stack.enter_context(nginx("gateway", f["gateway"], gateway_config))
-    ready(pingap, lambda: tls_request(18444, host), "missed update after gateway recovery")
+    ready(ingress, lambda: tls_request(18444, host), "missed update after gateway recovery")
     rejected(port, "changed.invalid")
-    print("PASS: Traefik passthrough, authenticated admin config, hot reload, gateway outage and recovery")
+    print("PASS: HAProxy passthrough, authenticated admin config, hot reload, gateway outage and recovery")
 
 
 if __name__ == "__main__":

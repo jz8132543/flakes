@@ -7,7 +7,7 @@ this process binds DNS and its operational HTTP interface only to loopback.
 """
 
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 import http.client
@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 
-from dnslib import A, AAAA, CNAME, DNSHeader, DNSRecord, NS, QTYPE, RCODE, RR, SOA
+from dnslib import A, AAAA, CNAME, DNSHeader, DNSRecord, EDNSOption, NS, QTYPE, RCODE, RR, SOA
 
 
 LOG = logging.getLogger("atc-steering")
@@ -34,6 +34,9 @@ LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 RFC3339 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\Z")
 FAMILIES = ("ipv4", "ipv6")
 MAX_BODY = 1024 * 1024
+MAX_STATE = 128 * 1024
+ECS_OPTION = 8
+QUALITY_REGIONS = ("ct", "cu", "cm")
 
 
 def json_object(pairs):
@@ -118,6 +121,99 @@ def performance(payload, now, max_age):
         return 0, "metrics_malformed", 0
 
 
+def parse_state(payload, edge_names, route_hosts, now=None, max_age=90):
+    """Validate one atomic control-plane snapshot; invalid input closes all edges."""
+    if not isinstance(payload, dict) or set(payload) - {"nodes", "force_origin", "load", "routes", "updated_at"}:
+        raise ValueError("state_shape")
+    if not {"nodes", "force_origin", "routes", "updated_at"} <= set(payload):
+        raise ValueError("state_missing_field")
+    now = time.time() if now is None else now
+    updated_at = number(payload["updated_at"], low=0)
+    if updated_at > now + 30 or now - updated_at > max_age:
+        raise ValueError("state_stale")
+    nodes = payload["nodes"]
+    if not isinstance(nodes, dict) or any(
+        not isinstance(name, str) or name not in edge_names or state not in ("active", "drain", "disabled")
+        for name, state in nodes.items()
+    ):
+        raise ValueError("state_nodes")
+    if type(payload["force_origin"]) is not bool:
+        raise ValueError("state_force_origin")
+    routes = payload["routes"]
+    if not isinstance(routes, list) or any(not isinstance(route, str) or route not in route_hosts for route in routes):
+        raise ValueError("state_routes")
+    if len(set(routes)) != len(routes):
+        raise ValueError("state_duplicate_route")
+    load = payload.get("load", {})
+    if not isinstance(load, dict) or any(name not in edge_names for name in load):
+        raise ValueError("state_load")
+    normalized_load = {}
+    for name, values in load.items():
+        if not isinstance(values, dict) or set(values) != {"connections", "errors"}:
+            raise ValueError("state_load_fields")
+        normalized_load[name] = {
+            key: number(value, high=1) for key, value in values.items()
+        }
+    return {
+        "nodes": dict(nodes),
+        "force_origin": payload["force_origin"],
+        "load": normalized_load,
+        "routes": set(routes),
+        "updated_at": updated_at,
+    }
+
+
+def parse_ecs(option):
+    """Parse RFC 7871 ECS without inferring address bits absent from the query."""
+    data = getattr(option, "data", None)
+    if not isinstance(data, bytes) or len(data) < 4:
+        raise ValueError("ecs_short")
+    family, source, scope = struct.unpack("!HBB", data[:4])
+    if family not in (1, 2):
+        if scope != 0:
+            raise ValueError("ecs_scope")
+        return {
+            "family": family,
+            "unknown": True,
+            "response": lambda response_scope: EDNSOption(
+                ECS_OPTION, data[:2] + data[2:3] + bytes((response_scope,)) + data[4:]
+            ),
+            "region": None,
+            "scope": 0,
+        }
+    bits = 32 if family == 1 else 128
+    if source > bits or scope != 0:
+        raise ValueError("ecs_prefix")
+    size = (source + 7) // 8
+    address = data[4:]
+    if len(address) != size:
+        raise ValueError("ecs_length")
+    if source % 8 and address and address[-1] & ((1 << (8 - source % 8)) - 1):
+        raise ValueError("ecs_host_bits")
+    padded = address.ljust(bits // 8, b"\0")
+    ip = ipaddress.ip_address(padded)
+    network = ipaddress.ip_network(f"{ip}/{source}", strict=False)
+    return {
+        "family": family,
+        "unknown": False,
+        "network": network,
+        "source": source,
+        "address": address,
+        "response": lambda response_scope: EDNSOption(
+            ECS_OPTION, struct.pack("!HBB", family, source, response_scope) + address
+        ),
+        "region": None,
+        "scope": 0,
+    }
+
+
+def p95(values):
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
+
+
 @dataclass
 class Admission:
     successes: int = 0
@@ -127,6 +223,22 @@ class Admission:
     last_monitor: float = 0
     last_metrics: float = 0
     logged_at: float = -math.inf
+
+
+@dataclass
+class HaproxyAdmission:
+    successes: int = 0
+    failures: int = 0
+    admitted_at: float | None = None
+    ewma_latency: float = 0
+    score: float = 0
+    last_success: float = 0
+    tcp_rtt: float = 0
+    ttfb: float = 0
+    status: int = 0
+    reason: str = "startup"
+    logged_at: float = -math.inf
+    history: list = field(default_factory=list)
 
 
 class Scheduler:
@@ -142,6 +254,9 @@ class Scheduler:
         self.edges = config["edges"]
         self.origins = config["origins"]
         self.services = config["services"]
+        self.haproxy = config.get("haproxy", False)
+        if type(self.haproxy) is not bool:
+            raise ValueError("invalid_mode")
         if len(self.edges) > 128 or len(self.origins) > 128 or len(self.services) > 128:
             raise ValueError("configuration_limit")
         names = [edge["name"] for edge in self.edges]
@@ -162,9 +277,9 @@ class Scheduler:
             number(edge["weight"], low=1, high=256)
             if type(edge["weight"]) is not int:
                 raise ValueError("weight_requires_integer")
-            if not edge.get("ipv4") and not (config.get("probe") and edge.get("host")):
+            if not self.haproxy and not edge.get("ipv4") and not (config.get("probe") and edge.get("host")):
                 raise ValueError("metrics_requires_ipv4")
-        if sum(edge["weight"] for edge in self.edges) > 256:
+        if not self.haproxy and sum(edge["weight"] for edge in self.edges) > 256:
             raise ValueError("weighted_record_limit")
         self.max_age = number(config.get("max_age", 20), low=1, high=120)
         self.recovery = int(number(config.get("recovery_successes", 3), low=1, high=20))
@@ -177,12 +292,215 @@ class Scheduler:
         if self.apex_origin is not None and self.apex_origin not in self.origins:
             raise ValueError("unknown_apex_origin")
         self.admissions = {(e["name"], f): Admission() for e in self.edges for f in FAMILIES}
+        self.haproxy_admissions = {(e["name"], f): HaproxyAdmission() for e in self.edges for f in FAMILIES}
+        self.state_file = config.get("state_file")
+        self.state_max_age = number(config.get("state_max_age", 90), low=30, high=600)
+        self.route_domain = config.get("route_domain", "").lower().rstrip(".")
+        self.route_hosts = set(config.get("route_hosts", {}).values())
+        self.known_edge_names = set(config.get("known_nodes", names))
+        if not set(names) <= self.known_edge_names:
+            raise ValueError("unknown_configured_edge")
+        self.state = {"valid": not self.haproxy, "reason": "disabled", "force_origin": True,
+                      "nodes": {}, "load": {}, "routes": set()}
+        self.quality_config = config.get("quality", {}) if self.haproxy else {}
+        self.quality_values = {}
+        self.quality_updated_at = 0
+        self.quality_stale = bool(self.haproxy)
+        self.quality_max_age = number(config.get("quality_max_age", 180), low=1, high=1800)
+        self.quality_regions = []
+        cidrs = self.quality_config.get("cidrs", {})
+        if not isinstance(cidrs, dict):
+            raise ValueError("quality_cidrs")
+        for region, networks in cidrs.items():
+            if region not in QUALITY_REGIONS or not isinstance(networks, list):
+                raise ValueError("quality_region")
+            for value in networks:
+                network = ipaddress.ip_network(value, strict=True)
+                self.quality_regions.append((region, network))
+        self.sample_counts = {
+            sample: {result: 0 for result in ("success", "failure", "stale")}
+            for sample in ("health", "quality", "state")
+        }
         self.snapshot = {"updated_at": None, "expires_at": 0, "nodes": {}}
         self.queries = {}
+
+    def set_state(self, payload, reason="state_read_error"):
+        try:
+            state = parse_state(
+                payload,
+                self.known_edge_names,
+                self.route_hosts,
+                now=self.wall(),
+                max_age=self.state_max_age,
+            )
+        except (TypeError, ValueError, OverflowError):
+            with self.lock:
+                self.state = {"valid": False, "reason": reason, "force_origin": True,
+                              "nodes": {}, "load": {}, "routes": set()}
+                self.sample_counts["state"]["failure"] += 1
+            return False
+        with self.lock:
+            self.state = dict(state, valid=True, reason="ok")
+            self.sample_counts["state"]["success"] += 1
+        return True
+
+    def set_quality(self, values, now=None):
+        now = self.monotonic() if now is None else now
+        try:
+            if not isinstance(values, dict):
+                raise ValueError("quality_shape")
+            normalized = {}
+            for key, value in values.items():
+                if (not isinstance(key, tuple) or len(key) != 3 or key[0] not in self.known_edge_names
+                        or key[1] not in FAMILIES or key[2] not in QUALITY_REGIONS):
+                    raise ValueError("quality_key")
+                normalized[key] = number(value, low=0.000001, high=1)
+        except (TypeError, ValueError, OverflowError):
+            with self.lock:
+                self.quality_values = {}
+                self.quality_stale = True
+                self.sample_counts["quality"]["failure"] += 1
+            return False
+        with self.lock:
+            self.quality_values = normalized
+            self.quality_updated_at = now
+            self.quality_stale = False
+            self.sample_counts["quality"]["success"] += 1
+        return True
+
+    def fail_quality(self):
+        with self.lock:
+            self.quality_values = {}
+            self.quality_stale = True
+            self.sample_counts["quality"]["failure"] += 1
+
+    def mark_quality_stale(self):
+        with self.lock:
+            if not self.quality_stale:
+                self.quality_stale = True
+                self.quality_values = {}
+                self.sample_counts["quality"]["stale"] += 1
+
+    def route_active(self, service):
+        if not self.haproxy:
+            return True
+        route = f"{service}.{self.route_domain}" if self.route_domain else ""
+        with self.lock:
+            return bool(self.state["valid"] and not self.state["force_origin"] and route in self.state["routes"])
+
+    def region_for(self, ecs):
+        if not ecs or ecs.get("unknown"):
+            return None, 0
+        network = ecs["network"]
+        matches = [(region, cidr) for region, cidr in self.quality_regions
+                   if cidr.version == network.version and network.subnet_of(cidr)]
+        if not matches:
+            return None, 0
+        longest = max(cidr.prefixlen for _, cidr in matches)
+        regions = {region for region, cidr in matches if cidr.prefixlen == longest}
+        return (next(iter(regions)), longest) if len(regions) == 1 else (None, 0)
+
+    def _load_penalty(self, name, state):
+        load = state["load"].get(name)
+        if load is None:
+            return 1.0
+        connections = load["connections"]
+        errors = load["errors"]
+        connection_penalty = max(0.2, 1 - max(0, connections - 0.8) * 2.5)
+        error_penalty = max(0.2, 1 - max(0, errors - 0.02) * 10)
+        return connection_penalty * error_penalty
+
+    def _availability(self, history, now, duration):
+        samples = [success for stamp, success, _ in history if now - stamp <= duration]
+        return sum(samples) / len(samples) if samples else 0.0
+
+    def _jitter(self, history):
+        latencies = [latency for _, success, latency in history if success and latency is not None]
+        return p95([abs(right - left) for left, right in zip(latencies, latencies[1:])])
+
+    def _update_haproxy(self, probes, now, tick):
+        nodes = {}
+        for edge in self.edges:
+            name = edge["name"]
+            for family in FAMILIES:
+                state = self.haproxy_admissions[name, family]
+                address = edge.get(family)
+                sample = probes.get((name, family), {})
+                if address is None:
+                    ok = False
+                    reason = "no_address"
+                else:
+                    ok = (isinstance(sample, dict) and sample.get("address") == address
+                          and sample.get("status") == 200 and sample.get("body_ok") is True
+                          and all(type(sample.get(key)) in (int, float) and math.isfinite(sample[key])
+                                  and sample[key] >= 0 for key in ("tcp_rtt", "ttfb")))
+                    reason = "ok" if ok else "probe_failed"
+                latency = sample["tcp_rtt"] + sample["ttfb"] if ok else None
+                if address is not None:
+                    state.history.append((now, ok, latency))
+                    state.history[:] = [entry for entry in state.history if now - entry[0] <= 1800]
+                    self.sample_counts["health"]["success" if ok else "failure"] += 1
+                if ok:
+                    state.failures = 0
+                    state.successes += 1
+                    state.last_success = tick
+                    state.tcp_rtt = sample["tcp_rtt"]
+                    state.ttfb = sample["ttfb"]
+                    state.status = sample["status"]
+                    state.ewma_latency = latency if state.ewma_latency == 0 else 0.25 * latency + 0.75 * state.ewma_latency
+                    candidate = max(0.1, min(1, 0.15 / max(0.15, state.ewma_latency)))
+                    if state.score == 0 or abs(candidate - state.score) / max(state.score, 0.1) >= 0.1:
+                        state.score = candidate if state.score == 0 else 0.8 * state.score + 0.2 * candidate
+                    if state.admitted_at is None and state.successes >= 3:
+                        state.admitted_at = tick
+                    if state.admitted_at is None:
+                        reason = "recovering"
+                elif address is not None:
+                    state.successes = 0
+                    state.failures += 1
+                    state.status = int(sample.get("status", 0)) if isinstance(sample, dict) else 0
+                    if state.failures >= 2:
+                        state.admitted_at = None
+                        reason = "circuit_open"
+                    elif state.admitted_at is None:
+                        reason = "recovering"
+                    elif tick - state.last_success > self.max_age:
+                        reason = "evidence_stale"
+
+                availability_5m = self._availability(state.history, now, 300)
+                availability_30m = self._availability(state.history, now, 1800)
+                jitter = self._jitter(state.history)
+                ramp = 0.0
+                if state.admitted_at is not None:
+                    ramp = 0.2 + 0.8 * min(1, max(0, (tick - state.admitted_at) / 60))
+                fresh = state.last_success > 0 and tick - state.last_success <= self.max_age
+                weight = edge["weight"] * state.score * ramp if fresh and state.failures < 2 else 0.0
+                if address is None:
+                    weight = 0.0
+                if reason != state.reason:
+                    if reason not in ("ok", "recovering") or tick - state.logged_at >= 30:
+                        LOG.info("edge=%s family=%s reason=%s", name, family, reason)
+                        state.logged_at = tick
+                    state.reason = reason
+                nodes.setdefault(name, {})[family] = {
+                    "address": address, "weight": weight, "score": state.score,
+                    "records": 1 if weight > 0 else 0, "reason": reason,
+                    "successes": state.successes, "failures": state.failures,
+                    "expires_at": state.last_success + self.max_age if state.last_success else tick,
+                    "tcp_rtt": state.tcp_rtt, "ttfb": state.ttfb,
+                    "ewma_latency": state.ewma_latency, "jitter_p95": jitter,
+                    "availability_5m": availability_5m, "availability_30m": availability_30m,
+                    "status": state.status,
+                }
+        with self.lock:
+            self.snapshot = {"updated_at": now, "expires_at": tick + self.max_age, "nodes": nodes}
 
     def update(self, monitor, metrics, now=None, tick=None, probes=None):
         now = self.wall() if now is None else now
         tick = self.monotonic() if tick is None else tick
+        if self.haproxy:
+            self._update_haproxy(probes or {}, now, tick)
+            return
         nodes = {}
         stalled = self.snapshot["updated_at"] is not None and tick >= self.snapshot["expires_at"]
         for edge in self.edges:
@@ -253,26 +571,74 @@ class Scheduler:
     def status(self):
         with self.lock:
             snapshot = self.snapshot
-            stale = self.monotonic() >= snapshot["expires_at"]
             tick = self.monotonic()
+            stale = tick >= snapshot["expires_at"]
             nodes = {name: {family: dict(value, weight=0 if stale or tick >= value["expires_at"] else value["weight"],
                                          records=0 if stale or tick >= value["expires_at"] else value["records"],
                                          reason="snapshot_stale" if stale else
                                          "evidence_stale" if value["weight"] > 0 and tick >= value["expires_at"] else value["reason"])
-                            for family, value in families.items()}
+                             for family, value in families.items()}
                      for name, families in snapshot["nodes"].items()}
-            return {"schema": 1, "updated_at": snapshot["updated_at"], "stale": stale,
-                    "nodes": nodes, "origin_bypass_services": sorted(self.bypass),
-                    "dns_queries": dict(self.queries)}
+            if self.haproxy:
+                for name, families in nodes.items():
+                    node_state = self.state["nodes"].get(name, "disabled")
+                    reason = (self.state["reason"] if not self.state["valid"] else
+                              "force_origin" if self.state["force_origin"] else
+                              "node_" + node_state if node_state != "active" else None)
+                    if reason is not None:
+                        for value in families.values():
+                            value["weight"] = 0
+                            value["records"] = 0
+                            value["reason"] = reason
+            status = {"schema": 1, "updated_at": snapshot["updated_at"], "stale": stale,
+                      "nodes": nodes, "origin_bypass_services": sorted(self.bypass),
+                      "dns_queries": dict(self.queries), "samples": self.sample_counts}
+            if self.haproxy:
+                quality_stale = self.quality_stale or tick - self.quality_updated_at > self.quality_max_age
+                status["state"] = {
+                    "valid": self.state["valid"], "reason": self.state["reason"],
+                    "force_origin": self.state["force_origin"], "routes": sorted(self.state["routes"]),
+                }
+                status["quality"] = {
+                    "stale": quality_stale, "updated_at": self.quality_updated_at or None,
+                    "modifiers": [] if quality_stale else [
+                        {"node": key[0], "family": key[1], "region": key[2], "value": value}
+                        for key, value in sorted(self.quality_values.items())
+                    ],
+                }
+            return status
 
-    def choose(self, family, only=None):
+    def choose(self, family, only=None, region=None):
         with self.lock:
             snapshot = self.snapshot
-            if self.monotonic() >= snapshot["expires_at"]:
+            tick = self.monotonic()
+            if tick >= snapshot["expires_at"]:
                 return []
+            if self.haproxy:
+                state = self.state
+                if not state["valid"] or state["force_origin"]:
+                    return []
+                quality_stale = self.quality_stale or tick - self.quality_updated_at > self.quality_max_age
+                candidates = []
+                total = 0.0
+                for name, families in snapshot["nodes"].items():
+                    value = families[family]
+                    if (state["nodes"].get(name) != "active" or (only is not None and only != name)
+                            or value["weight"] <= 0 or tick >= value["expires_at"]):
+                        continue
+                    weight = value["weight"] * self._load_penalty(name, state)
+                    if region is not None and not quality_stale:
+                        weight *= self.quality_values.get((name, family, region), 1.0)
+                    if weight > 0:
+                        total += weight
+                        candidates.append((total, value["address"]))
+                if not candidates:
+                    return []
+                selection = self.rng.random() * total
+                return [next(address for ceiling, address in candidates if selection < ceiling)]
             candidates = [families[family] for name, families in snapshot["nodes"].items()
                           if (only is None or only == name) and families[family]["weight"] > 0
-                          and self.monotonic() < families[family]["expires_at"]]
+                          and tick < families[family]["expires_at"]]
             addresses = []
             for node in candidates:
                 addresses.extend([node["address"]] * node["records"])
@@ -384,8 +750,73 @@ def probe_edge(host, family, probe, context, deadline, timeout):
     return None, None
 
 
+def probe_haproxy(address, family, probe, context, deadline, timeout):
+    """Probe the pinned ingress address while validating the service's real SNI."""
+    if not address:
+        return None
+    af = socket.AF_INET if family == "ipv4" else socket.AF_INET6
+    peer = (address, probe["port"]) if family == "ipv4" else (address, probe["port"], 0, 0)
+    started = time.monotonic()
+    deadline = min(deadline, started + timeout)
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        return left
+
+    sock = socket.socket(af, socket.SOCK_STREAM)
+    tls = None
+    timer = None
+    try:
+        sock.settimeout(remaining())
+        sock.connect(peer)
+        connected = time.monotonic()
+
+        def expire():
+            for connection in (tls, sock):
+                if connection is not None:
+                    try:
+                        connection.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+        timer = threading.Timer(remaining(), expire)
+        timer.daemon = True
+        timer.start()
+        sock.settimeout(remaining())
+        tls_started = time.monotonic()
+        tls = context.wrap_socket(sock, server_hostname=probe["host"])
+        tls.settimeout(remaining())
+        tls.sendall((f"GET {probe['path']} HTTP/1.1\r\nHost: {probe['host']}\r\n"
+                     "Connection: close\r\nAccept: application/json\r\n\r\n").encode("ascii"))
+        with http.client.HTTPResponse(tls) as response:
+            response.begin()
+            ttfb = time.monotonic() - tls_started
+            body = response.read(65537) if response.status == 200 else b""
+            body_ok = False
+            if response.status == 200 and len(body) <= 65536:
+                try:
+                    result = json.loads(body, object_pairs_hook=json_object, parse_constant=reject_constant)
+                    body_ok = isinstance(result, dict) and result == {"status": "ok"}
+                except (TypeError, ValueError):
+                    pass
+            remaining()
+            return {"address": address, "tcp_rtt": connected - started, "ttfb": ttfb,
+                    "status": response.status, "body_ok": body_ok}
+    except (OSError, ValueError, http.client.HTTPException, AttributeError, TimeoutError, ssl.SSLError):
+        return {"address": address, "tcp_rtt": 0.0, "ttfb": 0.0, "status": 0, "body_ok": False}
+    finally:
+        if timer is not None:
+            timer.cancel()
+        if tls is not None:
+            tls.close()
+        else:
+            sock.close()
+
+
 class Sampler:
-    def __init__(self, scheduler, stop, fetch=fetch_json):
+    def __init__(self, scheduler, stop, fetch=fetch_json, quality_sample=None):
         self.scheduler = scheduler
         self.stop = stop
         self.fetch = fetch
@@ -394,11 +825,69 @@ class Sampler:
             self.context = ssl.create_default_context()
         self.executor = ThreadPoolExecutor(max_workers=8 if self.probe else 4, thread_name_prefix="health")
         self.pending = {}
+        self.quality_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="quality")
+        self.quality_sample = quality_sample
+        self.quality_future = None
+        self.quality_logged_at = -math.inf
+        if scheduler.haproxy and self.quality_sample is None:
+            try:
+                import quality
+
+                self.quality_sample = quality.sample
+            except (ImportError, AttributeError):
+                self._quality_warning("quality_module_missing")
+        if scheduler.haproxy and self.quality_sample is not None:
+            self.quality_future = self.quality_executor.submit(
+                self.quality_sample, scheduler.quality_config, self.fetch
+            )
+
+    def _quality_warning(self, reason):
+        now = time.monotonic()
+        if now - self.quality_logged_at >= 60:
+            LOG.warning("sample=quality result=%s", reason)
+            self.quality_logged_at = now
+
+    def _quality_tick(self):
+        if not self.scheduler.haproxy:
+            return
+        if self.quality_future is not None and self.quality_future.done():
+            future, self.quality_future = self.quality_future, None
+            try:
+                if not self.scheduler.set_quality(future.result()):
+                    self._quality_warning("malformed")
+            except Exception:
+                self.scheduler.fail_quality()
+                self._quality_warning("error")
+        if self.scheduler.quality_updated_at and self.scheduler.monotonic() - self.scheduler.quality_updated_at > self.scheduler.quality_max_age:
+            self.scheduler.mark_quality_stale()
+            self._quality_warning("stale")
+        if self.quality_future is None and self.quality_sample is not None:
+            self.quality_future = self.quality_executor.submit(
+                self.quality_sample, self.scheduler.quality_config, self.fetch
+            )
+
+    def _read_state(self):
+        if not self.scheduler.haproxy:
+            return
+        try:
+            with open(self.scheduler.state_file, "rb") as source:
+                data = source.read(MAX_STATE + 1)
+            if len(data) > MAX_STATE:
+                raise ValueError("state_too_large")
+            payload = json.loads(data, object_pairs_hook=json_object, parse_constant=reject_constant)
+            self.scheduler.set_state(payload, "state_malformed")
+        except (OSError, TypeError, ValueError):
+            self.scheduler.set_state(None, "state_unavailable")
 
     def poll(self):
         cfg = self.scheduler.config
+        self._read_state()
+        self._quality_tick()
         deadline = time.monotonic() + cfg.get("poll_budget", 3)
-        if self.probe:
+        if self.scheduler.haproxy:
+            jobs = {(edge["name"], family): (edge.get(family), family, self.probe, self.context)
+                    for edge in self.scheduler.edges for family in FAMILIES if edge.get(family)}
+        elif self.probe:
             jobs = {(edge["name"], family): (edge["host"], family, self.probe, self.context)
                     for edge in self.scheduler.edges for family in FAMILIES}
         else:
@@ -409,7 +898,8 @@ class Sampler:
             previous = self.pending.get(name)
             if previous is not None and not previous.done():
                 continue
-            current[name] = self.executor.submit(probe_edge if self.probe else self.fetch,
+            probe = probe_haproxy if self.scheduler.haproxy else probe_edge if self.probe else self.fetch
+            current[name] = self.executor.submit(probe,
                                                  *args, deadline, cfg.get("http_timeout", 1))
             self.pending[name] = current[name]
         if current:
@@ -436,6 +926,7 @@ class Sampler:
                 self.stop.wait(max(0.1, self.scheduler.config.get("poll_interval", 5) - (time.monotonic() - started)))
         finally:
             self.executor.shutdown(wait=False, cancel_futures=True)
+            self.quality_executor.shutdown(wait=False, cancel_futures=True)
 
 
 class Authority:
@@ -451,7 +942,7 @@ class Authority:
                   rdata=SOA(self.nameservers[0], self.scheduler.config["admin"].rstrip(".") + ".",
                             (1, 300, 60, 86400, self.scheduler.ttl)))
 
-    def resolve(self, request):
+    def resolve(self, request, region=None):
         reply = request.reply(ra=0, aa=1)
         reply.header.ad = 0
         reply.header.cd = 0
@@ -490,7 +981,9 @@ class Authority:
                 name = target
                 if question.qtype == QTYPE.CNAME:
                     return reply, "alias"
-            direct = service in self.scheduler.bypass
+            direct = service in self.scheduler.bypass or (
+                self.scheduler.haproxy and not self.scheduler.route_active(service)
+            )
         elif label in self.scheduler.origins or (label.startswith("origin-") and label[7:] in self.scheduler.origins):
             origin = label if label in self.scheduler.origins else label[7:]
             direct = True
@@ -513,7 +1006,7 @@ class Authority:
             return reply, outcome
 
         family = "ipv4" if question.qtype == QTYPE.A else "ipv6"
-        addresses = [] if direct else self.scheduler.choose(family, only)
+        addresses = [] if direct else self.scheduler.choose(family, only, region)
         if addresses:
             outcome = "edge"
         elif origin in self.scheduler.origins:
@@ -538,6 +1031,10 @@ class Authority:
         try:
             request = DNSRecord.parse(data)
             options = [record for record in request.ar if record.rtype == QTYPE.OPT]
+            ecs = None
+            ecs_response = None
+            region = None
+            ecs_error = False
             if len(options) > 1:
                 reply = request.reply(ra=0, aa=0)
                 reply.header.rcode = RCODE.FORMERR
@@ -547,9 +1044,27 @@ class Authority:
                 reply.add_ar(RR(".", QTYPE.OPT, rclass=1232, ttl=1 << 24, rdata=[]))
                 outcome = "refused"  # EDNS extended RCODE=16 (BADVERS).
             else:
-                reply, outcome = self.resolve(request)
                 if options:
-                    reply.add_ar(RR(".", QTYPE.OPT, rclass=1232, ttl=0, rdata=[]))
+                    ecs_options = [option for option in options[0].rdata
+                                   if getattr(option, "code", None) == ECS_OPTION]
+                    if len(ecs_options) > 1:
+                        ecs_error = True
+                    elif ecs_options:
+                        try:
+                            ecs = parse_ecs(ecs_options[0])
+                            region, scope = self.scheduler.region_for(ecs)
+                            ecs_response = ecs["response"](scope)
+                        except (TypeError, ValueError, OverflowError):
+                            ecs_error = True
+                if ecs_error:
+                    reply = request.reply(ra=0, aa=0)
+                    reply.header.rcode = RCODE.FORMERR
+                    outcome = "malformed"
+                else:
+                    reply, outcome = self.resolve(request, region)
+                if options:
+                    reply.add_ar(RR(".", QTYPE.OPT, rclass=1232, ttl=0,
+                                    rdata=[ecs_response] if ecs_response is not None else []))
             self.scheduler.count(outcome)
             packed = reply.pack()
             udp_limit = max(512, min(1232, options[0].rclass)) if options else 512
@@ -654,6 +1169,24 @@ class StatusHandler(BaseHTTPRequestHandler):
                 for family, value in families.items():
                     lines.append(f'atc_dns_edge_weight{{node="{name}",family="{family}"}} {value["weight"]:.6f}')
                     lines.append(f'atc_dns_edge_records{{node="{name}",family="{family}"}} {value["records"]}')
+                    if self.server.scheduler.haproxy:
+                        for metric, key in (("atc_dns_edge_tcp_rtt_seconds", "tcp_rtt"),
+                                            ("atc_dns_edge_ttfb_seconds", "ttfb"),
+                                            ("atc_dns_edge_latency_ewma_seconds", "ewma_latency"),
+                                            ("atc_dns_edge_jitter_p95_seconds", "jitter_p95")):
+                            lines.append(f'{metric}{{node="{name}",family="{family}"}} {value[key]:.6f}')
+                        for window, key in (("5m", "availability_5m"), ("30m", "availability_30m")):
+                            lines.append(f'atc_dns_edge_availability_ratio{{node="{name}",family="{family}",window="{window}"}} {value[key]:.6f}')
+                        lines.append(f'atc_dns_edge_probe_status{{node="{name}",family="{family}"}} {value["status"]}')
+            for sample, counts in sorted(status["samples"].items()):
+                for result, count in sorted(counts.items()):
+                    lines.append(f'atc_dns_sample_{result}_total{{sample="{sample}"}} {count}')
+            if self.server.scheduler.haproxy:
+                lines.append(f"atc_dns_quality_snapshot_stale {int(status['quality']['stale'])}")
+                for modifier in status["quality"]["modifiers"]:
+                    lines.append(
+                        f'atc_dns_quality_modifier{{node="{modifier["node"]}",family="{modifier["family"]}",region="{modifier["region"]}"}} {modifier["value"]:.6f}'
+                    )
             for result, count in sorted(status["dns_queries"].items()):
                 lines.append(f'atc_dns_queries_total{{result="{result}"}} {count}')
             body = ("\n".join(lines) + "\n").encode()
