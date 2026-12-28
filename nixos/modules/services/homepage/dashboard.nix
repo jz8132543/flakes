@@ -23,7 +23,6 @@ in
               media.jellyseerr
               media.sonarr
               media.radarr
-              media.sonarrAnime
               media.prowlarr
               media.lidarr
               media.qBittorrent

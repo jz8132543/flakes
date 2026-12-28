@@ -76,18 +76,27 @@ frontend auth-test
     fullchain = root / "fullchain.pem"
     key = root / "key.pem"
     bundle = root / "haproxy.pem"
+    destination_group = str(root.stat().st_gid)
     fullchain.write_bytes(b"synthetic certificate chain\n")
     key.write_bytes(b"synthetic private key\n")
-    result = run(*certificate_bundle, str(fullchain), str(key), str(bundle))
+    result = run(*certificate_bundle, str(fullchain), str(key), str(bundle), destination_group)
     assert result.returncode == 0, result.stderr
     assert bundle.read_bytes() == fullchain.read_bytes() + key.read_bytes()
     assert stat.S_IMODE(bundle.stat().st_mode) == 0o640
+    assert bundle.stat().st_gid == root.stat().st_gid, "certificate bundle did not inherit destination group"
     fullchain.write_bytes(b"replacement certificate chain\n")
-    result = run(*certificate_bundle, str(fullchain), str(key), str(bundle))
+    result = run(*certificate_bundle, str(fullchain), str(key), str(bundle), destination_group)
     assert result.returncode == 0, result.stderr
     assert bundle.read_bytes() == fullchain.read_bytes() + key.read_bytes()
+    assert bundle.stat().st_gid == root.stat().st_gid, "renewed bundle lost destination group"
     previous_bundle = bundle.read_bytes()
-    result = run(*certificate_bundle, str(root / "missing-fullchain.pem"), str(key), str(bundle))
+    result = run(
+        *certificate_bundle,
+        str(root / "missing-fullchain.pem"),
+        str(key),
+        str(bundle),
+        destination_group,
+    )
     assert result.returncode != 0
     assert bundle.read_bytes() == previous_bundle, "failed bundle update replaced the active certificate"
     assert not list(root.glob("haproxy.pem.*")), "temporary certificate bundle was not cleaned up"

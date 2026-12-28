@@ -515,7 +515,7 @@ class PublishedSubscriptionTest(unittest.TestCase):
             self.assertEqual(tailscale["type"], "tailscale")
             self.assertEqual(tailscale["control-url"], "https://ts.dora.im")
             self.assertEqual(tailscale["state-dir"], "./tailscale")
-            self.assertFalse(tailscale["ephemeral"])
+            self.assertTrue(tailscale["ephemeral"])
             self.assertTrue(tailscale["udp"])
             self.assertTrue(tailscale["accept-routes"])
             self.assertNotIn("hostname", tailscale)

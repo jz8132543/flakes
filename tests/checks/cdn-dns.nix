@@ -1,29 +1,29 @@
-{ fra0Pkgs, ... }:
+{
+  config,
+  fra0Pkgs,
+  ...
+}:
 let
   pkgs = fra0Pkgs;
-  python = pkgs.python3.withPackages (ps: [ ps.dnslib ]);
+  control = config.flake.nixosConfigurations.fra0.config;
+  cdn = import ../../nixos/modules/services/cdn/settings.nix { inherit (pkgs) lib; };
 in
 {
-  atc-cdn-dns =
-    pkgs.runCommand "atc-cdn-dns"
+  cdn-powerdns-integration =
+    pkgs.runCommand "cdn-powerdns-integration"
       {
         nativeBuildInputs = [
-          python
-          pkgs.coredns
+          pkgs.python3
+          pkgs.pdns
+          pkgs.bind.dnsutils
         ];
-        ATC_TEST_SOURCE = ../atc-steering.py;
-        ATC_STEERING_SOURCE = ../../nixos/modules/services/atc/steering.py;
-        ATC_QUALITY_SOURCE = ../../nixos/modules/services/cdn/quality.py;
+        PDNS_SERVER = "${pkgs.pdns}/bin/pdns_server";
+        DIG = "${pkgs.bind.dnsutils}/bin/dig";
+        CDN_ZONE = builtins.elemAt control.systemd.services.pdns.restartTriggers 1;
+        CDN_ORIGIN = cdn.origin.ipv4;
       }
       ''
-        mkdir -p "$TMPDIR/source/tests" "$TMPDIR/source/nixos/modules/services/atc" \
-          "$TMPDIR/source/nixos/modules/services/cdn"
-        cp "$ATC_TEST_SOURCE" "$TMPDIR/source/tests/atc-steering.py"
-        cp "$ATC_STEERING_SOURCE" "$TMPDIR/source/nixos/modules/services/atc/steering.py"
-        cp "$ATC_QUALITY_SOURCE" "$TMPDIR/source/nixos/modules/services/cdn/quality.py"
-        export ATC_TEST_COREDNS="$(command -v coredns)"
-        export PYTHONPATH="$TMPDIR/source/nixos/modules/services/cdn"
-        python3 -B "$TMPDIR/source/tests/atc-steering.py"
+        python3 -B ${../cdn-powerdns-integration.py}
         touch "$out"
       '';
 }

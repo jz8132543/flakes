@@ -63,13 +63,6 @@ in
     description = "TV Series";
     widget.key = "{{HOMEPAGE_VAR_SONARR_KEY}}";
   };
-  sonarrAnime = arr {
-    title = "Sonarr Anime";
-    type = "sonarr";
-    host = "sonarr-anime";
-    description = "Anime";
-    widget.key = "{{HOMEPAGE_VAR_SONARR_KEY}}";
-  };
   radarr = arr {
     title = "Radarr";
     type = "radarr";

@@ -11,7 +11,6 @@ in
           pkgs.python3
           pkgs.sops
           pkgs.age
-          pkgs.openssl
         ];
         PROJECT_SECRETS_SCRIPT = ../../nixos/modules/services/cdn/scripts/project-secrets.py;
         PROJECT_SECRETS_ROOT = ../..;

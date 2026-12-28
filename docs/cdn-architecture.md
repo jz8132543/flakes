@@ -1,10 +1,61 @@
-# CDN 架构：Pingap 透传、etcd 与权威 DNS
+# CDN 架构：静态 HAProxy 与 PowerDNS Authoritative
 
-**迁移状态（2026-12-26）：代码和隔离测试已准备，生产未切换。** `nixos/modules/services/pingap/settings.nix` 中 `prepared = [ ];`、`published = [ ];`。`fra0` 保留原 Ops、Monitor 和权威 DNS，边缘不启动 Pingap；没有已发布节点时业务解析到配置的源站。本文后半部分的 ATS 缓存、故障演练和旧节点清单是历史记录，不是本次部署指令。
+**最终配置目标**：`nixos/modules/services/cdn/settings.nix` 是 CDN 控制节点、源站地址、业务域名、边缘地址/权重及部署门控的唯一 Nix 事实源。`prepared`/`published` 当前包含所有声明边缘；`flake/hosts.nix` 和 Colmena 因此选择新的 CDN 角色。配置进入工作树不等于远端部署成功，生产验收以部署后的监听、DNS 答案和业务请求为准。
 
-## 迁移拓扑
+## 当前架构
 
-`fra0` 是唯一控制面、权威 DNS 和当前业务源站。`flake/hosts.nix` 为 NixOS 和 Colmena 选择同一组角色。`prepared` 决定导入哪些角色，非空时必须含控制面；`published` 只能包含已准备的边缘，决定 DNS **候选池**，不跳过健康检查。两个列表都只在部署相应主机后生效。仅准备控制面就会停用旧 Ops/Monitor，不能把它当成无影响的预装。
+```text
+Cloudflare: <service>.dora.im CNAME -> <service>.cdn.dora.im
+PowerDNS fra0: 权威 A/AAAA -> 健康边缘（按 settings.nix 权重）-> fra0 源站回退
+客户端 TLS -> 边缘 HAProxy 静态 SNI map -> fra0 HAProxy -> 原业务入口
+```
+
+- 边缘使用静态 Nix Store `routes.map`，没有 etcd、Python、`etcdctl`、CDN SOPS 证书或动态 map 同步服务。未列入 map 的 SNI 在直连边缘拒绝；共享边缘继续由同一 HAProxy 保留其他路由。
+- HAProxy 版本使用 flake 锁定的 3.5.2（满足原计划要求的 3.2+，不额外覆盖到另一版本）。`nbthread`、buffer 和 systemd 内存上限不硬编码；`maxconn = min 32768 (max 1024 (ramMB * 4))`，HAProxy 原生线程默认和已有 `reloadIfChanged`/USR2 seamless reload 保留。
+- 回源后端启用 `option splice-auto`、15 秒 TCP health check 和 PROXY protocol v2。fra0 HAProxy 只信任 `prepared` 边缘的公网地址，以便恢复真实客户端 IP。
+- PowerDNS Authoritative 5.1.7 使用只读 BIND zone，由 Nix 从 `settings.nix` 生成。它显式绑定 fra0 的公网 IPv4/IPv6，不绑定 `0.0.0.0`、`::` 或 loopback；本机 `dnsmasq` 仍独占 `127.0.0.1:53`，AdGuardHome/MosDNS 和本机递归栈保持不变。
+- 各加速业务 CNAME 到共享的 `pool.cdn.<domain>`。PowerDNS 内置 `ifurlup` 每 15 秒探测边缘，4 秒超时、连续失败 2 次摘除，按地址列表的重复次数表达整数权重；所有边缘失败时使用第二优先级的 fra0 源站。`chat` 与 apex 始终静态指向源站。DNS TTL 30 秒，SOA negative TTL 60 秒。
+- 监控端点仅监听 `127.0.0.1:9133`。DNS 答案仍受递归解析器缓存、客户端缓存和既有连接影响，TTL 不是全网即时切换保证。
+
+增删边缘、调权重、改变 `prepared`/`published` 只改 `settings.nix` 并部署对应 NixOS 主机，不需要 Terraform 或 CDN 凭据。业务域名和源站归属也在该文件维护；同步 Terraform 兼容输入时使用：
+
+```bash
+nix eval --no-update-lock-file --json .#cdnTerraformData | jq -S . > terraform/cdn-generated.json
+```
+
+Terraform 的 Cloudflare NS/CNAME resource 地址保留。`cdn.tf` 消费生成 JSON 并继续导出 `cdn_data`，供 `nextcloud/data.nix`、DN42 和未启用的 ATC 回滚模块读取；不要手改 `lib/data/data.json`。增删业务域名才需要刷新该 JSON 并经既有 Terraform 流程处理 Cloudflare 记录；边缘拓扑/权重不导出。
+
+## 目标配置明细
+
+`settings.nix` 中 `edges` 存放公网地址、共享入口属性和正整数 `weight`；`prepared` 决定导入 fra0 控制角色或边缘角色，`published` 必须是已准备边缘的子集。当前最终形态将所有已声明主机准备并发布。基准权重为 `sjc0=8`、`lax0=4`、`hkg0=2`，其余边缘各为 1；因此这三台在健康候选池中有更高选择机会。若有节点暂时不可部署，需先从发布集合移除，否则运行中的 PowerDNS 会把它纳入探测池。
+
+PowerDNS zone 使用 A/AAAA 族独立候选列表：无 IPv6 的边缘不进入 AAAA 池；无健康边缘时回退对应族的源站地址。长 Lua 字符串拆分为 BIND 可读的相邻短字符串，避免 DNS TXT/string 分段长度限制。此设计不使用 GeoIP/ECS，不会把健康探活描述成源站业务就绪验证；fra0 的独立 `/_cdn_healthz` 只证明控制源站入口可响应。
+
+HAProxy 默认线程自适应 CPU；内存默认 `environment.networkTune.ram` 为 1024 MiB 时 `maxconn=4096`，300 MiB 时按下限为 1200，4 GiB 时为 16384，8 GiB 及以上封顶 32768。低配节点没有额外 MemoryMax，实际 RSS、内核队列和供应商可用内存仍需在部署后观察。
+
+## 验证与部署
+
+仓库定向检查包括 HAProxy 配置语法、9 个边缘角色求值、静态 SNI/PROXY v2 集成、PowerDNS 生成 zone 启动、权威回答、健康边缘摘除和源站回退。它们使用 loopback 和临时测试数据，不读取或生成生产凭据，不修改 Terraform state。
+
+```bash
+nix build --no-update-lock-file --builders '' --no-link -L \
+  'path:.#checks.x86_64-linux.cdn-haproxy-config' \
+  'path:.#checks.x86_64-linux.cdn-haproxy-roles' \
+  'path:.#checks.x86_64-linux.cdn-haproxy-integration' \
+  'path:.#checks.x86_64-linux.cdn-powerdns-integration'
+```
+
+用户已授权直接切换完整最终形态，不要求灰度；实现完成且上述危险 DNS/转发路径聚焦检查通过后，部署 `fra0` 与全部 `settings.nix` 边缘主机。实际线上验收至少检查 PowerDNS 只监听 fra0 公网地址、UDP/TCP 53 可答、`chat.cdn.dora.im` 静态源站答案、业务池答案、边缘合法 SNI 和 `send-proxy-v2` 透传。部署结果必须与构建/静态检查分别报告。
+
+## 历史回滚配置：Pingap、etcd 与 ATC
+
+下面是仍保留在仓库中的旧 Pingap/etcd/ATC 代际及当时验收记录，不是当前活动架构。旧 `nixos/modules/services/pingap/` 和 `nixos/modules/services/atc/` 依赖保留，以便使用已核实的旧系统代际回滚；与新 CDN 角色同名的 `nixos/modules/services/cdn/scripts/{sync.py,publish.py,control.py}`、`gateway.nix` 和旧 CDN quality adapter 仅供这些历史模块使用，当前 `flake/hosts.nix` 不加载其控制路径。不要将旧流程与本文当前 PowerDNS/HAProxy 配置混合部署。
+
+---
+
+## 旧 Pingap 迁移拓扑（历史记录）
+
+以下节点表和架构描述对应旧 Pingap 工作树，仅在恢复匹配的旧 NixOS 代际时适用。
 
 | 边缘   | 入口 | 基准权重 | Pingap MemoryHigh / MemoryMax | 需保留的本机入口                           |
 | ------ | ---- | -------: | ----------------------------- | ------------------------------------------ |

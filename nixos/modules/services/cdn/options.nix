@@ -5,7 +5,7 @@
     control = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Whether this host owns the CDN etcd and authoritative DNS control plane.";
+      description = "Whether this host owns the CDN authoritative DNS control plane.";
     };
     trustedProxies = lib.mkOption {
       type = lib.types.listOf lib.types.str;

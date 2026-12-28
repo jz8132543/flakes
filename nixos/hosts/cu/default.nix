@@ -6,16 +6,6 @@
   ...
 }:
 let
-  tyo1Relay = {
-    listenPort = config.ports.cu-relay-tyo1;
-    remoteAddr = "tyo1.dora.im";
-    remotePort = config.ports.proxy-public;
-  };
-  hkg5Relay = {
-    listenPort = config.ports.cu-relay-hkg5;
-    remoteAddr = "hkg5.dora.im";
-    remotePort = config.ports.proxy-public;
-  };
   # The relay module opens its own TCP and UDP listeners.
   otherMappedPorts = [
     config.ports.cu-ssh-forward
@@ -102,14 +92,24 @@ in
           remoteAddr = "fra1.dora.im";
           remotePort = config.ports.proxy-public;
         }
-        (tyo1Relay // { name = "tsubasa_tyo1"; })
+        {
+          name = "tsubasa_tyo1";
+          listenPort = 50563;
+          remoteAddr = "tyo1.dora.im";
+          remotePort = config.ports.proxy-public;
+        }
         {
           name = "tsubasa_sjc2";
           listenPort = 50564;
           remoteAddr = "sjc2.dora.im";
           remotePort = config.ports.proxy-public;
         }
-        (hkg5Relay // { name = "tsubasa_hkg5"; })
+        {
+          name = "tsubasa_hkg5";
+          listenPort = 50566;
+          remoteAddr = "hkg5.dora.im";
+          remotePort = config.ports.proxy-public;
+        }
       ];
     };
     dualStackListen = true;
@@ -129,14 +129,13 @@ in
         tcpLoadBalance = "roundrobin";
         protocol = "tcp";
       }
-      (
-        tyo1Relay
-        // {
-          remotePort = config.ports.https;
-          tcpLoadBalance = "roundrobin";
-          protocol = "tcp";
-        }
-      )
+      {
+        listenPort = 50563;
+        remoteAddr = "tyo1.dora.im";
+        remotePort = config.ports.https;
+        tcpLoadBalance = "roundrobin";
+        protocol = "tcp";
+      }
       {
         listenPort = 50564;
         remoteAddr = "sjc2.dora.im";
@@ -146,14 +145,13 @@ in
         tcpBalancePathNames = [ "unicom-v4" ];
         protocol = "tcp";
       }
-      (
-        hkg5Relay
-        // {
-          remotePort = config.ports.https;
-          tcpLoadBalance = "roundrobin";
-          protocol = "tcp";
-        }
-      )
+      {
+        listenPort = 50566;
+        remoteAddr = "hkg5.dora.im";
+        remotePort = config.ports.https;
+        tcpLoadBalance = "roundrobin";
+        protocol = "tcp";
+      }
     ];
   };
 

@@ -25,16 +25,12 @@ class ProjectSecretsTest(unittest.TestCase):
         self.assertEqual(len(project_secrets.generated_value("xray-short-id", 8)), 16)
         self.assertGreaterEqual(len(project_secrets.generated_value("token", 32)), 40)
 
-    def test_cdn_mtls_and_new_namespace_sops_round_trip(self):
+    def test_new_namespace_sops_round_trip_and_no_overwrite(self):
         with tempfile.TemporaryDirectory(prefix="project-secrets-test-") as directory:
-            base = Path(directory)
-            root = base / "repo"
+            root = Path(directory) / "repo"
             root.mkdir()
-            secret_dir = root / "secrets"
-            secret_dir.mkdir(mode=0o700)
-            work = base / "work"
-            work.mkdir(mode=0o700)
-            identity = work / "age-identity.txt"
+            (root / "secrets").mkdir(mode=0o700)
+            identity = root.parent / "age-identity.txt"
             subprocess.run(
                 ["age-keygen", "-pq=false", "-o", str(identity)],
                 check=True,
@@ -43,16 +39,6 @@ class ProjectSecretsTest(unittest.TestCase):
             )
             recipient = subprocess.run(
                 ["age-keygen", "-y", str(identity)], check=True, text=True, capture_output=True
-            ).stdout.strip()
-            host_identity = work / "host-age-identity.txt"
-            subprocess.run(
-                ["age-keygen", "-pq=false", "-o", str(host_identity)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            host_recipient = subprocess.run(
-                ["age-keygen", "-y", str(host_identity)], check=True, text=True, capture_output=True
             ).stdout.strip()
             (root / ".sops.yaml").write_text(
                 "creation_rules:\n"
@@ -68,39 +54,12 @@ class ProjectSecretsTest(unittest.TestCase):
             project_secrets.ROOT = root
             os.environ["SOPS_AGE_KEY_FILE"] = str(identity)
             try:
-                ca_key = work / "offline" / "cdn-ca-key.pem"
-                encrypted = project_secrets.cdn_init(root, ca_key)
-                self.assertEqual(encrypted, secret_dir / "cdn.yaml")
-                self.assertEqual(ca_key.stat().st_mode & 0o777, 0o600)
-                self.assertEqual(ca_key.parent.stat().st_mode & 0o777, 0o700)
-                ciphertext = encrypted.read_text(encoding="utf-8")
-                self.assertNotIn("BEGIN PRIVATE KEY", ciphertext)
-                values = project_secrets.decrypt(encrypted)
-                self.assertEqual(
-                    set(values["cdn"]),
-                    {"etcd_ca", "etcd_client_cert", "etcd_client_key", "etcd_client_csr"},
-                )
-                self.assertIn("BEGIN CERTIFICATE", values["cdn"]["etcd_client_cert"])
-                self.assertIn("BEGIN PRIVATE KEY", values["cdn"]["etcd_client_key"])
-                with self.assertRaises(ValueError):
-                    project_secrets.cdn_init(root, ca_key)
-
-                host_file = project_secrets.cdn_provision_host(root, "new-edge", host_recipient)
-                host_ciphertext = host_file.read_text(encoding="utf-8")
-                self.assertNotIn("BEGIN PRIVATE KEY", host_ciphertext)
-                self.assertIn("etcd_client_key", host_ciphertext)
-                os.environ["SOPS_AGE_KEY_FILE"] = str(host_identity)
-                host_values = project_secrets.decrypt(host_file)
-                self.assertEqual(host_values["cdn"], values["cdn"])
-                self.assertEqual(host_file, root / "secrets/cdn-hosts/new-edge.yaml")
-                os.environ["SOPS_AGE_KEY_FILE"] = str(identity)
-
                 generated = project_secrets.generated_value("token", 32)
-                fresh = project_secrets.create_encrypted_file(
+                encrypted = project_secrets.create_encrypted_file(
                     root, "secrets/fresh.yaml", {"test/generated": generated}
                 )
-                self.assertEqual(project_secrets.decrypt(fresh)["test"]["generated"], generated)
-                self.assertNotIn(generated, fresh.read_text(encoding="utf-8"))
+                self.assertEqual(project_secrets.decrypt(encrypted)["test"]["generated"], generated)
+                self.assertNotIn(generated, encrypted.read_text(encoding="utf-8"))
                 with self.assertRaises(ValueError):
                     project_secrets.create_encrypted_file(
                         root, "secrets/fresh.yaml", {"test/another": "test-only-value"}

@@ -318,14 +318,14 @@ let
   };
 in
 {
-  tailscaleOutboundIsSharedAndPersistent = {
+  tailscaleOutboundIsSharedAndEphemeral = {
     expected = {
       name = "Tailscale";
       type = "tailscale";
       control-url = "https://ts.example.test";
       auth-key = "@tailscale_preauth_key_u@";
       state-dir = "./tailscale";
-      ephemeral = false;
+      ephemeral = true;
       udp = true;
       accept-routes = true;
       hostnameUnset = true;

@@ -21,7 +21,6 @@ ROOT = (
     else Path(__file__).resolve().parents[5]
 ).resolve()
 KEY_PART = re.compile(r"^[A-Za-z0-9_.@+-]+$")
-HOST_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 SOPS_REF = re.compile(r'sops\.placeholder\."([^"$]+)"|sops\.secrets\."([^"$]+)"')
 PRESERVE = {"ssh/id_ed25519", "xray/private_key", "xray/public_key", "xray/uuid", "xray/short_id", "matrix/signing-key"}
 EXTERNAL = ("api_key", "api-key", "api_token", "cloudflare", "github-token", "openai", "openrouter", "telegram", "session", "repository", "access_key")
@@ -159,105 +158,6 @@ def generated_value(kind: str, size: int) -> str:
     raise ValueError("unsupported generation kind")
 
 
-def openssl(args: list[str]) -> None:
-    result = subprocess.run(["openssl", *args], capture_output=True, check=False)
-    if result.returncode:
-        raise RuntimeError("openssl failed while creating CDN mTLS values")
-
-
-def cdn_init(root: Path, ca_key: Path) -> Path:
-    """Create an offline CA signing key and SOPS-encrypted CDN client bundle."""
-    if secret_path(root, "secrets/cdn.yaml").exists():
-        raise ValueError("secrets/cdn.yaml already exists; refusing to rewrite or rotate it")
-    if ca_key.is_relative_to(root.resolve()):
-        raise ValueError("CA signing key must remain outside the repository")
-    ca_key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if ca_key.parent.stat().st_mode & 0o077:
-        raise ValueError("CA key directory must have mode 0700")
-    if ca_key.is_symlink():
-        raise ValueError("refusing a symlink as the CA signing key")
-
-    with tempfile.TemporaryDirectory(prefix="cdn-mtls-") as temp_name:
-        temp = Path(temp_name)
-        os.chmod(temp, 0o700)
-        if not ca_key.exists():
-            fd, temp_key_name = tempfile.mkstemp(prefix=".cdn-ca-key-", dir=ca_key.parent)
-            os.close(fd)
-            generated = Path(temp_key_name)
-            try:
-                openssl([
-                    "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256",
-                    "-out", str(generated),
-                ])
-                os.chmod(generated, 0o600)
-                try:
-                    os.link(generated, ca_key)
-                except FileExistsError:
-                    pass
-            finally:
-                generated.unlink(missing_ok=True)
-        if ca_key.stat().st_mode & 0o077:
-            os.chmod(ca_key, 0o600)
-
-        ca_cert, client_key = temp / "ca.pem", temp / "client-key.pem"
-        client_cert, csr, ext = temp / "client-cert.pem", temp / "client.csr", temp / "client.ext"
-        openssl([
-            "req", "-x509", "-new", "-sha256", "-days", "3650", "-key", str(ca_key), "-out", str(ca_cert),
-            "-subj", "/CN=CDN etcd client CA", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-        ])
-        openssl([
-            "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(client_key),
-        ])
-        os.chmod(client_key, 0o600)
-        openssl([
-            "req", "-new", "-sha256", "-key", str(client_key), "-out", str(csr),
-            "-subj", "/CN=cdn-etcd-client",
-        ])
-        ext.write_text(
-            "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
-            "extendedKeyUsage=clientAuth\n", encoding="ascii",
-        )
-        openssl([
-            "x509", "-req", "-sha256", "-days", "825", "-in", str(csr), "-CA", str(ca_cert),
-            "-CAkey", str(ca_key), "-CAcreateserial", "-out", str(client_cert), "-extfile", str(ext),
-        ])
-        verified = subprocess.run(
-            ["openssl", "verify", "-purpose", "sslclient", "-CAfile", str(ca_cert), str(client_cert)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False,
-        )
-        if verified.returncode:
-            raise RuntimeError("generated client certificate failed verification")
-        values = {
-            "cdn/etcd_ca": ca_cert.read_text(encoding="ascii"),
-            "cdn/etcd_client_cert": client_cert.read_text(encoding="ascii"),
-            "cdn/etcd_client_key": client_key.read_text(encoding="ascii"),
-            "cdn/etcd_client_csr": csr.read_text(encoding="ascii"),
-        }
-        output = create_encrypted_file(root, "secrets/cdn.yaml", values)
-    return output
-
-
-def cdn_provision_host(root: Path, hostname: str, age_recipient: str) -> Path:
-    """Copy the shared CDN client identity into one host-key-encrypted file."""
-    if not HOST_NAME.fullmatch(hostname):
-        raise ValueError("host name must be a simple lowercase hostname")
-    master = decrypt(secret_path(root, "secrets/cdn.yaml"))
-    names = ("etcd_ca", "etcd_client_cert", "etcd_client_key", "etcd_client_csr")
-    values: dict[str, str] = {}
-    for name in names:
-        found, value = get_path(master, ("cdn", name))
-        if not found or not isinstance(value, str) or not value:
-            raise ValueError(f"CDN master is missing cdn/{name}")
-        values[f"cdn/{name}"] = value
-    return create_encrypted_file(
-        root,
-        f"secrets/cdn-hosts/{hostname}.yaml",
-        values,
-        age_recipient=age_recipient,
-    )
-
-
 def classify(key: str) -> str:
     lower = key.lower()
     if key in PRESERVE or any(tag in lower for tag in ("private_key", "server_private", "signing-key")):
@@ -295,15 +195,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("catalog", help="list referenced keys and conservative handling guidance")
-    init = commands.add_parser("cdn-init", help="create encrypted CDN etcd client mTLS material")
-    xdg = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    init.add_argument("--ca-key", type=Path, default=xdg / "flakes-secrets/cdn-etcd-ca-key.pem")
-    provision = commands.add_parser(
-        "cdn-provision-host",
-        help="copy the shared CDN client identity into one host-key-encrypted host file",
-    )
-    provision.add_argument("host")
-    provision.add_argument("--recipient", required=True, help="target host's age1... public key")
     generate = commands.add_parser("generate", help="create a new namespace and generated value")
     generate.add_argument("file")
     generate.add_argument("key")
@@ -317,16 +208,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "catalog":
             return catalog(ROOT)
-        if args.command == "cdn-init":
-            ca_key = args.ca_key.expanduser().absolute()
-            output = cdn_init(ROOT, ca_key)
-            print(f"Encrypted CDN mTLS values written to {output.relative_to(ROOT)}")
-            print(f"Keep the CA signing key outside the repository at {ca_key}")
-            return 0
-        if args.command == "cdn-provision-host":
-            output = cdn_provision_host(ROOT, args.host, args.recipient)
-            print(f"Created host-scoped CDN secrets at {output.relative_to(ROOT)}")
-            return 0
         if args.command == "generate":
             value = generated_value(args.kind, args.bytes)
         else:

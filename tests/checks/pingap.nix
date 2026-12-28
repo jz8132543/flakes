@@ -11,7 +11,6 @@ let
   sopsRules = defaultSopsRules;
   namespaceFiles = [
     "alist"
-    "cdn"
     "cortendesk"
     "dkim"
     "dsh"
@@ -30,7 +29,12 @@ let
   edges = lib.mapAttrs (
     name: _:
     (hosts.${name}.extendModules {
-      modules = [ ../../nixos/modules/services/pingap/service.nix ];
+      modules = [
+        {
+          disabledModules = [ ../../nixos/modules/services/cdn/service.nix ];
+        }
+        ../../nixos/modules/services/pingap/service.nix
+      ];
     }).config
   ) cdn.edges;
   control =
@@ -121,7 +125,7 @@ in
       in
       control.sops-file.namespace "matrix"
       == (if builtins.pathExists matrixFile then matrixFile else control.sops-file.get "common.yaml");
-    assert lib.any (rule: rule.path_regex == "^secrets/cdn\\.yaml$") sopsRules;
+    assert !(lib.any (rule: rule.path_regex == "^secrets/cdn\\.yaml$") sopsRules);
     assert !(lib.any (rule: rule.path_regex == "^secrets/pingap\\.yaml$") sopsRules);
     assert lib.all (
       name: lib.any (rule: rule.path_regex == "^secrets/${name}\\.yaml$") sopsRules

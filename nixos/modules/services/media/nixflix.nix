@@ -42,19 +42,29 @@ let
       cfg,
       externalUrl,
       activeProfileName ? "WEB-1080p (Alternative)",
+      activeAnimeProfileName ? null,
       isAnime ? false,
       isDefault ? true,
     }:
+    let
+      mediaDirs = cfg.mediaDirs or [ "/data/media/tv" ];
+      animeMediaDirs = if isAnime then (cfg.anime.mediaDirs or [ ]) else [ ];
+    in
     {
       hostname = cfg.connectionAddress;
       port = cfg.config.hostConfig.port or 8989;
       inherit (cfg.config) apiKey;
       baseUrl = cfg.config.hostConfig.urlBase;
-      activeDirectory = builtins.head (cfg.mediaDirs or [ "/data/media/tv" ]);
-      activeAnimeDirectory = builtins.head (cfg.mediaDirs or [ "/data/media/tv" ]);
+      activeDirectory = builtins.head mediaDirs;
+      activeAnimeDirectory = builtins.head (animeMediaDirs ++ mediaDirs);
       seriesType = "standard";
       animeSeriesType = if isAnime then "anime" else "standard";
-      inherit isDefault externalUrl activeProfileName;
+      inherit
+        isDefault
+        externalUrl
+        activeProfileName
+        activeAnimeProfileName
+        ;
     };
 
   # Helper for Prowlarr application registration
@@ -63,13 +73,15 @@ let
       name,
       implementationName,
       cfg,
+      syncCategories ? null,
     }:
     {
       inherit name implementationName;
       inherit (cfg.config) apiKey;
       baseUrl = "http://127.0.0.1:${toString cfg.config.hostConfig.port}${cfg.config.hostConfig.urlBase}";
       prowlarrUrl = "http://127.0.0.1:${toString config.ports.prowlarr}/prowlarr";
-    };
+    }
+    // lib.optionalAttrs (syncCategories != null) { inherit syncCategories; };
 
   # Helper for HAProxy proxy definitions
   mkProxy = subdomain: port: {
@@ -126,11 +138,6 @@ in
       default = "https://sonarr.${domain}/sonarr";
       description = "Public external URL for Sonarr.";
     };
-    sonarr-anime = lib.mkOption {
-      type = lib.types.str;
-      default = "https://sonarr-anime.${domain}/sonarr-anime";
-      description = "Public external URL for Sonarr Anime.";
-    };
     radarr = lib.mkOption {
       type = lib.types.str;
       default = "https://radarr.${domain}/radarr";
@@ -177,6 +184,10 @@ in
       sonarr = {
         enable = true;
         group = "media";
+        anime = {
+          enable = true;
+          mediaDirs = [ "/data/media/anime" ];
+        };
         config = {
           apiKey._secret = config.sops.secrets."media/sonarr_api_key".path;
           hostConfig = commonHostConfig // {
@@ -185,6 +196,7 @@ in
           };
           rootFolders = [
             { path = "/data/media/tv"; }
+            { path = "/data/media/anime"; }
           ];
         };
       };
@@ -218,6 +230,13 @@ in
               name = "Sonarr";
               implementationName = "Sonarr";
               cfg = config.nixflix.sonarr;
+              syncCategories = [
+                5000
+                5010
+                5030
+                5040
+                5070
+              ];
             })
             (mkProwlarrApp {
               name = "Radarr";
@@ -228,11 +247,6 @@ in
               name = "Lidarr";
               implementationName = "Lidarr";
               cfg = config.nixflix.lidarr;
-            })
-            (mkProwlarrApp {
-              name = "Sonarr Anime";
-              implementationName = "Sonarr";
-              cfg = config.nixflix.sonarr-anime;
             })
           ];
           indexers = [
@@ -281,35 +295,13 @@ in
           activeProfileName = "[SQP] SQP-1 (1080p)";
         };
 
-        sonarr = {
-          Sonarr = mkSeerrSonarrInstance {
-            cfg = config.nixflix.sonarr;
-            externalUrl = externalUrls.sonarr;
-            activeProfileName = "WEB-1080p (Alternative)";
-            isDefault = true;
-          };
-          "Sonarr Anime" = mkSeerrSonarrInstance {
-            cfg = config.nixflix.sonarr-anime;
-            externalUrl = externalUrls.sonarr-anime;
-            activeProfileName = "[Anime] Remux-1080p";
-            isAnime = true;
-            isDefault = false;
-          };
-        };
-      };
-
-      sonarr-anime = {
-        enable = true;
-        group = "media";
-        config = {
-          apiKey._secret = config.sops.secrets."media/sonarr_api_key".path;
-          hostConfig = commonHostConfig // {
-            urlBase = "/sonarr-anime";
-            applicationUrl = externalUrls.sonarr-anime;
-          };
-          rootFolders = [
-            { path = "/data/media/anime"; }
-          ];
+        sonarr.Sonarr = mkSeerrSonarrInstance {
+          cfg = config.nixflix.sonarr;
+          externalUrl = externalUrls.sonarr;
+          activeProfileName = "WEB-1080p (Alternative)";
+          activeAnimeProfileName = "[Anime] Remux-1080p";
+          isAnime = true;
+          isDefault = true;
         };
       };
 
@@ -548,18 +540,6 @@ in
           key = "{{HOMEPAGE_VAR_SONARR_KEY}}";
         };
       };
-      sonarr-anime = mkHomepageProxy {
-        name = "sonarr-anime";
-        port = config.ports.sonarr-anime;
-        title = "Sonarr Anime";
-        icon = "sonarr.png";
-        href = externalUrls.sonarr-anime;
-        widget = {
-          type = "sonarr";
-          url = externalUrls.sonarr-anime;
-          key = "{{HOMEPAGE_VAR_SONARR_KEY}}";
-        };
-      };
       radarr = mkHomepageProxy {
         name = "radarr";
         port = config.ports.radarr;
@@ -646,6 +626,7 @@ in
       categories = {
         movies = "/data/downloads/torrents/movies-radarr";
         tv = "/data/downloads/torrents/tv-sonarr";
+        "sonarr-anime" = "/data/downloads/torrents/sonarr-anime";
         music = "/data/downloads/torrents/music-lidarr";
         prowlarr = "/data/downloads/torrents/prowlarr";
       };
@@ -924,7 +905,6 @@ in
               "radarr.service"
             ];
           };
-          sonarr-anime.serviceConfig.UMask = lib.mkForce "0002";
           navidrome = {
             serviceConfig.UMask = lib.mkForce "0002";
             wants = [

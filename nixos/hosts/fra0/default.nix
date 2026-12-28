@@ -2,7 +2,6 @@
   lib,
   nixosModules,
   options,
-  config,
   ...
 }:
 {
@@ -255,7 +254,7 @@
         name = "tyo1-cu";
         server = "cu";
         summaryGroup = "cu";
-        port = config.ports.cu-relay-tyo1;
+        port = 50563;
         serverName = "speedtest.dora.im";
         entryBalance = true;
         xPaddingObfsMode = false;
@@ -281,7 +280,7 @@
         name = "hkg5-cu";
         server = "cu";
         summaryGroup = "cu";
-        port = config.ports.cu-relay-hkg5;
+        port = 50566;
         serverName = "speedtest.dora.im";
         entryBalance = true;
         xPaddingObfsMode = false;

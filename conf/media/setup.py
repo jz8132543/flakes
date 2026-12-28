@@ -75,7 +75,7 @@ def add_download_client(name, app_url, app_key, client_name, host, port, usernam
     except Exception as e:
         print(f"Error setting up client for {name}: {e}")
 
-def setup_prowlarr_apps(prowlarr_url, prowlarr_key, sonarr_url, sonarr_key, radarr_url, radarr_key, sonarr_anime_url=None, sonarr_anime_key=None, lidarr_url=None, lidarr_key=None):
+def setup_prowlarr_apps(prowlarr_url, prowlarr_key, sonarr_url, sonarr_key, radarr_url, radarr_key, lidarr_url=None, lidarr_key=None):
     print("Setting up Prowlarr Applications...")
     headers = {'X-Api-Key': prowlarr_key}
     endpoint = f"{prowlarr_url}/api/v1/applications"
@@ -100,28 +100,11 @@ def setup_prowlarr_apps(prowlarr_url, prowlarr_key, sonarr_url, sonarr_key, rada
                     {'name': 'prowlarrUrl', 'value': 'http://127.0.0.1:9696'}, # Prowlarr internal URL
                     {'name': 'baseUrl', 'value': sonarr_url},
                     {'name': 'apiKey', 'value': sonarr_key},
-                    {'name': 'syncCategories', 'value': [5000, 5010, 5030, 5040]}
+                    {'name': 'syncCategories', 'value': [5000, 5010, 5030, 5040, 5070]} # TV and anime
                 ]
             }
             r = requests.post(endpoint, headers=headers, json=payload)
             print(f"Add Sonarr: {r.status_code}")
-
-        # Add Sonarr Anime
-        if 'Sonarr Anime' not in existing_names and sonarr_anime_url and sonarr_anime_key:
-            payload = {
-                'name': 'Sonarr Anime',
-                'syncLevel': 'fullSync',
-                'implementation': 'Sonarr',
-                'configContract': 'SonarrSettings',
-                'fields': [
-                    {'name': 'prowlarrUrl', 'value': 'http://127.0.0.1:9696'},
-                    {'name': 'baseUrl', 'value': sonarr_anime_url},
-                    {'name': 'apiKey', 'value': sonarr_anime_key},
-                    {'name': 'syncCategories', 'value': [5070]} # Anime
-                ]
-            }
-            r = requests.post(endpoint, headers=headers, json=payload)
-            print(f"Add Sonarr Anime: {r.status_code}")
 
         # Add Radarr
         if 'Radarr' not in existing_names and radarr_url and radarr_key:
@@ -339,8 +322,6 @@ def main():
     parser.add_argument("--prowlarr-key-file")
     parser.add_argument("--autobrr-key-file")
     parser.add_argument("--password-file")
-    parser.add_argument("--sonarr-anime-url")
-    parser.add_argument("--sonarr-anime-key-file")
     
     parser.add_argument("--qbit-port")
     parser.add_argument("--sonarr-port")
@@ -378,20 +359,12 @@ def main():
         add_download_client("Lidarr", args.lidarr_url, lidarr_key, "qBit", "127.0.0.1", qbit_port, "i", qbit_pass, api_version='v1')
         configure_media_management("Lidarr", args.lidarr_url, lidarr_key, api_version='v1')
         
-    # Setup Sonarr Anime
-    if args.sonarr_anime_url and args.sonarr_anime_key_file:
-        sa_key = get_secret(args.sonarr_anime_key_file)
-        if sa_key and qbit_pass:
-            add_download_client("Sonarr Anime", args.sonarr_anime_url, sa_key, "qBit", "127.0.0.1", qbit_port, "i", qbit_pass, api_version='v3')
-            configure_media_management("Sonarr Anime", args.sonarr_anime_url, sa_key, api_version='v3')
-
     # Setup Prowlarr
     if args.prowlarr_url:
         if qbit_pass and prowlarr_key:
             add_download_client("Prowlarr", args.prowlarr_url, prowlarr_key, "qBit", "127.0.0.1", qbit_port, "i", qbit_pass, api_version='v1')
         
-        sa_key = get_secret(args.sonarr_anime_key_file) # Re-read for clarity or pass if available
-        setup_prowlarr_apps(args.prowlarr_url, prowlarr_key, args.sonarr_url, sonarr_key, args.radarr_url, radarr_key, args.sonarr_anime_url, sa_key, args.lidarr_url, lidarr_key)
+        setup_prowlarr_apps(args.prowlarr_url, prowlarr_key, args.sonarr_url, sonarr_key, args.radarr_url, radarr_key, args.lidarr_url, lidarr_key)
 
     if args.bazarr_url:
         setup_bazarr(args)

@@ -134,6 +134,9 @@ in
     };
     users.groups.haproxy = lib.mkIf (cfg.group == "haproxy") { };
     systemd.services.haproxy = {
+      # The generated config is an external file, so make its contents part of
+      # the unit's change detection as well as the /etc symlink update.
+      restartTriggers = [ haproxyConfig ];
       reloadIfChanged = lib.mkDefault true;
       serviceConfig.LimitNOFILE = toString (cfg.maxConnections * 4);
     };

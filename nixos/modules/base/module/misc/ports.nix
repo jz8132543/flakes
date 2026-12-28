@@ -41,6 +41,7 @@
       pingap-stream = 19443;
       pingap-http = 19080;
       cdn-haproxy-metrics = 9132;
+      cdn-pdns-metrics = 9133;
       cdn-health = 19081;
       ipsec-ike = 500;
       ssh = 1022;
@@ -107,9 +108,7 @@
       vlmcsd = 40044;
       qrcp = 3270;
       tailscale = 41641;
-      cu-relay-tyo1 = 50563;
       tailscale-peer-relay-cu = 50565;
-      cu-relay-hkg5 = 50566;
       wireguard = 51820;
       rustdesk-signal = 21116;
       rustdesk-relay = 21117;
@@ -186,7 +185,6 @@
       # vertex = 3004;
       vertex = 5555;
       ntopng = 3004;
-      sonarr-anime = 8990;
       moviepilot = 3201;
       cookiecloud = 8088;
       ctyun-dashboard = 8571;

@@ -57,9 +57,13 @@ in
         "network-online.target"
         "sops-install-secrets.service"
         "podman-openhands.service"
+        "haproxy.service"
       ];
       wants = [ "network-online.target" ];
-      requires = [ "sops-install-secrets.service" ];
+      requires = [
+        "sops-install-secrets.service"
+        "haproxy.service"
+      ];
       serviceConfig = {
         DynamicUser = true;
         EnvironmentFile = config.sops.templates."openhands-oauth2-proxy.env".path;

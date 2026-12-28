@@ -40,6 +40,9 @@ let
         "ipv4:tcp:${toString testCfg.ports.dsh-kaogong}"
       ];
     oauthLoopback = testCfg.system.build ? dshOAuthConfig;
+    oauthWaitsForHaproxy = builtins.elem "haproxy.service" testCfg.systemd.services.dsh-oauth.after;
+    oauthKeepsStandardLogging =
+      !(lib.hasInfix "--standard-logging=false" testCfg.systemd.services.dsh-oauth.serviceConfig.ExecStart);
     adminLoopback = testCfg.system.build ? dshAdminNginxConfig;
     injectedCredential =
       lib.hasInfix "secretSource.fromFile" ingressSource
@@ -159,10 +162,11 @@ in
         mkdir -m 0700 credentials
         printf 'test-client-secret\n' > credentials/client-secret
         printf 'test-proxy-credential\n' > credentials/proxy-auth
-        python3 -c 'import base64; print(base64.urlsafe_b64encode(bytes(32)).decode().rstrip("="), end="")' \
+        python3 -c 'import base64; print(base64.b64encode(bytes(32)).decode(), end="")' \
           > credentials/cookie-secret
         chmod 0600 credentials/*
         export CREDENTIALS_DIRECTORY="$PWD/credentials"
+        test "$(wc -c < "$CREDENTIALS_DIRECTORY/cookie-secret")" -eq 44
         "$oauthProxy" --config-test --alpha-config="$oauthConfig" \
           --cookie-secret-file="$CREDENTIALS_DIRECTORY/cookie-secret" \
           --redirect-url=https://dsh.dora.im/oauth2/callback \

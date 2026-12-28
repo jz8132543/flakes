@@ -11,7 +11,7 @@ let
     acl cdn_edge src ${lib.concatMapStringsSep " " quote cfg.trustedProxyCIDRs}
     tcp-request connection expect-proxy layer4 if cdn_edge
   '';
-  safeForwardedHeaders = ''
+  safeForwardedHeaders = forwardedPort: ''
     http-request del-header Forwarded
     http-request del-header X-Forwarded-For
     http-request del-header X-Forwarded-Host
@@ -19,7 +19,9 @@ let
     http-request del-header X-Forwarded-Proto
     http-request del-header X-Real-IP
     http-request set-header X-Forwarded-Host %[req.hdr(host)]
-    http-request set-header X-Forwarded-Port %[fc_dst_port]
+    http-request set-header X-Forwarded-Port ${
+      if forwardedPort == null then "%[fc_dst_port]" else toString forwardedPort
+    }
     http-request set-header X-Forwarded-Proto https
     option forwardfor
   '';
@@ -544,6 +546,7 @@ let
     temporaryFile="$(${pkgs.coreutils}/bin/mktemp -- "$destination.XXXXXX")"
     trap '${pkgs.coreutils}/bin/rm -f -- "$temporaryFile"' EXIT
     ${pkgs.coreutils}/bin/cat -- "$fullchain" "$key" > "$temporaryFile"
+    ${pkgs.coreutils}/bin/chgrp -- "$4" "$temporaryFile"
     ${pkgs.coreutils}/bin/chmod 0640 "$temporaryFile"
     ${pkgs.coreutils}/bin/mv -f -- "$temporaryFile" "$destination"
   '';
@@ -552,6 +555,7 @@ let
     "${certDirectory}/fullchain.pem"
     "${certDirectory}/key.pem"
     "${certDirectory}/haproxy.pem"
+    cfg.group
   ];
 
   authConfigScript = pkgs.writeShellScript "haproxy-auth-config" ''
@@ -677,7 +681,7 @@ in
         mode http
         bind 127.0.0.1:18443 accept-proxy ssl crt ${certDirectory}/haproxy.pem alpn h2,http/1.1
         option httplog
-        ${safeForwardedHeaders}
+        ${safeForwardedHeaders config.ports.https}
         ${routeActions "https"}
         http-request return status 404 content-type text/plain string 'not found' unless { var(txn.route_matched) -m bool }
         ${routeBackends "https"}
@@ -687,7 +691,7 @@ in
         mode http
         bind 127.0.0.1:18444 accept-proxy ssl crt ${certDirectory}/haproxy.pem alpn h2,http/1.1
         option httplog
-        ${safeForwardedHeaders}
+        ${safeForwardedHeaders config.environment.altHTTPS}
         ${routeActions "https-alt"}
         http-request return status 404 content-type text/plain string 'not found' unless { var(txn.route_matched) -m bool }
         ${routeBackends "https-alt"}
@@ -698,7 +702,7 @@ in
         bind quic4@:${toString config.ports.https} ssl crt ${certDirectory}/haproxy.pem alpn h3
         bind quic6@[::]:${toString config.ports.https} ssl crt ${certDirectory}/haproxy.pem alpn h3
         option httplog
-        ${safeForwardedHeaders}
+        ${safeForwardedHeaders config.ports.https}
         ${routeActions "https"}
         http-request return status 404 content-type text/plain string 'not found' unless { var(txn.route_matched) -m bool }
         ${routeBackends "https"}
@@ -709,7 +713,7 @@ in
         bind quic4@:${toString config.environment.altHTTPS} ssl crt ${certDirectory}/haproxy.pem alpn h3
         bind quic6@[::]:${toString config.environment.altHTTPS} ssl crt ${certDirectory}/haproxy.pem alpn h3
         option httplog
-        ${safeForwardedHeaders}
+        ${safeForwardedHeaders config.environment.altHTTPS}
         ${routeActions "https-alt"}
         http-request return status 404 content-type text/plain string 'not found' unless { var(txn.route_matched) -m bool }
         ${routeBackends "https-alt"}
@@ -774,7 +778,7 @@ in
               lib.optionalString (entryPoint.alpn != [ ]) " alpn ${lib.concatStringsSep "," entryPoint.alpn}"
             }
             option httplog
-            ${if entryPoint.tls then safeForwardedHeaders else "option forwardfor"}
+            ${if entryPoint.tls then safeForwardedHeaders null else "option forwardfor"}
             ${routeActions name}
             http-request return status 404 content-type text/plain string 'not found' unless { var(txn.route_matched) -m bool }
             ${routeBackends name}
@@ -818,6 +822,7 @@ in
       postRun = lib.mkAfter certificateBundleCommand;
       reloadServices = [ "haproxy.service" ];
     };
+    users.users.acme.extraGroups = lib.mkAfter [ cfg.group ];
 
     systemd.services.haproxy = {
       requires = [ "acme-main.service" ] ++ lib.optional authEnabled "haproxy-auth-config.service";

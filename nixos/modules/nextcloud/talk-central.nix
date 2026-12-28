@@ -64,7 +64,7 @@ in
   config = lib.mkIf cfg.enable {
     # ── 1. NATS 公网 TLS + 认证消息总线 ─────────────────────────
     # 凭据由 sops template 渲染，完全隔离于 Nix store 之外；
-    # 证书复用 ACME "main" 通配符证书，nats 服务加入 acme 组并配置证书续期重载。
+    # 证书复用 ACME "main" 通配符证书，NATS 加入证书目录所属组并在续期后重启。
     sops.templates."nats.conf" = {
       content = ''
         listen: "${cfg.natsListen}:${toString cfg.natsPort}"
@@ -94,7 +94,7 @@ in
     systemd.services.nats = {
       after = [ "sops-nix.service" ];
       serviceConfig = {
-        SupplementaryGroups = [ "acme" ];
+        SupplementaryGroups = [ config.security.acme.certs."main".group ];
         ExecStart = lib.mkForce "${pkgs.nats-server}/bin/nats-server -c ${
           config.sops.templates."nats.conf".path
         }";

@@ -6,6 +6,49 @@
   ...
 }:
 {
+  nextcloud-talk-nats-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      certificate = fra0.security.acme.certs.main;
+      credentials = fra0.sops.placeholder."nextcloud/nats-credentials";
+      natsConfig = fra0Pkgs.writeText "nats-test.conf" (
+        builtins.replaceStrings
+          [
+            credentials
+            "${certificate.directory}/fullchain.pem"
+            "${certificate.directory}/key.pem"
+          ]
+          [
+            "nats-test-password"
+            "@NATS_CERT@"
+            "@NATS_KEY@"
+          ]
+          fra0.sops.templates."nats.conf".content
+      );
+      natsService = fra0.systemd.services.nats;
+    in
+    assert lib.elem certificate.group natsService.serviceConfig.SupplementaryGroups;
+    assert fra0.sops.templates."nats.conf".owner == "nats";
+    assert fra0.sops.templates."nats.conf".mode == "0400";
+    fra0Pkgs.runCommand "nextcloud-talk-nats-test"
+      {
+        nativeBuildInputs = [
+          fra0Pkgs.nats-server
+          fra0Pkgs.openssl
+        ];
+      }
+      ''
+        openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 \
+          -subj /CN=nats-config-test \
+          -keyout key.pem -out fullchain.pem >/dev/null 2>&1
+        sed \
+          -e "s|@NATS_CERT@|$PWD/fullchain.pem|g" \
+          -e "s|@NATS_KEY@|$PWD/key.pem|g" \
+          ${natsConfig} > nats.conf
+        nats-server -t -c "$PWD/nats.conf"
+        touch "$out"
+      '';
+
   matrix-livekit-retired-test =
     let
       fra0 = config.flake.nixosConfigurations.fra0.config;
@@ -25,6 +68,43 @@
         builtins.readFile ../../nixos/modules/services/doraim.nix
       ));
     fra0Pkgs.runCommand "matrix-livekit-retired-test" { } ''touch "$out"'';
+
+  sonarr-anime-migration-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      sonarr = fra0.nixflix.sonarr;
+      seerrSonarr = fra0.nixflix.seerr.sonarr.Sonarr;
+      prowlarrSonarr = lib.findFirst (
+        application: application.name == "Sonarr"
+      ) null fra0.nixflix.prowlarr.config.applications;
+    in
+    assert sonarr.anime.enable;
+    assert sonarr.anime.mediaDirs == [ "/data/media/anime" ];
+    assert
+      (map (folder: toString folder.path) sonarr.config.rootFolders) == [
+        "/data/media/tv"
+        "/data/media/anime"
+      ];
+    assert seerrSonarr.animeSeriesType == "anime";
+    assert seerrSonarr.activeAnimeDirectory == "/data/media/anime";
+    assert seerrSonarr.activeAnimeProfileName == "[Anime] Remux-1080p";
+    assert
+      prowlarrSonarr.syncCategories == [
+        5000
+        5010
+        5030
+        5040
+        5070
+      ];
+    assert !(fra0.systemd.services ? "sonarr-anime");
+    assert !(fra0.services.haproxy.proxies ? "sonarr-anime");
+    assert !(fra0.ports ? "sonarr-anime");
+    assert
+      fra0.nixflix.torrentClients.qbittorrent.categories."sonarr-anime"
+      == "/data/downloads/torrents/sonarr-anime";
+    assert
+      !(lib.any (warning: lib.hasInfix "nixflix.sonarr-anime is deprecated" warning) fra0.warnings);
+    fra0Pkgs.runCommand "sonarr-anime-migration-test" { } ''touch "$out"'';
 
   memos-retired-test =
     let

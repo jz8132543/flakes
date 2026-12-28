@@ -95,6 +95,13 @@ in
         oidc_login_use_external_storage = false;
         oidc_login_scope = "openid profile email";
         oidc_login_disable_registration = false;
+        # HAProxy/NGINX may expose loopback as an IPv4-mapped IPv6 address
+        # during notify_push setup.
+        trusted_proxies = lib.mkForce [
+          "127.0.0.1"
+          "::1"
+          "::ffff:127.0.0.1"
+        ];
       };
 
       secretFile = config.sops.templates."nextcloud-secret-config".path;
@@ -196,6 +203,9 @@ in
         StartLimitBurst = 3;
       };
       serviceConfig = {
+        # Keep the successful setup unit active so the many configuration units
+        # that require it do not each start the oneshot again.
+        RemainAfterExit = true;
         Restart = lib.mkForce "on-failure";
         RestartSec = "10s";
       };
@@ -270,6 +280,7 @@ in
       };
       serviceConfig = {
         ExecStartPre = "${pkgs.coreutils}/bin/sleep 10";
+        RemainAfterExit = true;
         Restart = lib.mkForce "on-failure";
         RestartSec = lib.mkForce "10s";
       };

@@ -62,6 +62,11 @@ let
       ({ lib, ... }: {
         networking.hostName = lib.mkDefault name;
         nixpkgs.hostPlatform = system;
+        deployment.sshOptions = lib.optionals (lib.elem name cdn.prepared) [
+          "-oStrictHostKeyChecking=no"
+          "-oUserKnownHostsFile=/dev/null"
+          "-oGlobalKnownHostsFile=/dev/null"
+        ];
       })
     ]
     # Keep the old Pingap graph available for rollback, but use the new
@@ -90,6 +95,7 @@ in
     passthru = { inherit nixosModules; };
     flake = {
       hostNames = lib.attrNames hostDefinitions;
+      cdnTerraformData = cdn.tfExport;
       # Colmena adds deploymentOptions itself. Keep the same module order in both paths.
       colmenaModules = lib.mapAttrs (_: modules: commonModules ++ modules) hostModules;
       nixosConfigurations = lib.mapAttrs (

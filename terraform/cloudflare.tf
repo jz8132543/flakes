@@ -66,22 +66,21 @@ resource "cloudflare_dns_record" "dora_shg0" {
 
 locals {
   media_service_cname_mappings = {
-    seerr          = { on = "fra0", proxy = false }
-    sonarr         = { on = "fra0", proxy = false }
-    "sonarr-anime" = { on = "fra0", proxy = false }
-    radarr         = { on = "fra0", proxy = false }
-    prowlarr       = { on = "fra0", proxy = false }
-    lidarr         = { on = "fra0", proxy = false }
-    bazarr         = { on = "fra0", proxy = false }
-    qbit           = { on = "fra0", proxy = false }
-    vertex         = { on = "fra0", proxy = false }
-    iyuu           = { on = "fra0", proxy = false }
-    autobrr        = { on = "fra0", proxy = false }
-    navidrome      = { on = "fra0", proxy = false }
-    maintainerr    = { on = "fra0", proxy = false }
-    movie          = { on = "fra0", proxy = false }
-    photos         = { on = "fra0", proxy = false }
-    dsh            = { on = "fra0", proxy = false }
+    seerr       = { on = "fra0", proxy = false }
+    sonarr      = { on = "fra0", proxy = false }
+    radarr      = { on = "fra0", proxy = false }
+    prowlarr    = { on = "fra0", proxy = false }
+    lidarr      = { on = "fra0", proxy = false }
+    bazarr      = { on = "fra0", proxy = false }
+    qbit        = { on = "fra0", proxy = false }
+    vertex      = { on = "fra0", proxy = false }
+    iyuu        = { on = "fra0", proxy = false }
+    autobrr     = { on = "fra0", proxy = false }
+    navidrome   = { on = "fra0", proxy = false }
+    maintainerr = { on = "fra0", proxy = false }
+    movie       = { on = "fra0", proxy = false }
+    photos      = { on = "fra0", proxy = false }
+    dsh         = { on = "fra0", proxy = false }
   }
 
   service_cname_mappings = merge({

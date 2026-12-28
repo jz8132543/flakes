@@ -84,6 +84,8 @@ let
       && lib.elem "koofr-mount.service" service.requires
       && !(lib.elem "koofr-config.service" service.requires)
       && lib.elem "nextcloud-setup.service" service.requires
+      && configurations.fra0.config.systemd.services.nextcloud-setup.serviceConfig.RemainAfterExit
+      && lib.elem "::ffff:127.0.0.1" configurations.fra0.config.services.nextcloud.settings.trusted_proxies
       && lib.elem "koofr" configurations.fra0.config.users.users.nextcloud.extraGroups
       && configurations.fra0.config.services.nextcloud.datadir == "/var/lib/nextcloud"
       && lib.elem "koofr-mount.service" configurations.fra0.config.systemd.services.phpfpm-nextcloud.requires

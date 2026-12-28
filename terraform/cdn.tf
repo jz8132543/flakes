@@ -1,22 +1,10 @@
-# Parent-zone records and service ownership. The existing extraction pipeline
-# passes cdn_data to Nix; Pingap edge selection and weights live in settings.nix.
+# Parent-zone records and service ownership. Service/control data is exported
+# from nixos/modules/services/cdn/settings.nix; edge state remains Nix-only.
 locals {
-  cdn_control_nodes = ["fra0"]
-  cdn_services = {
-    jellyfin = "fra0"
-    zone     = "fra0"
-    alist    = "fra0"
-    office   = "fra0"
-    code     = "fra0"
-    cloud    = "fra0"
-    m        = "fra0"
-    chat     = "fra0"
-    mcp      = "fra0"
-    s        = "fra0"
-    bot      = "fra0"
-    napcat   = "fra0"
-  }
-  cdn_origin_only_services = ["chat"]
+  cdn_config               = jsondecode(file("${path.module}/cdn-generated.json"))
+  cdn_control_nodes        = local.cdn_config.controlNodes
+  cdn_services             = local.cdn_config.services
+  cdn_origin_only_services = local.cdn_config.originOnlyServices
   cdn_hosts = {
     for name in setunion(toset(local.cdn_control_nodes), toset(values(local.cdn_services))) : name => {
       name = name
@@ -27,7 +15,7 @@ locals {
 }
 
 output "cdn_data" {
-  description = "Public origin and authoritative DNS data for the Pingap CDN"
+  description = "Public origin and authoritative DNS compatibility data for the CDN"
   value = {
     # Retain the existing output contract for the pre-cutover ATC deployment,
     # Nextcloud Talk and DN42. Pingap edges are not ATS cache nodes.

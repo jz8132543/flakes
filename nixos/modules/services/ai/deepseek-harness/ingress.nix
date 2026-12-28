@@ -34,6 +34,7 @@ let
     "sops-install-secrets.service"
     "deepseek-harness.service"
   ];
+  oauthDependencies = dependencies ++ [ "haproxy.service" ];
   allowed = pkgs.writeText "dsh-allowed-emails" "i@${config.networking.domain}\n";
   # Alpha config supports credential files for injected request headers;
   # the NixOS oauth2-proxy module emits mutually exclusive legacy flags.
@@ -89,7 +90,6 @@ let
     "--trusted-proxy-ip=127.0.0.1/32"
     "--request-logging=false"
     "--auth-logging=false"
-    "--standard-logging=false"
   ];
   adminConfig = pkgs.writeText "dsh-admin-nginx.conf" ''
     daemon off;
@@ -166,11 +166,11 @@ in
         "network-online.target"
         "keycloak.service"
       ];
-      after = dependencies ++ [
+      after = oauthDependencies ++ [
         "network-online.target"
         "keycloak.service"
       ];
-      requires = dependencies;
+      requires = oauthDependencies;
       partOf = [ "deepseek-harness.service" ];
       serviceConfig = sandbox // {
         LoadCredential = [

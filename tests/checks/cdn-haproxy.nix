@@ -14,71 +14,37 @@ let
       modules = [ ../../nixos/modules/services/cdn/service.nix ];
     }).config
   ) cdn.edges;
-  integrationEdge =
-    (hosts.lax0.extendModules {
-      modules = [
-        ../../nixos/modules/services/cdn/service.nix
-        (
-          { lib, ... }:
-          {
-            ports.http = lib.mkForce 20080;
-            ports.https = lib.mkForce 24443;
-            ports.cdn-haproxy-metrics = lib.mkForce 29132;
-            ports.ssh = lib.mkForce 22022;
-            environment.altHTTPS = lib.mkForce 28443;
-            services.haproxy.backends.cdn_fra0 = lib.mkForce ''
-              option splice-auto
-              default-server check inter 15s fall 2 rise 3 send-proxy-v2
-              server origin4 127.0.0.1:24444
-            '';
-          }
-        )
-      ];
-    }).config;
   control = hosts.${cdn.control}.config;
-  originConfig = control.environment.etc."haproxy.cfg".source;
+  cdnModule =
+    (hosts.${cdn.control}.extendModules {
+      modules = [ ../../nixos/modules/services/cdn/control.nix ];
+    }).config;
+  expectedMaxConn = ram: lib.min 32768 (lib.max 1024 (ram * 4));
   edgeContract =
     name:
     let
       c = edge.${name};
-      shared = cdn.edges.${name}.shared;
-      unit = c.systemd.services.haproxy;
-      hasStreamRelay = c.services.nginx.streamConfig != "";
+      expectedRoutes = builtins.unsafeDiscardStringContext (
+        toString (pkgs.writeText "cdn-routes.map" (cdn.routesMapText c.networking.domain))
+      );
+      frontend = c.services.haproxy.frontends.ingress-tcp-443;
+      backend = c.services.haproxy.backends.cdn_fra0;
     in
-    unit.enable
-    && !(c.systemd.services ? cdn-haproxy)
-    && c.services.cdn-haproxy.enable
-    && c.systemd.services.cdn-sync.enable
-    && lib.all (key: c.sops.secrets."cdn/${key}".sopsFile == c.sops-file.get "cdn-hosts/${name}.yaml") [
-      "etcd_ca"
-      "etcd_client_cert"
-      "etcd_client_key"
-    ]
-    && lib.all (port: lib.elem port c.networking.firewall.allowedTCPPorts) [
-      80
-      443
-    ]
-    && !(c.systemd.services ? traefik)
-    && (shared || !c.services.nginx.enable || hasStreamRelay)
-    && (name != "fra1" && name != "sjc1" || hasStreamRelay)
-    && unit.serviceConfig.User == "cdn-sync"
-    && unit.serviceConfig.Group == "cdn-sync"
-    && c.services.haproxy.user == "cdn-sync"
-    && c.services.haproxy.group == "cdn-sync"
+    c.services.cdn-haproxy.enable
+    && !(c.systemd.services ? cdn-sync)
+    && !(c.users.users ? cdn-sync)
+    && c.services.haproxy.user == "haproxy"
+    && c.services.haproxy.group == "haproxy"
+    && c.services.haproxy.maxConnections == expectedMaxConn c.environment.networkTune.ram
     && c.services.haproxy.stats.address == "127.0.0.1:${toString c.ports.cdn-haproxy-metrics}"
-    && lib.elem "haproxy.service" c.systemd.services.cdn-sync.after
-    && lib.hasInfix "option splice-auto" c.services.haproxy.frontends.ingress-tcp-443
-    && lib.hasInfix "req.ssl_sni,lower,map_str" c.services.haproxy.frontends.ingress-tcp-443
-    && lib.hasInfix "use_backend ssh-ingress" c.services.haproxy.frontends.ingress-tcp-443
-    && lib.hasInfix "use_backend tcp_shoes" c.services.haproxy.frontends.ingress-tcp-443
-    && c.services.haproxy.tcpProxies.shoes.passthrough
-    && c.services.haproxy.tcpProxies.shoes.splice
-    && c.services.haproxy.tcpProxies.shoes.serverNames != [ ]
-    && c.systemd.services.shoes.enable
-    && c.systemd.services.tsubasa.enable
-    && lib.elem c.ports.proxy-public c.networking.firewall.allowedTCPPorts
-    && lib.elem c.ports.proxy-public c.networking.firewall.allowedUDPPorts
-    && !(c.systemd.services ? pingap);
+    && c.systemd.services.haproxy.reloadIfChanged
+    && lib.hasInfix "map_str(${expectedRoutes})" frontend
+    && lib.hasInfix "option splice-auto" backend
+    && lib.hasInfix "send-proxy-v2" backend
+    &&
+      c.systemd.services.haproxy.serviceConfig.LimitNOFILE
+      == toString (c.services.haproxy.maxConnections * 4);
+  expectedEdges = lib.attrNames cdn.edges;
 in
 {
   cdn-haproxy-config =
@@ -90,155 +56,67 @@ in
         ];
         direct = edge.lax0.environment.etc."haproxy.cfg".source;
         shared = edge.hkg0.environment.etc."haproxy.cfg".source;
-        origin = originConfig;
+        controlConfig = control.environment.etc."haproxy.cfg".source;
       }
       ''
         mkdir -p "$TMPDIR"
         openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 \
           -subj /CN=cdn-haproxy-check -keyout "$TMPDIR/key.pem" -out "$TMPDIR/cert.pem"
-        cat "$TMPDIR/cert.pem" "$TMPDIR/key.pem" > "$TMPDIR/haproxy.pem"
         printf '%s\n' 'userlist haproxy-auth' > "$TMPDIR/auth.cfg"
-        printf '%s\n' 'm.dora.im cdn_fra0' 'hkg0.dora.im cdn_fra0' > "$TMPDIR/routes.map"
-        for config in "$direct" "$shared" "$origin"; do
-          sed -e "s#/var/lib/cdn-haproxy/routes.map#$TMPDIR/routes.map#g" \
-              -e "s#/run/haproxy/haproxy.sock#$TMPDIR/admin.sock#g" \
-              -e "s#/var/lib/acme/main/haproxy.pem#$TMPDIR/haproxy.pem#g" \
-              "$config" > "$TMPDIR/haproxy.cfg"
+        cat "$TMPDIR/cert.pem" "$TMPDIR/key.pem" > "$TMPDIR/haproxy.pem"
+        for config in "$direct" "$shared" "$controlConfig"; do
+          sed "s#/var/lib/acme/main/haproxy.pem#$TMPDIR/haproxy.pem#g" \
+            "$config" > "$TMPDIR/haproxy.cfg"
           haproxy -c -f "$TMPDIR/haproxy.cfg" -f "$TMPDIR/auth.cfg"
         done
         touch "$out"
       '';
 
-  cdn-haproxy-hosts =
-    assert builtins.length config.flake.hostNames == 13;
-    assert lib.all (name: hosts.${name}.config.services.haproxy.enable) config.flake.hostNames;
-    pkgs.runCommand "cdn-haproxy-hosts" { } ''touch "$out"'';
-
   cdn-haproxy-roles =
-    assert
-      cdn.prepared == [
-        "fra0"
-        "sjc0"
-      ];
-    assert cdn.published == [ ];
-    assert edgeContract "sjc0";
-    assert lib.all (
-      route: route.remotePort == 8555
-    ) hosts.cu.config.services.kernel-relay.udpStreamRelay.routes;
-    assert hosts.cu.config.services.kernel-relay.udpStreamRelay.enable;
-    assert hosts.cu.config.services.kernel-relay.udpStreamRelay.routes != [ ];
+    assert cdn.prepared == [ cdn.control ] ++ expectedEdges;
+    assert cdn.published == expectedEdges;
+    assert cdn.edges.sjc0.weight == 8;
+    assert cdn.edges.lax0.weight == 4;
+    assert cdn.edges.hkg0.weight == 2;
+    assert lib.all edgeContract expectedEdges;
     assert control.services.cdn-haproxy.control;
+    assert control.services.powerdns.enable;
     assert control.services.atc.tuning.enable;
+    assert control.services.haproxy.proxies ? komari;
+    assert lib.elem "haproxy" cdnModule.users.users.acme.extraGroups;
+    assert control.services.haproxy.trustedProxyCIDRs == cdn.trustedProxies cdn.prepared;
+    assert !(control.systemd.services ? cdn-sync);
+    assert !(control.systemd.services ? cdn-seed);
+    assert !(control.systemd.services ? cdn-state);
+    assert !(control.systemd.services ? traffic-router);
+    assert !(control.systemd.services ? atc-dns-steering);
+    assert !(control.sops.secrets ? "cdn/etcd_ca");
+    assert lib.hasInfix "local-address=94.249.174.75,2a0e:6a80:3:b60::"
+      control.services.powerdns.extraConfig;
+    assert !(lib.hasInfix "local-address=0.0.0.0" control.services.powerdns.extraConfig);
+    assert !(lib.hasInfix "local-address=::" control.services.powerdns.extraConfig);
+    assert lib.elem 53 control.networking.firewall.allowedTCPPorts;
+    assert lib.elem 53 control.networking.firewall.allowedUDPPorts;
+    assert lib.elem "127.0.0.1" control.services.dnsmasq.settings.listen-address;
     assert
-      control.sops.secrets."cdn/etcd_ca".sopsFile
-      == control.sops-file.get "cdn-hosts/${cdn.control}.yaml";
-    assert control.services.etcd.listenClientUrls == [ "http://127.0.0.1:2379" ];
-    assert control.services.etcd.listenPeerUrls == [ "http://127.0.0.1:2380" ];
-    assert lib.all (name: control.systemd.services.${name}.enable) [
-      "etcd"
-      "cdn-seed"
-      "cdn-state"
-      "traffic-router"
-      "atc-dns-steering"
-    ];
-    assert control.services.nginx.virtualHosts.${control.networking.fqdn}.listen != [ ];
-    assert control.networking.nftables.tables ? cdn-control;
-    assert control.services.haproxy.proxies ? cdn-health;
-    assert lib.hasInfix "expect-proxy layer4 if cdn_edge"
-      control.services.haproxy.frontends.ingress-tcp-443;
-    assert lib.hasInfix "acl cdn_edge src" control.services.haproxy.frontends.ingress-tcp-443;
+      control.services.nginx.virtualHosts."m.${control.networking.domain}".locations ? "= /_cdn_healthz";
+    assert lib.hasInfix "status"
+      control.services.nginx.virtualHosts."m.${control.networking.domain}".locations."= /_cdn_healthz".return;
     pkgs.runCommand "cdn-haproxy-roles" { } ''touch "$out"'';
 
   cdn-haproxy-integration =
     pkgs.runCommand "cdn-haproxy-integration"
       {
-        nativeBuildInputs = with pkgs; [
-          (python3.withPackages (_: [ ]))
-          openssl
-          haproxy
-          etcd
-          nginx
-          coreutils
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.haproxy
+          pkgs.openssl
         ];
         CDN_HAPROXY = "${pkgs.haproxy}/bin/haproxy";
-        CDN_SCRIPTS = ../../nixos/modules/services/cdn/scripts;
-        CDN_CONFIG = integrationEdge.environment.etc."haproxy.cfg".source;
-        CDN_GATEWAY = pkgs.writeText "cdn-haproxy-gateway.conf" (
-          import ../../nixos/modules/services/cdn/gateway.nix {
-            api = "127.0.0.1:23791";
-            ca = "@CA@";
-          }
-        );
+        OPENSSL = "${pkgs.openssl}/bin/openssl";
       }
       ''
-        export HOME="$TMPDIR/home"
-        mkdir -p "$HOME"
-        python3 -B ${../cdn-haproxy-integration.py}
-        touch "$out"
-      '';
-
-  cdn-haproxy-publish =
-    pkgs.runCommand "cdn-haproxy-publish"
-      {
-        nativeBuildInputs = [ (pkgs.python3.withPackages (_: [ ])) ];
-        PUBLISH_TEST_SOURCE = ../cdn-haproxy-publish.py;
-        PUBLISH_SOURCE = ../../nixos/modules/services/cdn/scripts/publish.py;
-      }
-      ''
-        mkdir -p "$TMPDIR/tests" "$TMPDIR/nixos/modules/services/cdn/scripts"
-        cp "$PUBLISH_TEST_SOURCE" "$TMPDIR/tests/cdn-haproxy-publish.py"
-        cp "$PUBLISH_SOURCE" "$TMPDIR/nixos/modules/services/cdn/scripts/publish.py"
-        python3 -B "$TMPDIR/tests/cdn-haproxy-publish.py"
-        touch "$out"
-      '';
-
-  cdn-haproxy-sync =
-    pkgs.runCommand "cdn-haproxy-sync"
-      {
-        nativeBuildInputs = [ (pkgs.python3.withPackages (_: [ ])) ];
-        SYNC_TEST_SOURCE = ../cdn-haproxy-sync.py;
-        PUBLISH_TEST_SOURCE = ../cdn-haproxy-publish.py;
-        SYNC_SOURCE = ../../nixos/modules/services/cdn/scripts/sync.py;
-        PUBLISH_SOURCE = ../../nixos/modules/services/cdn/scripts/publish.py;
-      }
-      ''
-        mkdir -p "$TMPDIR/tests" "$TMPDIR/nixos/modules/services/cdn/scripts"
-        cp "$SYNC_TEST_SOURCE" "$TMPDIR/tests/cdn-haproxy-sync.py"
-        cp "$PUBLISH_TEST_SOURCE" "$TMPDIR/tests/cdn-haproxy-publish.py"
-        cp "$SYNC_SOURCE" "$TMPDIR/nixos/modules/services/cdn/scripts/sync.py"
-        cp "$PUBLISH_SOURCE" "$TMPDIR/nixos/modules/services/cdn/scripts/publish.py"
-        python3 -B "$TMPDIR/tests/cdn-haproxy-sync.py"
-        touch "$out"
-      '';
-
-  cdn-control =
-    pkgs.runCommand "cdn-control"
-      {
-        nativeBuildInputs = [ (pkgs.python3.withPackages (_: [ ])) ];
-        CONTROL_TEST_SOURCE = ../cdn-control.py;
-        CONTROL_SOURCE = ../../nixos/modules/services/cdn/scripts/control.py;
-      }
-      ''
-        mkdir -p "$TMPDIR/tests" "$TMPDIR/nixos/modules/services/cdn/scripts"
-        cp "$CONTROL_TEST_SOURCE" "$TMPDIR/tests/cdn-control.py"
-        cp "$CONTROL_SOURCE" "$TMPDIR/nixos/modules/services/cdn/scripts/control.py"
-        python3 -B "$TMPDIR/tests/cdn-control.py"
-        touch "$out"
-      '';
-
-  cdn-quality =
-    pkgs.runCommand "cdn-quality"
-      {
-        nativeBuildInputs = [ (pkgs.python3.withPackages (_: [ ])) ];
-        QUALITY_TEST_SOURCE = ../cdn-quality.py;
-        QUALITY_SOURCE = ../../nixos/modules/services/cdn/quality.py;
-      }
-      ''
-        mkdir -p "$TMPDIR/tests" "$TMPDIR/nixos/modules/services/cdn"
-        cp "$QUALITY_TEST_SOURCE" "$TMPDIR/tests/cdn-quality.py"
-        cp "$QUALITY_SOURCE" "$TMPDIR/nixos/modules/services/cdn/quality.py"
-        export PYTHONPATH="$TMPDIR/nixos/modules/services/cdn"
-        python3 -B "$TMPDIR/tests/cdn-quality.py"
+        python3 -B ${../cdn-haproxy-static-integration.py}
         touch "$out"
       '';
 }

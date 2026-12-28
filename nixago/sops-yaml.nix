@@ -46,7 +46,6 @@ let
   allHostKeys = lib.mapAttrsToList (_: cfg: cfg.key) hosts;
   namespaceFiles = [
     "alist"
-    "cdn"
     "cortendesk"
     "dkim"
     "dsh"

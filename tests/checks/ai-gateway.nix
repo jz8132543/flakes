@@ -42,6 +42,7 @@
         openhandsOidc =
           lib.hasInfix "openhands-oauth2-proxy-start" openhands
           && builtins.elem "podman-openhands.service" cfg.systemd.services.openhands-oauth2-proxy.after
+          && builtins.elem "haproxy.service" cfg.systemd.services.openhands-oauth2-proxy.requires
           && openhandsClient != null
           && openhandsClient.standardFlowEnabled
           && !openhandsClient.directAccessGrantsEnabled;
@@ -67,6 +68,9 @@
             == "http://127.0.0.1:${toString cfg.ports.openhands-oauth}"
           && lib.hasInfix "openhands-oauth2-proxy-start" openhands
           && cfg.systemd.services.openhands-oauth2-proxy.serviceConfig.DynamicUser;
+        oidcCanonicalForwardedPort =
+          lib.hasInfix "http-request set-header X-Forwarded-Port 443" cfg.services.haproxy.frontends.ingress-tls-http
+          && lib.elem cfg.environment.etc."haproxy.cfg".source cfg.systemd.services.haproxy.restartTriggers;
         openhandsContainerRestricted =
           lib.elem "--security-opt=no-new-privileges" containers.openhands.extraOptions
           && lib.elem "--cap-drop=ALL" containers.openhands.extraOptions

@@ -314,7 +314,7 @@ let
     control-url = "https://ts.${domain}";
     auth-key = config.sops.placeholder.tailscale_preauth_key_u;
     state-dir = "./tailscale";
-    ephemeral = false;
+    ephemeral = true;
     udp = true;
     accept-routes = true;
   };
