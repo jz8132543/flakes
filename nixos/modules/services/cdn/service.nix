@@ -20,9 +20,6 @@ let
       port = ports.https;
     };
   };
-  trustedProxyAddresses = lib.concatMap (
-    edge: [ "${edge.ipv4}/32" ] ++ lib.optional (edge.ipv6 != null) "${edge.ipv6}/128"
-  ) (lib.attrValues cfg.edges);
   passthroughNames = lib.unique (
     lib.concatMap (
       proxy:
@@ -62,7 +59,6 @@ in
     lib.mkForce false
   );
   services.haproxy = {
-    trustedProxyCIDRs = lib.mkDefault trustedProxyAddresses;
     ingressTlsInspectRules = lib.optionalString (!shared) ''
       tcp-request content reject if { req.ssl_hello_type 1 } !{ req.ssl_sni,lower,map_str(${routesMap}) -m found }${
         lib.optionalString (
@@ -70,16 +66,6 @@ in
         ) " !{ req.ssl_sni -i ${lib.concatStringsSep " " passthroughNames} }"
       }
     '';
-    timeouts = {
-      connect = "4s";
-      client = "15m";
-      server = "15m";
-      tunnel = "15m";
-      httpRequest = "10s";
-      check = "8s";
-      clientFin = "15s";
-      serverFin = "15s";
-    };
     frontends.ingress-http = lib.mkBefore (
       lib.optionalString (!shared) ''
         http-request return status 403 unless { req.hdr(host),lower,regsub(:80$,,),map_str(${routesMap}) -m found }

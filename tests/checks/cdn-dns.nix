@@ -8,6 +8,10 @@ let
   pkgs = fra0Pkgs;
   control = config.flake.nixosConfigurations.fra0.config;
   cdn = import ../../nixos/modules/services/cdn/settings.nix { inherit lib; };
+  zoneFile =
+    lib.findFirst (file: lib.hasSuffix ".zone" (toString file))
+      (throw "missing PowerDNS zone file in pdns.restartTriggers")
+      control.systemd.services.pdns.restartTriggers;
 in
 {
   cdn-powerdns-integration =
@@ -20,7 +24,7 @@ in
         ];
         PDNS_SERVER = "${pkgs.pdns}/bin/pdns_server";
         DIG = "${pkgs.bind.dnsutils}/bin/dig";
-        CDN_ZONE = builtins.elemAt control.systemd.services.pdns.restartTriggers 1;
+        CDN_ZONE = zoneFile;
         CDN_ORIGIN = cdn.origin.ipv4;
         CDN_EXPECTED_IPS = lib.concatStringsSep " " (
           [ cdn.origin.ipv4 ] ++ map (edge: edge.ipv4) (lib.attrValues cdn.edges)

@@ -89,18 +89,17 @@ in
       };
       check = lib.mkOption {
         type = lib.types.str;
-        default = "10s";
+        default = "8s";
         description = "HAProxy health-check timeout.";
       };
       clientFin = lib.mkOption {
         type = lib.types.str;
-        default = "30s";
-        defaultText = lib.literalExpression "30s";
+        default = "15s";
         description = "HAProxy timeout for a client half-closed connection.";
       };
       serverFin = lib.mkOption {
         type = lib.types.str;
-        default = "30s";
+        default = "15s";
         description = "HAProxy timeout for a server half-closed connection.";
       };
     };

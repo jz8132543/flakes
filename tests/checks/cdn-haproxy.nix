@@ -12,6 +12,10 @@ let
   control = hosts.${cdn.control}.config;
   controlTimeout = control.services.haproxy.timeouts;
   edgeTimeout = edgeHosts.fra1.config.services.haproxy.timeouts;
+  zoneFile =
+    lib.findFirst (file: lib.hasSuffix ".zone" (toString file))
+      (throw "missing PowerDNS zone file in pdns.restartTriggers")
+      control.systemd.services.pdns.restartTriggers;
   expectedMaxConn = ram: lib.min 32768 (lib.max 1024 (ram * 4));
   edgeContract =
     name:
@@ -77,6 +81,7 @@ in
 
   cdn-haproxy-roles =
     assert lib.all (edge: edge.weight >= 1 && edge.ipv4 != null) (lib.attrValues cdn.edges);
+    assert !edgeHosts.fra1.config.services.nginx.enable;
     assert lib.all edgeContract expectedEdges;
     assert control.services.cdn-haproxy.control;
     assert control.services.powerdns.enable;
@@ -94,12 +99,8 @@ in
     assert edgeTimeout.clientFin == "15s";
     assert edgeTimeout.serverFin == "15s";
     assert lib.elem "network-online.target" control.systemd.services.pdns.after;
-    assert lib.hasInfix "ifurlup('https://m.dora.im/_cdn_healthz'" (
-      builtins.readFile (builtins.elemAt control.systemd.services.pdns.restartTriggers 1)
-    );
-    assert lib.hasInfix "stringmatch='ok'" (
-      builtins.readFile (builtins.elemAt control.systemd.services.pdns.restartTriggers 1)
-    );
+    assert lib.hasInfix "ifurlup('https://m.dora.im/_cdn_healthz'" (builtins.readFile zoneFile);
+    assert lib.hasInfix "stringmatch='ok'" (builtins.readFile zoneFile);
     assert control.services.haproxy.proxies ? komari;
     assert lib.elem "haproxy" control.users.users.acme.extraGroups;
     assert lib.all (edge: lib.elem "${edge.ipv4}/32" control.services.haproxy.trustedProxyCIDRs) (
@@ -126,7 +127,6 @@ in
 
   cdn-powerdns-zone-check =
     let
-      zoneFile = builtins.elemAt control.systemd.services.pdns.restartTriggers 1;
       namedConf = pkgs.writeText "cdn-zone-check-named.conf" ''
         zone "cdn.dora.im" {
           type master;

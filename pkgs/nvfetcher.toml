@@ -59,7 +59,7 @@ url.name = "PingFang.ttc"
 
 [alacritty-catppuccin]
 src.git = "https://github.com/catppuccin/alacritty.git"
-src.branch = "yaml"
+src.branch = "main"
 fetch.github = "catppuccin/alacritty"
 
 [chinese-office-fonts]

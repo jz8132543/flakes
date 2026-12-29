@@ -70,15 +70,13 @@ in
   };
   services.haproxy.trustedProxyCIDRs = lib.mkDefault trustedProxyAddresses;
   services.haproxy.timeouts = {
-    connect = "4s";
+    # The Tailscale proxy pool uses a shorter mkDefault; CDN tunnels must keep
+    # long-lived client/server connections open at the origin.
     client = "15m";
     server = "15m";
-    tunnel = "15m";
-    httpRequest = "10s";
-    check = "8s";
-    clientFin = "15s";
-    serverFin = "15s";
   };
+  # ifurlup uses the same hostname for TLS SNI but must reach the source
+  # directly, not the CDN wildcard/pool served by this PowerDNS instance.
   networking.hosts.${cfg.origin.ipv4} = [ "m.${domain}" ];
   services.powerdns = {
     enable = true;
