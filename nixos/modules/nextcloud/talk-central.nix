@@ -5,7 +5,7 @@
   ...
 }:
 let
-  data = import ./data.nix;
+  data = import ./data.nix { inherit lib; };
   cfg = config.services.nextcloud-talk-central;
   occ = config.services.nextcloud.occ;
   domain = config.networking.domain;

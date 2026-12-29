@@ -1,3 +1,4 @@
+{ lib }:
 # Nextcloud Talk 分布式 HPB 集群核心数据模型
 # 该文件为集群唯一的数据源（Single Source of Truth），
 # 导出的 plain attrset 被 talk-central.nix 与 talk-edge.nix 引用。
@@ -7,14 +8,21 @@ let
   domain = "dora.im"; # 公网主域名后缀（默认生成 <name>.dora.im）
   tsSuffix = "ts"; # Tailscale 域名后缀（默认生成 <name>.ts）
 
-  # ── 读取全局基础设施数据源 data.json ─────────────────────────
-  dataJson = builtins.fromJSON (builtins.readFile ../../../lib/data/data.json);
+  # CDN edge addresses are owned by the canonical Nix settings module.
+  cdn = import ../services/cdn/settings.nix { inherit lib; };
 
   cdnNodesMap = builtins.listToAttrs (
-    map (n: {
-      inherit (n) name;
-      value = n;
-    }) (dataJson.cdn.edgeNodes or [ ])
+    map
+      (n: {
+        inherit (n) name;
+        value = n;
+      })
+      (
+        map (name: {
+          inherit name;
+          inherit (cdn.edges.${name}) ipv4 ipv6;
+        }) (lib.attrNames cdn.edges)
+      )
   );
 
   # ── 节点规范化函数：自动推导/补充缺省字段 ────────────────────

@@ -55,6 +55,7 @@ let
   ];
 
   cdn = import ../nixos/modules/services/cdn/settings.nix { inherit lib; };
+  cdnPrepared = [ cdn.control ] ++ lib.attrNames cdn.edges;
   hostModules = lib.mapAttrs (
     name: system:
     [
@@ -62,24 +63,18 @@ let
       ({ lib, ... }: {
         networking.hostName = lib.mkDefault name;
         nixpkgs.hostPlatform = system;
-        deployment.sshOptions = lib.optionals (lib.elem name cdn.prepared) [
-          "-oStrictHostKeyChecking=no"
-          "-oUserKnownHostsFile=/dev/null"
-          "-oGlobalKnownHostsFile=/dev/null"
-        ];
       })
     ]
-    # Keep the old Pingap graph available for rollback, but use the new
-    # dedicated HAProxy graph whenever a host is explicitly prepared.
+    # CDN roles are derived entirely from the canonical topology data.
     ++ (
-      if lib.elem name cdn.prepared then
+      if lib.elem name cdnPrepared then
         [
           (
             if name == cdn.control then nixosModules.services.cdn.control else nixosModules.services.cdn.service
           )
         ]
       else
-        lib.optionals (name == cdn.control) nixosModules.services.atc.all
+        [ ]
     )
   ) hostDefinitions;
 in
@@ -95,7 +90,6 @@ in
     passthru = { inherit nixosModules; };
     flake = {
       hostNames = lib.attrNames hostDefinitions;
-      cdnTerraformData = cdn.tfExport;
       # Colmena adds deploymentOptions itself. Keep the same module order in both paths.
       colmenaModules = lib.mapAttrs (_: modules: commonModules ++ modules) hostModules;
       nixosConfigurations = lib.mapAttrs (

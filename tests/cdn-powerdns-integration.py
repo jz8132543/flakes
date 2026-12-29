@@ -24,9 +24,9 @@ address, port, state, kind = sys.argv[1:]
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         healthy = kind == "origin" or Path(state).read_text().strip() == "up"
-        body = b'{"status":"ok"}' if healthy else b'{"status":"down"}'
+        body = b"ok" if healthy else b"down"
         self.send_response(200 if healthy else 500)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -164,10 +164,10 @@ def main() -> None:
             else:
                 raise AssertionError("PowerDNS did not open a listener for the generated zone")
             origin = os.environ["CDN_ORIGIN"]
-            if query(dig, generated_port, "chat.cdn.dora.im") != {origin}:
-                raise AssertionError("generated origin-only service did not resolve to fra0")
-            if query(dig, generated_port, "m.cdn.dora.im", "CNAME") != {"pool.cdn.dora.im."}:
-                raise AssertionError("generated service does not reference the shared weighted pool")
+            answer = query(dig, generated_port, "pool.cdn.dora.im")
+            expected = set(os.environ["CDN_EXPECTED_IPS"].split())
+            if not answer or not answer <= expected:
+                raise AssertionError(f"generated weighted pool returned an unexpected answer: {answer}")
         finally:
             generated.send_signal(signal.SIGTERM)
             generated.wait(timeout=5)
@@ -185,7 +185,7 @@ def main() -> None:
             "ifurlup('http://127.0.0.1:18080/_cdn_healthz', "
             "{{'127.0.0.2', '127.0.0.3'}, {'127.0.0.4'}}, "
             "{interval=1, timeout=1, minimumFailures=2, "
-            "stringmatch=string.char(34)..'status'..string.char(34)..':'..string.char(34)..'ok'..string.char(34), "
+            "stringmatch='ok', headers={Host='m.example.test'}, "
             "selector='all'})"
         )
         zone.write_text(

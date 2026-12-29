@@ -35,22 +35,10 @@
   disko.devices.disk.main.imageSize = lib.mkForce "10G";
 
   services.dnsmasq.settings.server = lib.mkBefore [ "10.10.10.10" ];
-  # Relay TCP and Tsubasa/UDP to fra0 on separate sockets sharing port 8554.
+  # Relay TCP and UDP to fra0 with separate same-port kernel mappings.
   services.kernel-relay = {
     enable = true;
     ipFamily = "ipv4";
-    udpFallback = "none";
-    udpStreamRelay = {
-      enable = true;
-      routes = [
-        {
-          name = "tsubasa_fra0";
-          listenPort = 8554;
-          remoteAddr = "fra0.dora.im";
-          remotePort = config.ports.proxy-public;
-        }
-      ];
-    };
     mappings = [
       {
         listenPort = 8554;
@@ -58,6 +46,13 @@
         remotePort = config.ports.proxy-public;
         protocol = "tcp";
         ipFamily = "both";
+      }
+      {
+        listenPort = 8554;
+        remoteAddr = "fra0.dora.im";
+        remotePort = config.ports.proxy-public;
+        protocol = "udp";
+        ipFamily = "ipv4";
       }
     ];
   };

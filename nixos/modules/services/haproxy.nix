@@ -8,6 +8,8 @@
 let
   cfg = config.services.haproxy;
   metricsPort = config.ports.haproxy-metrics;
+  ramMB = config.environment.networkTune.ram or null;
+  autoMaxConnections = if ramMB == null then 4096 else lib.min 32768 (lib.max 1024 (ramMB * 4));
   haproxyConfig = pkgs.writeText "haproxy.conf" ''
     global
       stats socket /run/haproxy/haproxy.sock mode 660 expose-fd listeners level admin
@@ -42,8 +44,9 @@ in
   options.services.haproxy = {
     maxConnections = lib.mkOption {
       type = lib.types.ints.positive;
-      default = 32768;
-      description = "Maximum number of concurrent HAProxy connections.";
+      default = autoMaxConnections;
+      defaultText = lib.literalExpression "min 32768 (max 1024 (environment.networkTune.ram * 4))";
+      description = "Maximum concurrent connections, sized from available memory.";
     };
 
     globalConfig = lib.mkOption {
@@ -56,6 +59,50 @@ in
       type = lib.types.lines;
       default = "";
       description = "Additional directives inside the native HAProxy defaults section.";
+    };
+
+    timeouts = {
+      connect = lib.mkOption {
+        type = lib.types.str;
+        default = "4s";
+        description = "HAProxy upstream connection timeout.";
+      };
+      client = lib.mkOption {
+        type = lib.types.str;
+        default = "15m";
+        description = "HAProxy client inactivity timeout.";
+      };
+      server = lib.mkOption {
+        type = lib.types.str;
+        default = "15m";
+        description = "HAProxy server inactivity timeout.";
+      };
+      tunnel = lib.mkOption {
+        type = lib.types.str;
+        default = "15m";
+        description = "HAProxy tunnel inactivity timeout.";
+      };
+      httpRequest = lib.mkOption {
+        type = lib.types.str;
+        default = "10s";
+        description = "HAProxy HTTP request header timeout.";
+      };
+      check = lib.mkOption {
+        type = lib.types.str;
+        default = "10s";
+        description = "HAProxy health-check timeout.";
+      };
+      clientFin = lib.mkOption {
+        type = lib.types.str;
+        default = "30s";
+        defaultText = lib.literalExpression "30s";
+        description = "HAProxy timeout for a client half-closed connection.";
+      };
+      serverFin = lib.mkOption {
+        type = lib.types.str;
+        default = "30s";
+        description = "HAProxy timeout for a server half-closed connection.";
+      };
     };
 
     frontends = lib.mkOption {
@@ -113,11 +160,16 @@ in
           mode tcp
           option dontlognull
           option redispatch
-          timeout connect 10s
-          timeout client 1h
-          timeout server 1h
-          timeout tunnel 1h
-          timeout http-request 30s
+          option splice-auto
+          default-server inter 15s fall 2 rise 3
+          timeout connect ${cfg.timeouts.connect}
+          timeout client ${cfg.timeouts.client}
+          timeout server ${cfg.timeouts.server}
+          timeout tunnel ${cfg.timeouts.tunnel}
+          timeout http-request ${cfg.timeouts.httpRequest}
+          timeout check ${cfg.timeouts.check}
+          timeout client-fin ${cfg.timeouts.clientFin}
+          timeout server-fin ${cfg.timeouts.serverFin}
           ${cfg.defaultsConfig}
 
         ${renderSections "frontend" cfg.frontends}

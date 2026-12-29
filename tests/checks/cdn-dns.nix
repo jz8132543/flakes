@@ -1,12 +1,13 @@
 {
   config,
   fra0Pkgs,
+  lib,
   ...
 }:
 let
   pkgs = fra0Pkgs;
   control = config.flake.nixosConfigurations.fra0.config;
-  cdn = import ../../nixos/modules/services/cdn/settings.nix { inherit (pkgs) lib; };
+  cdn = import ../../nixos/modules/services/cdn/settings.nix { inherit lib; };
 in
 {
   cdn-powerdns-integration =
@@ -21,6 +22,9 @@ in
         DIG = "${pkgs.bind.dnsutils}/bin/dig";
         CDN_ZONE = builtins.elemAt control.systemd.services.pdns.restartTriggers 1;
         CDN_ORIGIN = cdn.origin.ipv4;
+        CDN_EXPECTED_IPS = lib.concatStringsSep " " (
+          [ cdn.origin.ipv4 ] ++ map (edge: edge.ipv4) (lib.attrValues cdn.edges)
+        );
       }
       ''
         python3 -B ${../cdn-powerdns-integration.py}

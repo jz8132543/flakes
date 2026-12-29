@@ -44,20 +44,9 @@
         # Use sjc2's reachable public endpoint for the TCP relay instead.
         remoteAddr = "sjc2.dora.im";
         remotePort = config.ports.proxy-public;
-        protocol = "tcp";
+        protocol = "both";
+        ipFamily = "ipv4";
       }
     ];
-    udpFallback = "none";
-    udpStreamRelay = {
-      enable = true;
-      routes = [
-        {
-          name = "tsubasa_sjc2";
-          listenPort = 8556;
-          remoteAddr = "sjc2.dora.im";
-          remotePort = config.ports.proxy-public;
-        }
-      ];
-    };
   };
 }

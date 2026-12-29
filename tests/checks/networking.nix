@@ -137,6 +137,7 @@
       hosts = config.flake.nixosConfigurations;
       cu = hosts.cu.config;
       fra0 = hosts.fra0.config;
+      maxConnectionsFor = ram: if ram == null then 4096 else lib.min 32768 (lib.max 1024 (ram * 4));
       proxyIngress =
         fra0.services.haproxy.tcpProxies.shoes or fra0.services.haproxy.tcpProxies.proxy-public;
       tcpRelays = lib.filter (route: route.protocol == "tcp") cu.services.kernel-relay.mappings;
@@ -145,7 +146,28 @@
       fra0AcmeDomains = hosts.fra0.config.security.acme.certs.main.extraDomainNames;
     in
     assert lib.all (host: host.config.services.haproxy.enable) (lib.attrValues hosts);
-    assert fra0.services.haproxy.maxConnections == 32768;
+    assert lib.all (
+      host:
+      let
+        ram = host.config.environment.networkTune.ram or null;
+      in
+      host.config.services.haproxy.maxConnections == maxConnectionsFor ram
+    ) (lib.attrValues hosts);
+    assert hosts.tyo1.config.services.haproxy.maxConnections == 1024;
+    assert fra0.services.haproxy.maxConnections == 16384;
+    assert lib.hasInfix "option splice-auto" fra0.services.haproxy.config;
+    assert lib.hasInfix "default-server inter 15s fall 2 rise 3" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout connect 4s" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout client 15m" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout server 15m" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout tunnel 15m" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout http-request 10s" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout client-fin 15s" fra0.services.haproxy.config;
+    assert lib.hasInfix "timeout server-fin 15s" fra0.services.haproxy.config;
+    assert fra0.systemd.services.haproxy.reloadIfChanged;
+    assert !(lib.hasInfix "nbthread " fra0.services.haproxy.config);
+    assert !(lib.hasInfix "tune.bufsize" fra0.services.haproxy.config);
+    assert !(lib.hasInfix "tune.rcvbuf" fra0.services.haproxy.config);
     assert lib.hasInfix "maxconn 2000" fra0.services.haproxy.frontends.socks5_front;
     assert lib.all (host: lib.elem host.config.ports.ssh host.config.services.openssh.ports) (
       lib.attrValues hosts

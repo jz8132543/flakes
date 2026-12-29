@@ -169,6 +169,7 @@
       routeProbe =
         config.flake.nixosConfigurations.fra0.config.systemd.services.transit-route-probe.serviceConfig;
     in
+    assert pkgs.komari-agent.version == "1.7.0";
     assert lib.all
       (
         host:
@@ -229,8 +230,27 @@
     assert agent.DynamicUser && agent.NoNewPrivileges;
     assert agent.AmbientCapabilities == [ "CAP_NET_RAW" ];
     assert agent.CapabilityBoundingSet == agent.AmbientCapabilities;
+    assert
+      agent.PrivateDevices
+      && agent.ProtectSystem == "strict"
+      && agent.ProtectHome
+      && agent.ProtectProc == "invisible";
+    assert
+      agent.ProtectClock
+      && agent.ProtectControlGroups
+      && agent.ProtectHostname
+      && agent.ProtectKernelLogs
+      && agent.ProtectKernelModules
+      && agent.ProtectKernelTunables;
+    assert
+      agent.RestrictNamespaces
+      && agent.RestrictRealtime
+      && agent.RestrictSUIDSGID
+      && agent.LockPersonality
+      && agent.MemoryDenyWriteExecute;
     assert lib.elem "AF_INET" agent.RestrictAddressFamilies;
     assert lib.elem "AF_INET6" agent.RestrictAddressFamilies;
+    assert lib.elem "AF_NETLINK" agent.RestrictAddressFamilies;
     assert !(lib.elem "AF_PACKET" agent.RestrictAddressFamilies);
     assert routeProbe.User == "transit-route-probe" && routeProbe.Group == "transit-route-probe";
     assert routeProbe.NoNewPrivileges && routeProbe.PrivateDevices;

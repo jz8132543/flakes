@@ -12,7 +12,7 @@ in
           pkgs.sops
           pkgs.age
         ];
-        PROJECT_SECRETS_SCRIPT = ../../nixos/modules/services/cdn/scripts/project-secrets.py;
+        PROJECT_SECRETS_SCRIPT = ../../nixos/modules/services/project-secrets.py;
         PROJECT_SECRETS_ROOT = ../..;
       }
       ''

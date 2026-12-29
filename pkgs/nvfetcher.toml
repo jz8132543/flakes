@@ -34,12 +34,6 @@ fetch.url = "https://github.com/OpenHands/OpenHands/releases/download/v$ver/Open
 src.manual = "93129e163377f0ce292471c6f202f8eaf40106d1"
 fetch.github = "VJBots/VJ-Save-Restricted-Content"
 
-# Shared by trafficcontrol and traffic-router. Updating also requires reviewing
-# the Go vendorHash and Traffic Router's currently unvendored Maven dependencies.
-[trafficcontrol]
-src.manual = "v8.0.2"
-fetch.github = "apache/trafficcontrol"
-
 [kitty-catppuccin]
 src.git = "https://github.com/catppuccin/kitty.git"
 src.branch = "main"

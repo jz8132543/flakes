@@ -25,6 +25,8 @@ let
   baseCfg = config.services.dn42;
   hostName = config.networking.hostName or "unknown";
   clusterDomain = config.networking.domain;
+  cdnSettings = import ../../cdn/settings.nix { inherit lib; };
+  cdnEdges = lib.mapAttrs (name: edge: edge // { inherit name; }) cdnSettings.edges;
 
   # Configuration version, separate from runtime registration leases.
   flakeRevision = self.lastModified or self.lastModifiedDate or 0;
@@ -95,10 +97,11 @@ let
 
       normalizedEndpoints =
         let
-          edgeNode = lib.findFirst (n: n.name == targetNode) null (selfData.cdn.edgeNodes or [ ]);
+          cdn = import ../../cdn/settings.nix { inherit lib; };
+          edgeNode = cdn.edges.${targetNode} or null;
           edgeEndpoints = lib.optionalAttrs (edgeNode != null) (
-            lib.optionalAttrs (edgeNode ? ipv6 && edgeNode.ipv6 != null) { v6 = edgeNode.ipv6; }
-            // lib.optionalAttrs (edgeNode ? ipv4 && edgeNode.ipv4 != null) { v4 = edgeNode.ipv4; }
+            lib.optionalAttrs (edgeNode.ipv6 != null) { v6 = edgeNode.ipv6; }
+            // lib.optionalAttrs (edgeNode.ipv4 != null) { v4 = edgeNode.ipv4; }
           );
           rawEp =
             if nodeMeshCfg ? endpoints && nodeMeshCfg.endpoints != { } then
@@ -211,7 +214,7 @@ let
           type = types.nullOr types.str;
           default =
             let
-              edgeNode = lib.findFirst (n: n.name == name) null (selfData.cdn.edgeNodes or [ ]);
+              edgeNode = cdnEdges.${name} or null;
             in
             nodeMeshCfg.endpointV6 or (if edgeNode != null && edgeNode ? ipv6 then edgeNode.ipv6 else null);
           description = "Public IPv6 endpoint for this peer (preferred for IPsec when IPv4 is behind NAT)";
@@ -379,7 +382,7 @@ let
               lib.head hData.dn42_addresses_v6
             else
               "";
-          edgeNode = lib.findFirst (n: n.name == name) null (selfData.cdn.edgeNodes or [ ]);
+          edgeNode = cdnEdges.${name} or null;
           meshNode = dn42Data.mesh.${name} or { };
           isNat = meshNode.nat or (meshNode.endpoints or { } == { });
           natTPort = meshNode.nat_t_port or (meshNode.natTPort or 4500);

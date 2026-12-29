@@ -176,15 +176,40 @@
     let
       fra0 = config.flake.nixosConfigurations.fra0.config;
       service = fra0.systemd.services.komari;
+      komari = service.serviceConfig;
       preStart = service.serviceConfig.ExecStartPre;
       themeBootstrap = builtins.elemAt preStart 1;
       pingBootstrap = builtins.elemAt preStart 2;
-      nodeBootstrap = builtins.elemAt preStart 3;
-      routeProbePluginBootstrap = builtins.elemAt preStart 4;
+      routeProbePluginBootstrap = builtins.elemAt preStart 3;
       themeArchive = fra0.environment.etc."komari/themes/komari-theme-Transit-v1.4.5.zip".source;
       routeProbePluginArchive = fra0Pkgs.komari-transit-route-probe;
     in
-    assert builtins.length preStart >= 5;
+    assert fra0.pkgs.komari.version == "1.7.0";
+    assert builtins.length preStart >= 4;
+    assert komari.DynamicUser && komari.NoNewPrivileges;
+    assert komari.PrivateDevices && komari.ProtectSystem == "strict" && komari.ProtectHome;
+    assert komari.CapabilityBoundingSet == [ ] && komari.AmbientCapabilities == [ ];
+    assert
+      komari.ProtectClock
+      && komari.ProtectControlGroups
+      && komari.ProtectHostname
+      && komari.ProtectKernelLogs
+      && komari.ProtectKernelModules
+      && komari.ProtectKernelTunables
+      && komari.ProtectProc == "invisible";
+    assert
+      komari.RestrictAddressFamilies == [
+        "AF_UNIX"
+        "AF_INET"
+        "AF_INET6"
+        "AF_NETLINK"
+      ];
+    assert
+      komari.RestrictNamespaces
+      && komari.RestrictRealtime
+      && komari.RestrictSUIDSGID
+      && komari.LockPersonality
+      && komari.MemoryDenyWriteExecute;
     assert lib.hasSuffix "komari-theme-Transit-v1.4.5.zip" (toString themeArchive);
     assert !(fra0.services ? komariNetworkProbe);
     fra0Pkgs.runCommand "komari-theme-bootstrap-test"
@@ -198,7 +223,6 @@
           themeBootstrap
           themeArchive
           pingBootstrap
-          nodeBootstrap
           routeProbePluginBootstrap
           routeProbePluginArchive
           ;
@@ -224,7 +248,6 @@
         run_bootstrap() {
           STATE_DIRECTORY="$1" bash "$themeBootstrap"
           STATE_DIRECTORY="$1" bash "$pingBootstrap"
-          STATE_DIRECTORY="$1" bash "$nodeBootstrap"
           STATE_DIRECTORY="$1" bash "$routeProbePluginBootstrap"
         }
 
@@ -294,34 +317,6 @@
         test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.alertContent') FROM theme_configurations WHERE short='Glassmorphism';")" = 'Custom content'
         test "$(sqlite3 "$customized/komari.db" "SELECT json_extract(data, '$.threeNetPingEnabled') FROM theme_configurations WHERE short='Glassmorphism';")" = 0
         test "$(sqlite3 "$customized/komari.db" "SELECT count(*) FROM theme_configurations WHERE short='Transit';")" = 1
-
-        node_scope="$TMPDIR/node-scope"
-        database_for "$node_scope"
-        sqlite3 "$node_scope/komari.db" <<'SQL'
-        INSERT INTO clients(uuid,name,version,hidden) VALUES
-          ('arx8','Auto-arx8','1.6.20',0),
-          ('surface','Auto-surface','1.6.20',0),
-          ('cu','Auto-cu','1.6.20',0),
-          ('fra0','Auto-fra0','1.6.20',0),
-          ('old','Auto-old',NULL,0);
-        INSERT INTO ping_tasks(weight,name,clients,all_clients,type,target,interval)
-        VALUES (1,'carrier','["arx8","surface","cu","fra0"]',1,'icmp','192.0.2.1',30);
-        SQL
-        sqlite3 "$node_scope/komari.db" "CREATE TRIGGER fail_node_scope BEFORE UPDATE ON clients BEGIN SELECT raise(FAIL, 'interrupted'); END;"
-        if STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap" 2>/dev/null; then exit 1; fi
-        test ! -e "$node_scope/data/.komari-agent-node-scope-v1"
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT clients FROM ping_tasks WHERE name='carrier';")" = '["arx8","surface","cu","fra0"]'
-        sqlite3 "$node_scope/komari.db" 'DROP TRIGGER fail_node_scope;'
-        STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap"
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='cu';")" = 'cu|0'
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='fra0';")" = 'fra0|0'
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='arx8';")" = 'Auto-arx8|1'
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name || '|' || hidden FROM clients WHERE uuid='surface';")" = 'Auto-surface|1'
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name FROM clients WHERE uuid='old';")" = 'Auto-old'
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT clients FROM ping_tasks WHERE name='carrier';")" = '["cu","fra0"]'
-        sqlite3 "$node_scope/komari.db" "UPDATE clients SET name='Custom cu' WHERE uuid='cu';"
-        STATE_DIRECTORY="$node_scope" bash "$nodeBootstrap"
-        test "$(sqlite3 "$node_scope/komari.db" "SELECT name FROM clients WHERE uuid='cu';")" = 'Custom cu'
 
         retry="$TMPDIR/retry"
         database_for "$retry"

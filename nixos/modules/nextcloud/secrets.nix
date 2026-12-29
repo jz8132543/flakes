@@ -26,7 +26,7 @@ in
       restartUnits =
         (lib.optional hasNextcloud "nats.service")
         ++ (lib.optional hasSpreed "nextcloud-spreed-signaling.service");
-      key = (import ./data.nix).nats.secretKey;
+      key = (import ./data.nix { inherit lib; }).nats.secretKey;
       mode = "0440";
       group = lib.mkDefault "acme";
     };

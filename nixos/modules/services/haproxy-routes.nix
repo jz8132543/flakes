@@ -621,6 +621,12 @@ in
       description = "Source CIDRs allowed to send PROXY protocol to shared TCP ingress listeners.";
     };
 
+    ingressTlsInspectRules = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "TCP content rules placed after connection-level PROXY parsing and before TLS inspection.";
+    };
+
     entryPoints = lib.mkOption {
       type = lib.types.attrsOf customEntryPointType;
       default = { };
@@ -647,6 +653,7 @@ in
         bind [::]:${toString config.ports.https} v4v6
         option splice-auto
         ${trustedProxyRules}
+        ${cfg.ingressTlsInspectRules}
         tcp-request inspect-delay 5s
         tcp-request content accept if { req.ssl_hello_type 1 } or { req.payload(0,4) -m str SSH- }
         use_backend ssh-ingress if { req.payload(0,4) -m str SSH- }

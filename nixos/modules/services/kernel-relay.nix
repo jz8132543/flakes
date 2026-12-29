@@ -320,6 +320,7 @@ in
     boot.kernel.sysctl = {
       "net.ipv4.ip_forward" = mkDefault 1;
       "net.ipv6.conf.all.forwarding" = mkDefault 1;
+      "net.netfilter.nf_conntrack_udp_timeout_stream" = mkDefault 120;
     };
 
     # ── 防火墙放行监听端口 ────────────────────────────────────────

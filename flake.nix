@@ -16,6 +16,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
     };
+    workbuddy-nix = {
+      url = "github:MCSeekeri/NUR";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nur-packages = {
       url = "github:laishulu/nur-packages";
       inputs.nixpkgs.follows = "nixpkgs";

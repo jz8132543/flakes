@@ -110,13 +110,12 @@ locals {
     zotero      = { on = "fra0", proxy = false }
     cache       = { on = "fra0", proxy = false }
     dns         = { on = "fra0", proxy = false }
-    code        = { on = "fra0", proxy = false }
     api         = { on = "fra0", proxy = false }
     cpa         = { on = "fra0", proxy = false }
     workbuddy   = { on = "fra0", proxy = false }
     openhands   = { on = "fra0", proxy = false }
     rustdesk    = { on = "fra0", proxy = false }
-    monitor     = { on = "fra0", proxy = false }
+    chat        = { on = "fra0", proxy = false }
   }, local.media_service_cname_mappings)
 }
 output "service_cname_mappings" {
@@ -125,11 +124,9 @@ output "service_cname_mappings" {
 }
 
 resource "cloudflare_dns_record" "general_cname" {
-  # CDN-managed labels are created by terraform/cdn.tf. Excluding them here
-  # prevents two Terraform resources from managing the same DNS record.
+  # chat is an explicit origin-only record. CDN labels use the wildcard.
   for_each = {
     for name, mapping in local.service_cname_mappings : name => mapping
-    if !contains(keys(local.cdn_services), name)
   }
 
   name    = "${each.key}.${cloudflare_zone.im_dora.name}"

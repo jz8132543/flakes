@@ -5,11 +5,11 @@
 }:
 with lib;
 let
-  cfg = config.services.atc.tuning;
+  cfg = config.services.cdn.tuning;
 in
 {
-  options.services.atc.tuning = {
-    enable = mkEnableOption "Aggressive BBR and loss-tolerant kernel network tuning for ATC center node";
+  options.services.cdn.tuning = {
+    enable = mkEnableOption "BBR and high-BDP tuning for the CDN control plane";
 
     maxBufferBytes = mkOption {
       type = types.int;

@@ -8,24 +8,22 @@ let
   pkgs = fra0Pkgs;
   cdn = import ../../nixos/modules/services/cdn/settings.nix { inherit lib; };
   hosts = config.flake.nixosConfigurations;
-  edge = lib.mapAttrs (
-    name: _:
-    (hosts.${name}.extendModules {
-      modules = [ ../../nixos/modules/services/cdn/service.nix ];
-    }).config
-  ) cdn.edges;
+  edgeHosts = lib.getAttrs (lib.attrNames cdn.edges) hosts;
   control = hosts.${cdn.control}.config;
-  cdnModule =
-    (hosts.${cdn.control}.extendModules {
-      modules = [ ../../nixos/modules/services/cdn/control.nix ];
-    }).config;
+  controlTimeout = control.services.haproxy.timeouts;
+  edgeTimeout = edgeHosts.fra1.config.services.haproxy.timeouts;
   expectedMaxConn = ram: lib.min 32768 (lib.max 1024 (ram * 4));
   edgeContract =
     name:
     let
-      c = edge.${name};
+      c = edgeHosts.${name}.config;
+      routesText = lib.concatStringsSep "\n" (
+        map (name: "${name}.${c.networking.domain} cdn_${cdn.services.${name}}") (
+          lib.attrNames cdn.services
+        )
+      );
       expectedRoutes = builtins.unsafeDiscardStringContext (
-        toString (pkgs.writeText "cdn-routes.map" (cdn.routesMapText c.networking.domain))
+        toString (pkgs.writeText "cdn-routes.map" routesText)
       );
       frontend = c.services.haproxy.frontends.ingress-tcp-443;
       backend = c.services.haproxy.backends.cdn_fra0;
@@ -35,11 +33,12 @@ let
     && !(c.users.users ? cdn-sync)
     && c.services.haproxy.user == "haproxy"
     && c.services.haproxy.group == "haproxy"
-    && c.services.haproxy.maxConnections == expectedMaxConn c.environment.networkTune.ram
+    && c.services.haproxy.maxConnections == expectedMaxConn (c.environment.networkTune.ram or null)
     && c.services.haproxy.stats.address == "127.0.0.1:${toString c.ports.cdn-haproxy-metrics}"
     && c.systemd.services.haproxy.reloadIfChanged
     && lib.hasInfix "map_str(${expectedRoutes})" frontend
-    && lib.hasInfix "option splice-auto" backend
+    && lib.hasInfix "option splice-auto" c.services.haproxy.config
+    && lib.hasInfix "check-send-proxy" backend
     && lib.hasInfix "send-proxy-v2" backend
     &&
       c.systemd.services.haproxy.serviceConfig.LimitNOFILE
@@ -54,8 +53,8 @@ in
           pkgs.haproxy
           pkgs.openssl
         ];
-        direct = edge.lax0.environment.etc."haproxy.cfg".source;
-        shared = edge.hkg0.environment.etc."haproxy.cfg".source;
+        direct = edgeHosts.lax0.config.environment.etc."haproxy.cfg".source;
+        shared = edgeHosts.hkg0.config.environment.etc."haproxy.cfg".source;
         controlConfig = control.environment.etc."haproxy.cfg".source;
       }
       ''
@@ -67,24 +66,45 @@ in
         for config in "$direct" "$shared" "$controlConfig"; do
           sed "s#/var/lib/acme/main/haproxy.pem#$TMPDIR/haproxy.pem#g" \
             "$config" > "$TMPDIR/haproxy.cfg"
+          if ! grep -Fq 'stats socket /run/haproxy/haproxy.sock mode 660 expose-fd listeners level admin' "$TMPDIR/haproxy.cfg"; then
+            printf '%s\n' "missing shared HAProxy admin socket in $config" >&2
+            exit 1
+          fi
           haproxy -c -f "$TMPDIR/haproxy.cfg" -f "$TMPDIR/auth.cfg"
         done
         touch "$out"
       '';
 
   cdn-haproxy-roles =
-    assert cdn.prepared == [ cdn.control ] ++ expectedEdges;
-    assert cdn.published == expectedEdges;
-    assert cdn.edges.sjc0.weight == 8;
-    assert cdn.edges.lax0.weight == 4;
-    assert cdn.edges.hkg0.weight == 2;
+    assert lib.all (edge: edge.weight >= 1 && edge.ipv4 != null) (lib.attrValues cdn.edges);
     assert lib.all edgeContract expectedEdges;
     assert control.services.cdn-haproxy.control;
     assert control.services.powerdns.enable;
-    assert control.services.atc.tuning.enable;
+    assert control.boot.kernel.sysctl."net.ipv6.ip_nonlocal_bind" == 1;
+    assert
+      control.services.haproxy.maxConnections
+      == expectedMaxConn (control.environment.networkTune.ram or null);
+    assert lib.hasInfix "option splice-auto" control.services.haproxy.config;
+    assert controlTimeout.client == "15m";
+    assert controlTimeout.httpRequest == "10s";
+    assert controlTimeout.clientFin == "15s";
+    assert controlTimeout.serverFin == "15s";
+    assert edgeTimeout.client == "15m";
+    assert edgeTimeout.httpRequest == "10s";
+    assert edgeTimeout.clientFin == "15s";
+    assert edgeTimeout.serverFin == "15s";
+    assert lib.elem "network-online.target" control.systemd.services.pdns.after;
+    assert lib.hasInfix "ifurlup('https://m.dora.im/_cdn_healthz'" (
+      builtins.readFile (builtins.elemAt control.systemd.services.pdns.restartTriggers 1)
+    );
+    assert lib.hasInfix "stringmatch='ok'" (
+      builtins.readFile (builtins.elemAt control.systemd.services.pdns.restartTriggers 1)
+    );
     assert control.services.haproxy.proxies ? komari;
-    assert lib.elem "haproxy" cdnModule.users.users.acme.extraGroups;
-    assert control.services.haproxy.trustedProxyCIDRs == cdn.trustedProxies cdn.prepared;
+    assert lib.elem "haproxy" control.users.users.acme.extraGroups;
+    assert lib.all (edge: lib.elem "${edge.ipv4}/32" control.services.haproxy.trustedProxyCIDRs) (
+      lib.attrValues cdn.edges
+    );
     assert !(control.systemd.services ? cdn-sync);
     assert !(control.systemd.services ? cdn-seed);
     assert !(control.systemd.services ? cdn-state);
@@ -100,9 +120,36 @@ in
     assert lib.elem "127.0.0.1" control.services.dnsmasq.settings.listen-address;
     assert
       control.services.nginx.virtualHosts."m.${control.networking.domain}".locations ? "= /_cdn_healthz";
-    assert lib.hasInfix "status"
+    assert lib.hasInfix "ok"
       control.services.nginx.virtualHosts."m.${control.networking.domain}".locations."= /_cdn_healthz".return;
     pkgs.runCommand "cdn-haproxy-roles" { } ''touch "$out"'';
+
+  cdn-powerdns-zone-check =
+    let
+      zoneFile = builtins.elemAt control.systemd.services.pdns.restartTriggers 1;
+      namedConf = pkgs.writeText "cdn-zone-check-named.conf" ''
+        zone "cdn.dora.im" {
+          type master;
+          file "${zoneFile}";
+        };
+      '';
+    in
+    pkgs.runCommand "cdn-powerdns-zone-check"
+      {
+        nativeBuildInputs = [ pkgs.pdns ];
+      }
+      ''
+        mkdir -p "$TMPDIR/pdns"
+        cat > "$TMPDIR/pdns/pdns.conf" <<EOF
+        launch=bind
+        bind-config=${namedConf}
+        local-address=127.0.0.1
+        local-port=15354
+        enable-lua-records=yes
+        EOF
+        ${pkgs.pdns}/bin/pdnsutil --config-dir="$TMPDIR/pdns" zone check cdn.dora.im
+        touch "$out"
+      '';
 
   cdn-haproxy-integration =
     pkgs.runCommand "cdn-haproxy-integration"

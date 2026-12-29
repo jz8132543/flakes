@@ -116,7 +116,7 @@
           ;
       }
       // lib.optionalAttrs (system == "x86_64-linux") {
-        inherit (localPackages) bitwig-studio pingap;
+        inherit (localPackages) bitwig-studio;
         bitwig-studio-patched = localPackages.bitwig-studio.override { applyJarPatch = true; };
       }
       // can0LowmemKexec;

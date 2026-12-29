@@ -34,12 +34,6 @@
       bgp = 179;
       https = 443;
       https-alternative = 8443;
-      etcd-client = 2379;
-      etcd-peer = 2380;
-      cdn-config = 12379;
-      pingap-admin = 3018;
-      pingap-stream = 19443;
-      pingap-http = 19080;
       cdn-haproxy-metrics = 9132;
       cdn-pdns-metrics = 9133;
       cdn-health = 19081;

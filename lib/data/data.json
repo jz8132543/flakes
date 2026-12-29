@@ -179,7 +179,7 @@
       "on": "fra0",
       "proxy": false
     },
-    "code": {
+    "chat": {
       "on": "fra0",
       "proxy": false
     },
@@ -255,10 +255,6 @@
       "on": "fra0",
       "proxy": false
     },
-    "monitor": {
-      "on": "fra0",
-      "proxy": false
-    },
     "movie": {
       "on": "fra0",
       "proxy": false
@@ -311,10 +307,6 @@
       "on": "fra0",
       "proxy": false
     },
-    "sonarr-anime": {
-      "on": "fra0",
-      "proxy": false
-    },
     "sso": {
       "on": "fra0",
       "proxy": false
@@ -346,44 +338,6 @@
     "zotero": {
       "on": "fra0",
       "proxy": false
-    }
-  },
-  "cdn": {
-    "controlDomain": "ops.dora.im",
-    "controlHost": "ops.dora.im",
-    "controlNodeNames": ["fra0"],
-    "controlNodes": [
-      {
-        "ipv4": "94.249.174.75",
-        "ipv6": "2a0e:6a80:3:b60::",
-        "name": "fra0"
-      }
-    ],
-    "edgeNodeNames": [],
-    "edgeNodes": [],
-    "nsHost": "fra0",
-    "nsHosts": ["fra0"],
-    "originNodes": [
-      {
-        "ipv4": "94.249.174.75",
-        "ipv6": "2a0e:6a80:3:b60::",
-        "name": "fra0"
-      }
-    ],
-    "originOnlyServices": ["chat"],
-    "services": {
-      "alist": "fra0",
-      "bot": "fra0",
-      "chat": "fra0",
-      "cloud": "fra0",
-      "code": "fra0",
-      "jellyfin": "fra0",
-      "m": "fra0",
-      "mcp": "fra0",
-      "napcat": "fra0",
-      "office": "fra0",
-      "s": "fra0",
-      "zone": "fra0"
     }
   },
   "dn42": {

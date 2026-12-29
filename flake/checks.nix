@@ -35,7 +35,6 @@ in
         ../tests/checks/applications.nix
         ../tests/checks/desktop.nix
         ../tests/checks/proxy.nix
-        ../tests/checks/pingap.nix
         ../tests/checks/cdn-dns.nix
         ../tests/checks/cdn-haproxy.nix
         ../tests/checks/project-secrets.nix

@@ -156,13 +156,13 @@ in
       };
 
     services.haproxy = {
-      defaultsConfig = lib.mkAfter ''
-        option tcplog
-        timeout connect 5s
-        timeout client 300s
-        timeout server 300s
-        timeout check 8s
-      '';
+      defaultsConfig = lib.mkAfter "option tcplog";
+      timeouts = {
+        connect = lib.mkDefault "5s";
+        client = lib.mkDefault "300s";
+        server = lib.mkDefault "300s";
+        check = lib.mkDefault "8s";
+      };
       frontends.socks5_front = ''
         bind 127.0.0.1:${toString cfg.poolPort}
         maxconn 2000

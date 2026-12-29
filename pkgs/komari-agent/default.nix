@@ -5,11 +5,11 @@
 }:
 stdenv.mkDerivation {
   pname = "komari-agent";
-  version = "1.6.20";
+  version = "1.7.0";
 
   src = fetchurl {
-    url = "https://github.com/komari-monitor/komari-agent/releases/download/1.6.20/komari-agent-linux-amd64";
-    hash = "sha256-jt2UjMmRGaklvTtp0xU1NXp/dsFewnfKvmvQsWaLAfo=";
+    url = "https://github.com/komari-monitor/komari-agent/releases/download/1.7.0/komari-agent-linux-amd64";
+    hash = "sha256-4w63l/AsWFC2ugTXkuQFzl+0uhKosPs9i657ce2YIYc=";
   };
 
   dontUnpack = true;

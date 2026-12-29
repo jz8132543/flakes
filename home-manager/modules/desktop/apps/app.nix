@@ -76,7 +76,7 @@ in
     tinymist
     wechat
     antigravity-ide-fhs
-    nur.repos.MCSeekeri.workbuddy
+    nur.repos.MCSeekeri.workbuddy-macos
     # CD/DVD Burning is configured system-wide via programs.k3b.
     # kdePackages.k3b
     # vcdimager

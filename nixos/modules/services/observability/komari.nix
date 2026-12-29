@@ -167,7 +167,7 @@ let
       exit 0
     fi
 
-    # Komari 1.6.2 schedules only explicit UUIDs. all_clients adds future
+    # Komari 1.7.0 schedules only explicit UUIDs. all_clients adds future
     # registrations, but does not backfill agents that have already reported.
     ${pkgs.sqlite}/bin/sqlite3 -bail "$STATE_DIRECTORY/komari.db" <<'SQL'
     BEGIN IMMEDIATE;
@@ -189,45 +189,6 @@ let
     SQL
 
     # Subsequent edits and deletions belong to the Komari administrator.
-    printf '1\n' > "$marker"
-  '';
-  nodeBootstrap = pkgs.writeShellScript "komari-agent-node-bootstrap" ''
-    set -euo pipefail
-
-    marker="$STATE_DIRECTORY/data/.komari-agent-node-scope-v1"
-    if [ -s "$marker" ]; then
-      exit 0
-    fi
-
-    ${pkgs.coreutils}/bin/install -d -m0750 "$STATE_DIRECTORY/data"
-    ${pkgs.sqlite}/bin/sqlite3 -bail "$STATE_DIRECTORY/komari.db" <<'SQL'
-    BEGIN IMMEDIATE;
-    UPDATE ping_tasks
-    SET clients = (
-      SELECT json_group_array(value)
-      FROM json_each(ping_tasks.clients)
-      WHERE value NOT IN (
-        SELECT uuid FROM clients
-        WHERE lower(name) IN ('auto-arx8', 'arx8', 'auto-surface', 'surface')
-      )
-    )
-    WHERE EXISTS (
-      SELECT 1 FROM json_each(ping_tasks.clients)
-      WHERE value IN (
-        SELECT uuid FROM clients
-        WHERE lower(name) IN ('auto-arx8', 'arx8', 'auto-surface', 'surface')
-      )
-    );
-    UPDATE clients SET hidden = 1
-    WHERE lower(name) IN ('auto-arx8', 'arx8', 'auto-surface', 'surface');
-    UPDATE clients SET name = substr(name, 6)
-    WHERE name IN (
-      'Auto-cu', 'Auto-fra0', 'Auto-fra1', 'Auto-hkg0', 'Auto-hkg5',
-      'Auto-lax0', 'Auto-sjc0', 'Auto-sjc1', 'Auto-sjc2', 'Auto-tyo0', 'Auto-tyo1'
-    );
-    COMMIT;
-    SQL
-
     printf '1\n' > "$marker"
   '';
   routeProbePluginBootstrap = pkgs.writeShellScript "komari-transit-route-probe-bootstrap" ''
@@ -321,7 +282,6 @@ in
         bootstrap
         themeBootstrap
         pingBootstrap
-        nodeBootstrap
         routeProbePluginBootstrap
       ];
       ExecStart = "${pkgs.komari}/bin/komari server -l 127.0.0.1:${toString config.ports.komari} -d ${stateDir}/komari.db";
@@ -330,8 +290,29 @@ in
       UMask = "0027";
       NoNewPrivileges = true;
       PrivateTmp = true;
+      PrivateDevices = true;
       ProtectHome = true;
       ProtectSystem = "strict";
+      ProtectClock = true;
+      ProtectControlGroups = true;
+      ProtectHostname = true;
+      ProtectKernelLogs = true;
+      ProtectKernelModules = true;
+      ProtectKernelTunables = true;
+      ProtectProc = "invisible";
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+        "AF_INET6"
+        "AF_NETLINK"
+      ];
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      CapabilityBoundingSet = [ ];
+      AmbientCapabilities = [ ];
     };
   };
 

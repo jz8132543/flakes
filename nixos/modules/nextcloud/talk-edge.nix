@@ -6,7 +6,7 @@
   ...
 }:
 let
-  data = import ./data.nix;
+  data = import ./data.nix { inherit lib; };
   cfg = config.services.nextcloud-talk-edge;
   domain = config.networking.domain;
 

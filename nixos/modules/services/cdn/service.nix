@@ -10,11 +10,19 @@ let
   inherit (config) ports;
   inherit (config.networking) domain hostName;
   inherit (cfg.edges.${hostName}) shared;
-  routesMap = pkgs.writeText "cdn-routes.map" (cfg.routesMapText domain);
-  upstreams = cfg.upstreams ports;
-  trustedProxyAddresses = cfg.trustedProxies cfg.prepared;
-  ramMB = config.environment.networkTune.ram or null;
-  autoMaxConn = if ramMB == null then 4096 else lib.min 32768 (lib.max 1024 (ramMB * 4));
+  routesMapText = lib.concatStringsSep "\n" (
+    map (name: "${name}.${domain} cdn_${cfg.services.${name}}") (lib.attrNames cfg.services)
+  );
+  routesMap = pkgs.writeText "cdn-routes.map" routesMapText;
+  upstreams = {
+    ${cfg.control} = {
+      inherit (cfg.origin) ipv4 ipv6;
+      port = ports.https;
+    };
+  };
+  trustedProxyAddresses = lib.concatMap (
+    edge: [ "${edge.ipv4}/32" ] ++ lib.optional (edge.ipv6 != null) "${edge.ipv6}/128"
+  ) (lib.attrValues cfg.edges);
   passthroughNames = lib.unique (
     lib.concatMap (
       proxy:
@@ -54,39 +62,36 @@ in
     lib.mkForce false
   );
   services.haproxy = {
-    maxConnections = lib.mkDefault autoMaxConn;
     trustedProxyCIDRs = lib.mkDefault trustedProxyAddresses;
-    defaultsConfig = ''
-      timeout connect 4s
-      timeout client 15m
-      timeout server 15m
-      timeout tunnel 15m
-      timeout http-request 10s
+    ingressTlsInspectRules = lib.optionalString (!shared) ''
+      tcp-request content reject if { req.ssl_hello_type 1 } !{ req.ssl_sni,lower,map_str(${routesMap}) -m found }${
+        lib.optionalString (
+          passthroughNames != [ ]
+        ) " !{ req.ssl_sni -i ${lib.concatStringsSep " " passthroughNames} }"
+      }
     '';
+    timeouts = {
+      connect = "4s";
+      client = "15m";
+      server = "15m";
+      tunnel = "15m";
+      httpRequest = "10s";
+      check = "8s";
+      clientFin = "15s";
+      serverFin = "15s";
+    };
     frontends.ingress-http = lib.mkBefore (
       lib.optionalString (!shared) ''
         http-request return status 403 unless { req.hdr(host),lower,regsub(:80$,,),map_str(${routesMap}) -m found }
       ''
     );
-    frontends.ingress-tcp-443 = lib.mkMerge [
-      (lib.mkBefore (
-        lib.optionalString (!shared) ''
-          tcp-request content reject if { req.ssl_hello_type 1 } !{ req.ssl_sni,lower,map_str(${routesMap}) -m found }${
-            lib.optionalString (
-              passthroughNames != [ ]
-            ) " !{ req.ssl_sni -i ${lib.concatStringsSep " " passthroughNames} }"
-          }
-        ''
-      ))
-      (lib.mkAfter ''
-        use_backend %[req.ssl_sni,lower,map_str(${routesMap})] if { req.ssl_hello_type 1 } { req.ssl_sni,lower,map_str(${routesMap}) -m found }
-      '')
-    ];
+    frontends.ingress-tcp-443 = lib.mkAfter ''
+      use_backend %[req.ssl_sni,lower,map_str(${routesMap})] if { req.ssl_hello_type 1 } { req.ssl_sni,lower,map_str(${routesMap}) -m found }
+    '';
     backends = lib.mapAttrs' (
       name: upstream:
       lib.nameValuePair "cdn_${name}" ''
-        option splice-auto
-        default-server check inter ${toString upstream.check_seconds}s fall 2 rise 3 send-proxy-v2
+        default-server check inter 10s fall 2 rise 3 send-proxy-v2 check-send-proxy
         server origin4 ${upstream.ipv4}:${toString upstream.port}
         ${lib.optionalString (
           upstream.ipv6 != null

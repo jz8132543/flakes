@@ -107,6 +107,62 @@
         touch "$out"
       '';
 
+  kernel-relay-edge-udp-flowtable-test =
+    let
+      fra1 = config.flake.nixosConfigurations.fra1.config;
+      sjc1 = config.flake.nixosConfigurations.sjc1.config;
+    in
+    assert !fra1.services.kernel-relay.udpStreamRelay.enable;
+    assert !sjc1.services.kernel-relay.udpStreamRelay.enable;
+    assert !fra1.services.nginx.enable;
+    assert !sjc1.services.nginx.enable;
+    assert lib.elem 8554 fra1.networking.firewall.allowedUDPPorts;
+    assert lib.elem 8556 sjc1.networking.firewall.allowedUDPPorts;
+    assert fra1.boot.kernel.sysctl."net.netfilter.nf_conntrack_udp_timeout_stream" == 120;
+    assert sjc1.boot.kernel.sysctl."net.netfilter.nf_conntrack_udp_timeout_stream" == 120;
+    fra0Pkgs.runCommand "kernel-relay-edge-udp-flowtable-test"
+      {
+        nativeBuildInputs = [
+          fra0Pkgs.bash
+          fra0Pkgs.coreutils
+          fra0Pkgs.gawk
+          fra0Pkgs.gnugrep
+          fra0Pkgs.nftables
+          fra0Pkgs.iproute2
+        ];
+        fra1Script = lib.head fra1.systemd.services.kernel-relay.serviceConfig.ExecStartPre;
+        sjc1Script = lib.head sjc1.systemd.services.kernel-relay.serviceConfig.ExecStartPre;
+      }
+      ''
+        getent() {
+          if [ "$1" = ahostsv4 ]; then printf '192.0.2.20 STREAM\n'; else return 2; fi
+        }
+        ip() {
+          case "$*" in
+            "-4 route show default") printf 'default via 192.0.2.1 dev eth0\n' ;;
+            "-4 addr show dev eth0") printf ' inet 192.0.2.10/24 scope global eth0\n' ;;
+            "-6 addr show dev eth0") return 0 ;;
+            *) return 0 ;;
+          esac
+        }
+        nft() {
+          if [ "$1" = -f ]; then cp "$2" "$NFT_CAPTURE"; fi
+          return 0
+        }
+        export -f getent ip nft
+        for item in "8554:$fra1Script" "8556:$sjc1Script"; do
+          port=''${item%%:*}
+          script=''${item#*:}
+          export RUNTIME_DIRECTORY="$TMPDIR/$port" NFT_CAPTURE="$TMPDIR/$port.nft"
+          mkdir -p "$RUNTIME_DIRECTORY"
+          bash -c "$script"
+          grep -Fq 'flowtable ft {' "$NFT_CAPTURE"
+          grep -Fq "ct original proto-dst $port flow add @ft" "$NFT_CAPTURE"
+          grep -Fq "udp dport $port dnat to 192.0.2.20:${toString fra1.ports.proxy-public}" "$NFT_CAPTURE"
+        done
+        touch "$out"
+      '';
+
   mihomo-runtime-policy-test =
     let
       source = lib.fileset.toSource {

@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = (
     Path(os.environ["PROJECT_SECRETS_ROOT"])
     if "PROJECT_SECRETS_ROOT" in os.environ
-    else Path(__file__).resolve().parents[5]
+    else Path(__file__).resolve().parents[3]
 ).resolve()
 KEY_PART = re.compile(r"^[A-Za-z0-9_.@+-]+$")
 SOPS_REF = re.compile(r'sops\.placeholder\."([^"$]+)"|sops\.secrets\."([^"$]+)"')

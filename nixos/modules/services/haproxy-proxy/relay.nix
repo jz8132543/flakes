@@ -143,9 +143,11 @@ let
     if [ "$resolved_family" = "ipv4" ]; then
       V4_UDP_ADDRS+="$resolved_ip "
       V4_UDP_PREROUTE+="    udp dport $listen_port dnat to $resolved_ip:$remote_port\n"
+      V4_UDP_FLOW+="        iifname \"$DEFAULT_DEV\" udp ct state established,related ct original proto-dst $listen_port flow add @ft\n"
     else
       V6_UDP_ADDRS+="$resolved_ip "
       V6_UDP_PREROUTE+="    udp dport $listen_port dnat to [$resolved_ip]:$remote_port\n"
+      V6_UDP_FLOW+="        iifname \"$DEFAULT_DEV\" udp ct state established,related ct original proto-dst $listen_port flow add @ft6\n"
     fi
   '';
 
@@ -203,8 +205,13 @@ let
         }
         V4_UDP_PREROUTE=""
         V4_UDP_ADDRS=""
+        V4_UDP_FLOW=""
         V6_UDP_PREROUTE=""
         V6_UDP_ADDRS=""
+        V6_UDP_FLOW=""
+
+        DEFAULT_DEV=$(ip -4 route show default 2>/dev/null | head -n1 | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}')
+        if [ -z "$DEFAULT_DEV" ]; then DEFAULT_DEV="eth0"; fi
 
       cat > "$HAPROXY_TMP" <<EOF
     global
@@ -263,8 +270,6 @@ let
           exit 1
         fi
 
-        DEFAULT_DEV=$(ip -4 route show default 2>/dev/null | head -n1 | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}')
-        if [ -z "$DEFAULT_DEV" ]; then DEFAULT_DEV="eth0"; fi
         LOCAL_IP4=$(ip -4 addr show dev "$DEFAULT_DEV" | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1)
         LOCAL_IP6=$(ip -6 addr show dev "$DEFAULT_DEV" | awk '/inet6 / && !/fe80/ {print $2}' | cut -d/ -f1 | head -n1)
 
@@ -294,6 +299,13 @@ let
     table ip kernel_relay_udp
     delete table ip kernel_relay_udp
     table ip kernel_relay_udp {
+      ${optionalString cfg.enableFlowtable ''
+        flowtable ft {
+          hook ingress priority -20;
+          devices = { $DEFAULT_DEV };
+        }
+      ''}
+
       chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
         ct state invalid drop
@@ -304,6 +316,13 @@ let
         type nat hook postrouting priority srcnat; policy accept;
     $(printf '%b' "$V4_NAT_RULE")
       }
+
+      ${optionalString cfg.enableFlowtable ''
+          chain forward {
+            type filter hook forward priority filter; policy accept;
+        $(printf '%b' "$V4_UDP_FLOW")
+          }
+      ''}
     }
     NFTEOF
 
@@ -313,6 +332,13 @@ let
     table ip6 kernel_relay_udp6
     delete table ip6 kernel_relay_udp6
     table ip6 kernel_relay_udp6 {
+      ${optionalString cfg.enableFlowtable ''
+        flowtable ft6 {
+          hook ingress priority -20;
+          devices = { $DEFAULT_DEV };
+        }
+      ''}
+
       chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
         ct state invalid drop
@@ -323,6 +349,13 @@ let
         type nat hook postrouting priority srcnat; policy accept;
     $(printf '%b' "$V6_NAT_RULE")
       }
+
+      ${optionalString cfg.enableFlowtable ''
+          chain forward {
+            type filter hook forward priority filter; policy accept;
+        $(printf '%b' "$V6_UDP_FLOW")
+          }
+      ''}
     }
     NFT6EOF
           fi
@@ -664,6 +697,7 @@ in
     boot.kernel.sysctl = {
       "net.ipv4.ip_forward" = mkDefault 1;
       "net.ipv6.conf.all.forwarding" = mkDefault 1;
+      "net.netfilter.nf_conntrack_udp_timeout_stream" = mkDefault 120;
       "net.ipv4.tcp_keepalive_time" = mkDefault 60;
       "net.ipv4.tcp_keepalive_intvl" = mkDefault 10;
       "net.ipv4.tcp_keepalive_probes" = mkDefault 5;

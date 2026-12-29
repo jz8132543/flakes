@@ -17,6 +17,10 @@
     };
   })
   inputs.nur-packages.overlays.default
+  (final: _prev: {
+    # Track the WorkBuddy package directly; the aggregate NUR can lag behind.
+    workbuddy = inputs.workbuddy-nix.packages.${final.stdenv.hostPlatform.system}.workbuddy;
+  })
   (
     _final: prev:
     {
