@@ -21,6 +21,14 @@ variable "ddns_records" {
   }))
 }
 
+output "ipv4" {
+  value = try(var.records["a"].value, null)
+}
+
+output "ipv6" {
+  value = try(var.records["aaaa"].value, null)
+}
+
 resource "cloudflare_dns_record" "records" {
   name     = "${var.name}.${var.cloudflare_zone_name}"
   for_each = var.records

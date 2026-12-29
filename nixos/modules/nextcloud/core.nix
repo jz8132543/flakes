@@ -14,6 +14,11 @@ let
   domain = config.networking.domain;
   hostName = "cloud.${domain}";
   inherit (cfg) occ;
+  notifyPushSetup = pkgs.writeShellScript "nextcloud-notify-push-setup" ''
+    set -eu
+    ${occ}/bin/nextcloud-occ notify_push:setup http://${hostName}:${toString config.ports.nginx}/push
+    ${occ}/bin/nextcloud-occ config:app:set notify_push base_endpoint --value "https://${hostName}/push"
+  '';
 in
 {
   imports = [
@@ -111,6 +116,8 @@ in
         enable = true;
         bendDomainToLocalhost = true;
         logLevel = "info";
+        # Bypass HAProxy's deliberate X-Forwarded-For sanitization for the daemon's self-test.
+        nextcloudUrl = "http://${hostName}:${toString config.ports.nginx}";
       };
 
       # ── 应用套件 ──────────────────────────────────────────────
@@ -279,6 +286,8 @@ in
         StartLimitBurst = lib.mkForce 10;
       };
       serviceConfig = {
+        # Keep setup's test request on the local Nginx listener to preserve its forwarded client header.
+        ExecStart = lib.mkForce "${notifyPushSetup}";
         ExecStartPre = "${pkgs.coreutils}/bin/sleep 10";
         RemainAfterExit = true;
         Restart = lib.mkForce "on-failure";

@@ -47,6 +47,8 @@
                 .key == "endpoints" or
                 .key == "endpoints_v4" or
                 .key == "endpoints_v6" or
+                .key == "ipv4" or
+                .key == "ipv6" or
                 .key == "ike_cert_pem"
             )
         )

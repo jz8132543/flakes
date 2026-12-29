@@ -168,6 +168,9 @@ def main() -> None:
             expected = set(os.environ["CDN_EXPECTED_IPS"].split())
             if not answer or not answer <= expected:
                 raise AssertionError(f"generated weighted pool returned an unexpected answer: {answer}")
+            alias = query(dig, generated_port, f"{os.environ['CDN_EXPECTED_CONTROL_ALIAS']}.cdn.dora.im")
+            if alias != {origin}:
+                raise AssertionError(f"generated control alias returned an unexpected address: {alias}")
         finally:
             generated.send_signal(signal.SIGTERM)
             generated.wait(timeout=5)

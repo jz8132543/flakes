@@ -39,6 +39,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": null,
+      "ipv6": null,
       "host_indices": [31]
     },
     "cu": {
@@ -48,6 +50,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": null,
+      "ipv6": null,
       "host_indices": [6]
     },
     "fra0": {
@@ -57,6 +61,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "94.249.174.75",
+      "ipv6": "2a0e:6a80:3:b60::",
       "host_indices": [1]
     },
     "fra1": {
@@ -66,6 +72,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "213.145.82.205",
+      "ipv6": "2a12:6e40:eff7:36::a",
       "host_indices": [10]
     },
     "hkg0": {
@@ -75,6 +83,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "154.51.28.186",
+      "ipv6": null,
       "host_indices": [2]
     },
     "hkg5": {
@@ -84,6 +94,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "216.23.94.148",
+      "ipv6": "2401:2660:2:93::a",
       "host_indices": [20]
     },
     "lax0": {
@@ -93,6 +105,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "68.164.14.193",
+      "ipv6": "2602:f32b:2:35ff:8941:ad70:d779:1d11",
       "host_indices": [32]
     },
     "sjc0": {
@@ -102,6 +116,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "45.143.130.230",
+      "ipv6": "2604:a840:101:2d9::a",
       "host_indices": [19]
     },
     "sjc1": {
@@ -111,6 +127,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "107.148.211.96",
+      "ipv6": null,
       "host_indices": [17]
     },
     "sjc2": {
@@ -120,6 +138,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "204.202.1.141",
+      "ipv6": null,
       "host_indices": [18]
     },
     "surface": {
@@ -129,6 +149,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": null,
+      "ipv6": null,
       "host_indices": [30]
     },
     "tyo0": {
@@ -138,6 +160,8 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "45.66.130.158",
+      "ipv6": null,
       "host_indices": [5]
     },
     "tyo1": {
@@ -147,14 +171,12 @@
       "endpoints": [],
       "endpoints_v4": [],
       "endpoints_v6": [],
+      "ipv4": "13.141.79.159",
+      "ipv6": "2a12:4041:7:1dd::a",
       "host_indices": [21]
     }
   },
   "service_cname_mappings": {
-    "admin.m": {
-      "on": "fra0",
-      "proxy": false
-    },
     "api": {
       "on": "fra0",
       "proxy": false

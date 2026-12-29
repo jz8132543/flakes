@@ -272,10 +272,6 @@ in
         rule = "Host(`call.dora.im`)";
         target = "http://localhost:${toString config.ports.nginx}";
       };
-      matrix-admin = {
-        rule = "Host(`admin.m.dora.im`)";
-        target = "http://localhost:${toString config.ports.nginx}";
-      };
       doraim = {
         rule = "Host(`dora.im`) && PathPrefix(`/.well-known`)";
         target = "http://localhost:${toString config.ports.nginx}";
@@ -318,11 +314,12 @@ in
             default_type application/json;
             return 200 '${matrixClientWellKnown}';
           '';
-        };
-      };
-      virtualHosts."admin.m.*" = {
-        locations."/" = {
-          root = pkgs.ketesa;
+          "= /admin".return = "301 https://m.${config.networking.domain}/admin/";
+          "/admin/" = {
+            alias = "${pkgs.ketesa}/";
+            index = "index.html";
+            tryFiles = "$uri $uri/ /admin/index.html";
+          };
         };
       };
       virtualHosts."dora.im" = {

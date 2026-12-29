@@ -882,6 +882,7 @@ in
               "seerr-radarr.service"
             ];
           };
+          recyclarr.serviceConfig.RestrictAddressFamilies = lib.mkForce [ "AF_INET" ];
           seerr-libraries = {
             after = [
               "seerr.service"

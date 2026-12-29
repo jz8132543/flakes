@@ -91,7 +91,7 @@ in
               }
               {
                 "Matrix Admin" = {
-                  href = "https://admin.m.${config.networking.domain}";
+                  href = "https://m.${config.networking.domain}/admin/";
                   icon = "matrix.png";
                   description = "Matrix Admin";
                 };

@@ -122,6 +122,12 @@ in
       description = "Named HAProxy listen bodies without the section header, merged across modules.";
     };
 
+    resolvers = lib.mkOption {
+      type = lib.types.attrsOf lib.types.lines;
+      default = { };
+      description = "Named HAProxy DNS resolver sections, merged across modules.";
+    };
+
     stats = {
       enable = lib.mkEnableOption "the loopback-only HAProxy stats and Prometheus endpoint";
 
@@ -169,8 +175,9 @@ in
           timeout check ${cfg.timeouts.check}
           timeout client-fin ${cfg.timeouts.clientFin}
           timeout server-fin ${cfg.timeouts.serverFin}
-          ${cfg.defaultsConfig}
+        ${cfg.defaultsConfig}
 
+        ${renderSections "resolvers" cfg.resolvers}
         ${renderSections "frontend" cfg.frontends}
         ${renderSections "backend" cfg.backends}
         ${renderSections "listen" cfg.listens}

@@ -128,7 +128,6 @@ in
       default = [
         # Subdomains that may be redirect-only, auth-heavy, or tested elsewhere
         "call.${config.networking.domain}"
-        "admin.m.${config.networking.domain}"
         "mta-sts.${config.networking.domain}"
         "sso.${config.networking.domain}"
         "dns.${config.networking.domain}"

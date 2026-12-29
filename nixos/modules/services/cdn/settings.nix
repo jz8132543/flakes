@@ -1,91 +1,122 @@
 { lib }:
 let
-  control = "fra0";
-  origin = {
-    name = control;
-    ipv4 = "94.249.174.75";
-    ipv6 = "2a0e:6a80:3:b60::";
-  };
-  services = {
-    jellyfin = control;
-    zone = control;
-    alist = control;
-    office = control;
-    code = control;
-    monitor = control;
-    cloud = control;
-    m = control;
-    mcp = control;
-    s = control;
-    bot = control;
-    napcat = control;
-  };
-  # Public ingress/egress addresses, not the private or DN42 interfaces.
-  edges = {
+  data = lib.importJSON ../../../../lib/data/data.json;
+  hostIp = name: family: (data.hosts.${name} or { }).${family} or null;
+
+  controls = [ "fra0" ];
+  primaryControl = builtins.head controls;
+  specialSuffixes = [
+    ".ts"
+    ".dn42"
+  ];
+
+  rawEdges = {
     hkg0 = {
       shared = true;
       weight = 2;
-      ipv4 = "154.51.28.186";
-      ipv6 = null;
     };
     hkg5 = {
       shared = true;
-      weight = 1;
-      ipv4 = "216.23.94.148";
-      ipv6 = "2401:2660:2:93::a";
     };
     lax0 = {
-      shared = false;
       weight = 4;
-      ipv4 = "68.164.14.193";
-      ipv6 = "2602:f32b:2:35ff:8941:ad70:d779:1d11";
     };
-    fra1 = {
-      shared = false;
-      weight = 1;
-      ipv4 = "213.145.82.205";
-      ipv6 = "2a12:6e40:eff7:36::a";
-    };
+    fra1 = { };
     sjc0 = {
       shared = true;
       weight = 8;
-      ipv4 = "45.143.130.230";
-      ipv6 = "2604:a840:101:2d9::a";
     };
     sjc1 = {
-      shared = false;
       weight = 4;
-      ipv4 = "107.148.211.96";
-      ipv6 = null;
     };
     sjc2 = {
-      shared = false;
       weight = 2;
-      ipv4 = "204.202.1.141";
-      ipv6 = null;
     };
-    tyo0 = {
-      shared = false;
-      weight = 1;
-      ipv4 = "45.66.130.158";
-      ipv6 = null;
-    };
-    tyo1 = {
-      shared = false;
-      weight = 1;
-      ipv4 = "13.141.79.159";
-      ipv6 = "2a12:4041:7:1dd::a";
-    };
+    tyo0 = { };
+    tyo1 = { };
   };
+  normalizeEdge = name: cfg: {
+    shared = cfg.shared or false;
+    weight = cfg.weight or 1;
+    ipv4 = cfg.ipv4 or (hostIp name "ipv4");
+    ipv6 = cfg.ipv6 or (hostIp name "ipv6");
+  };
+  edges = lib.mapAttrs normalizeEdge rawEdges;
+  controlNodes = map (name: {
+    inherit name;
+    ipv4 = hostIp name "ipv4";
+    ipv6 = hostIp name "ipv6";
+  }) controls;
+  aliasesFor =
+    nodes:
+    if builtins.length nodes == 1 then
+      [ ((builtins.head nodes) // { label = "ctrl"; }) ]
+    else
+      lib.imap1 (index: node: node // { label = "ctrl${toString index}"; }) nodes;
+  controlAliases = aliasesFor controlNodes;
+  services = {
+    jellyfin = primaryControl;
+    zone = primaryControl;
+    alist = primaryControl;
+    office = primaryControl;
+    code = primaryControl;
+    monitor = primaryControl;
+    cloud = primaryControl;
+    m = primaryControl;
+    mcp = primaryControl;
+    s = primaryControl;
+    bot = primaryControl;
+    napcat = primaryControl;
+  };
+
+  resolveTarget =
+    domain: rawTarget:
+    let
+      matchedSuffix = lib.findFirst (suffix: lib.hasSuffix suffix rawTarget) null specialSuffixes;
+      isSpecial = matchedSuffix != null;
+      hasDot = lib.hasInfix "." rawTarget;
+      isInternalShort = !hasDot;
+      isExternal = hasDot && !isSpecial;
+      internalHost =
+        if isInternalShort then
+          rawTarget
+        else if isSpecial then
+          lib.removeSuffix matchedSuffix rawTarget
+        else
+          null;
+      fqdn = if isInternalShort then "${rawTarget}.${domain}" else rawTarget;
+      hasIpv6 = internalHost != null && hostIp internalHost "ipv6" != null;
+    in
+    {
+      raw = rawTarget;
+      inherit
+        fqdn
+        isInternalShort
+        isSpecial
+        isExternal
+        hasIpv6
+        ;
+      backendName = "cdn_${lib.replaceStrings [ "." "-" ] [ "_" "_" ] rawTarget}";
+      sendProxyV2 = !isExternal;
+    };
 in
-assert origin.name == control && !(edges ? ${control});
-assert services ? m && lib.all (name: name == control) (lib.attrValues services);
-assert lib.all (edge: builtins.isInt edge.weight && edge.weight >= 1) (lib.attrValues edges);
+assert controls != [ ];
+assert lib.all (node: node.ipv4 != null && !(edges ? ${node.name})) controlNodes;
+assert services ? m;
+assert lib.all (edge: builtins.isInt edge.weight && edge.weight >= 1 && edge.ipv4 != null) (
+  lib.attrValues edges
+);
 {
   inherit
-    control
-    origin
-    services
+    controls
+    controlNodes
+    controlAliases
     edges
+    services
+    specialSuffixes
+    resolveTarget
+    aliasesFor
     ;
+  control = primaryControl;
+  origin = builtins.head controlNodes;
 }

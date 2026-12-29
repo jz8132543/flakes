@@ -93,7 +93,6 @@ locals {
     atuin       = { on = "fra0", proxy = false }
     ntfy        = { on = "fra0", proxy = false }
     pb          = { on = "fra0", proxy = false }
-    "admin.m"   = { on = "fra0", proxy = false }
     talk        = { on = "fra0", proxy = false }
     dash        = { on = "fra0", proxy = false }
     metrics     = { on = "fra0", proxy = false }

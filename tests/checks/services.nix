@@ -6,6 +6,45 @@
   ...
 }:
 {
+  matrix-admin-path-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      nginx = fra0.services.nginx.virtualHosts."m.*";
+      admin = nginx.locations."/admin/";
+      homepage = fra0.services.homepage-dashboard.services;
+      apps = (builtins.head (lib.filter (section: section ? Apps) homepage)).Apps;
+      social = (builtins.head (lib.filter (group: group ? Social) apps)).Social;
+      adminCard = (builtins.head (lib.filter (card: card ? "Matrix Admin") social))."Matrix Admin";
+    in
+    assert nginx.locations."= /admin".return == "301 https://m.dora.im/admin/";
+    assert admin.alias == "${fra0Pkgs.ketesa}/";
+    assert admin.index == "index.html";
+    assert admin.tryFiles == "$uri $uri/ /admin/index.html";
+    assert adminCard.href == "https://m.dora.im/admin/";
+    assert !(fra0.services.haproxy.proxies ? matrix-admin);
+    fra0Pkgs.runCommand "matrix-admin-path-test" { } ''touch "$out"'';
+
+  nextcloud-notify-push-proxy-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+      push = fra0.systemd.services.nextcloud-notify_push;
+      setup = fra0.systemd.services.nextcloud-notify_push_setup;
+      setupScript = builtins.readFile setup.serviceConfig.ExecStart;
+    in
+    assert push.environment.NEXTCLOUD_URL == "http://cloud.dora.im:${toString fra0.ports.nginx}";
+    assert lib.hasInfix "notify_push:setup http://cloud.dora.im:${toString fra0.ports.nginx}/push"
+      setupScript;
+    assert lib.hasInfix "config:app:set notify_push base_endpoint --value" setupScript;
+    assert lib.hasInfix "https://cloud.dora.im/push" setupScript;
+    fra0Pkgs.runCommand "nextcloud-notify-push-proxy-test" { } ''touch "$out"'';
+
+  recyclarr-ipv4-egress-test =
+    let
+      fra0 = config.flake.nixosConfigurations.fra0.config;
+    in
+    assert fra0.systemd.services.recyclarr.serviceConfig.RestrictAddressFamilies == [ "AF_INET" ];
+    fra0Pkgs.runCommand "recyclarr-ipv4-egress-test" { } ''touch "$out"'';
+
   nextcloud-talk-nats-test =
     let
       fra0 = config.flake.nixosConfigurations.fra0.config;

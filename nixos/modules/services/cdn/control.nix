@@ -9,6 +9,12 @@ let
   inherit (config) ports;
   inherit (config.networking) domain;
   zone = "cdn.${domain}";
+  hostName = config.networking.hostName;
+  selfControl = lib.findFirst (
+    node: node.name == hostName
+  ) (throw "CDN control host '${hostName}' not found in cdn.controlNodes") cfg.controlNodes;
+  controlAddresses =
+    family: lib.filter (address: address != null) (map (node: node.${family}) cfg.controlNodes);
   edgeAddresses =
     family:
     lib.concatMap (
@@ -24,24 +30,41 @@ let
     let
       recordType = if family == "ipv4" then "A" else "AAAA";
       pool = edgeAddresses family;
-      origin = cfg.origin.${family};
-      health = "ifurlup('https://m.${domain}/_cdn_healthz', {${addressSet pool}, ${addressSet [ origin ]}}, {interval=10, timeout=3, minimumFailures=2, stringmatch='ok', selector='random'})";
+      fallback = controlAddresses family;
+      groups = lib.optional (pool != [ ]) pool ++ lib.optional (fallback != [ ]) fallback;
+      encodedGroups = "{${lib.concatStringsSep ", " (map addressSet groups)}}";
+      health = "ifurlup('https://m.${domain}/_cdn_healthz', ${encodedGroups}, {interval=10, timeout=3, minimumFailures=2, stringmatch='ok', selector='random'})";
       chunks = builtins.genList (index: builtins.substring (index * 160) 160 health) (
         (builtins.stringLength health + 159) / 160
       );
       encoded = lib.concatStringsSep " " (map builtins.toJSON chunks);
     in
-    if origin == null then "" else "pool 30 IN LUA ${recordType} (${encoded})";
-  originAaaa = lib.optionalString (cfg.origin.ipv6 != null) "@ 30 IN AAAA ${cfg.origin.ipv6}";
+    if fallback == [ ] then
+      ""
+    else if pool == [ ] then
+      lib.concatMapStringsSep "\n" (address: "pool 30 IN ${recordType} ${address}") fallback
+    else
+      "pool 30 IN LUA ${recordType} (${encoded})";
+  apexRecords = lib.concatMapStringsSep "\n" (node: ''
+    @ 30 IN A ${node.ipv4}
+    ${lib.optionalString (node.ipv6 != null) "@ 30 IN AAAA ${node.ipv6}"}
+  '') cfg.controlNodes;
+  nsRecords = lib.concatMapStringsSep "\n" (
+    node: "@ 30 IN NS ${node.name}.${domain}."
+  ) cfg.controlNodes;
+  aliasRecords = lib.concatMapStringsSep "\n" (node: ''
+    ${node.label} 30 IN A ${node.ipv4}
+    ${lib.optionalString (node.ipv6 != null) "${node.label} 30 IN AAAA ${node.ipv6}"}
+  '') cfg.controlAliases;
   zoneText = ''
     $ORIGIN ${zone}.
     $TTL 30
     @ 30 IN SOA ${cfg.control}.${domain}. hostmaster.${domain}. (
       1 3600 600 86400 60
     )
-    @ 30 IN NS ${cfg.control}.${domain}.
-    @ 30 IN A ${cfg.origin.ipv4}
-    ${originAaaa}
+    ${nsRecords}
+    ${aliasRecords}
+    ${apexRecords}
     ${poolRecord "ipv4"}
     ${poolRecord "ipv6"}
   '';
@@ -52,7 +75,7 @@ let
       file "${zoneFile}";
     };
   '';
-  listenAddresses = [ cfg.origin.ipv4 ] ++ lib.optional (cfg.origin.ipv6 != null) cfg.origin.ipv6;
+  listenAddresses = [ selfControl.ipv4 ] ++ lib.optional (selfControl.ipv6 != null) selfControl.ipv6;
   trustedProxyAddresses = lib.concatMap (
     edge: [ "${edge.ipv4}/32" ] ++ lib.optional (edge.ipv6 != null) "${edge.ipv6}/128"
   ) (lib.attrValues cfg.edges);

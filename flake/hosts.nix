@@ -55,7 +55,7 @@ let
   ];
 
   cdn = import ../nixos/modules/services/cdn/settings.nix { inherit lib; };
-  cdnPrepared = [ cdn.control ] ++ lib.attrNames cdn.edges;
+  cdnPrepared = cdn.controls ++ lib.attrNames cdn.edges;
   hostModules = lib.mapAttrs (
     name: system:
     [
@@ -70,7 +70,10 @@ let
       if lib.elem name cdnPrepared then
         [
           (
-            if name == cdn.control then nixosModules.services.cdn.control else nixosModules.services.cdn.service
+            if lib.elem name cdn.controls then
+              nixosModules.services.cdn.control
+            else
+              nixosModules.services.cdn.service
           )
         ]
       else

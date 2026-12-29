@@ -17,13 +17,37 @@ let
       (throw "missing PowerDNS zone file in pdns.restartTriggers")
       control.systemd.services.pdns.restartTriggers;
   expectedMaxConn = ram: lib.min 32768 (lib.max 1024 (ram * 4));
+  shortTarget = cdn.resolveTarget "dora.im" "fra0";
+  specialTarget = cdn.resolveTarget "dora.im" "fra0.ts";
+  externalTarget = cdn.resolveTarget "dora.im" "matrix.org";
+  controlListenAddresses = [
+    (builtins.head cdn.controlNodes).ipv4
+  ]
+  ++
+    lib.optional ((builtins.head cdn.controlNodes).ipv6 != null)
+      (builtins.head cdn.controlNodes).ipv6;
+  twoControlAliases = cdn.aliasesFor [
+    {
+      name = "fra0";
+      ipv4 = "192.0.2.1";
+      ipv6 = null;
+    }
+    {
+      name = "sjc0";
+      ipv4 = "192.0.2.2";
+      ipv6 = null;
+    }
+  ];
   edgeContract =
     name:
     let
       c = edgeHosts.${name}.config;
+      resolvedServices = lib.mapAttrs (
+        _: target: cdn.resolveTarget c.networking.domain target
+      ) cdn.services;
       routesText = lib.concatStringsSep "\n" (
-        map (name: "${name}.${c.networking.domain} cdn_${cdn.services.${name}}") (
-          lib.attrNames cdn.services
+        map (name: "${name}.${c.networking.domain} ${resolvedServices.${name}.backendName}") (
+          lib.attrNames resolvedServices
         )
       );
       expectedRoutes = builtins.unsafeDiscardStringContext (
@@ -40,6 +64,10 @@ let
     && c.services.haproxy.maxConnections == expectedMaxConn (c.environment.networkTune.ram or null)
     && c.services.haproxy.stats.address == "127.0.0.1:${toString c.ports.cdn-haproxy-metrics}"
     && c.systemd.services.haproxy.reloadIfChanged
+    && lib.hasInfix "resolvers cdn_dns" c.services.haproxy.config
+    && lib.hasInfix "hold obsolete 24h" c.services.haproxy.config
+    && lib.hasInfix "init-addr last,libc,none" c.services.haproxy.config
+    && lib.hasInfix "resolve-prefer ipv4" c.services.haproxy.config
     && lib.hasInfix "map_str(${expectedRoutes})" frontend
     && lib.hasInfix "option splice-auto" c.services.haproxy.config
     && lib.hasInfix "check-send-proxy" backend
@@ -80,7 +108,34 @@ in
       '';
 
   cdn-haproxy-roles =
+    let
+      data = lib.importJSON ../../lib/data/data.json;
+    in
     assert lib.all (edge: edge.weight >= 1 && edge.ipv4 != null) (lib.attrValues cdn.edges);
+    assert lib.all (name: cdn.edges.${name}.ipv4 == data.hosts.${name}.ipv4) (lib.attrNames cdn.edges);
+    assert lib.all (node: node.ipv4 == data.hosts.${node.name}.ipv4) cdn.controlNodes;
+    assert lib.all (node: node.ipv6 == data.hosts.${node.name}.ipv6) cdn.controlNodes;
+    assert lib.all (name: cdn.edges.${name}.ipv6 == data.hosts.${name}.ipv6) (lib.attrNames cdn.edges);
+    assert (builtins.head cdn.controlAliases).label == "ctrl";
+    assert
+      (map (node: node.label) twoControlAliases) == [
+        "ctrl1"
+        "ctrl2"
+      ];
+    assert shortTarget.fqdn == "fra0.dora.im" && shortTarget.sendProxyV2;
+    assert specialTarget.fqdn == "fra0.ts" && specialTarget.sendProxyV2 && specialTarget.isSpecial;
+    assert
+      externalTarget.fqdn == "matrix.org" && !externalTarget.sendProxyV2 && externalTarget.isExternal;
+    assert !(cdn.services ? "admin.m");
+    assert !(edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0_ts);
+    assert edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0;
+    assert !(edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0_dora_im);
+    assert
+      builtins.length (
+        lib.filter (name: lib.hasPrefix "cdn_" name) (
+          builtins.attrNames edgeHosts.sjc0.config.services.haproxy.backends
+        )
+      ) == 1;
     assert !edgeHosts.fra1.config.services.nginx.enable;
     assert lib.all edgeContract expectedEdges;
     assert control.services.cdn-haproxy.control;
@@ -101,6 +156,9 @@ in
     assert lib.elem "network-online.target" control.systemd.services.pdns.after;
     assert lib.hasInfix "ifurlup('https://m.dora.im/_cdn_healthz'" (builtins.readFile zoneFile);
     assert lib.hasInfix "stringmatch='ok'" (builtins.readFile zoneFile);
+    assert lib.hasInfix
+      "${(builtins.head cdn.controlAliases).label} 30 IN A ${(builtins.head cdn.controlAliases).ipv4}"
+      (builtins.readFile zoneFile);
     assert control.services.haproxy.proxies ? komari;
     assert lib.elem "haproxy" control.users.users.acme.extraGroups;
     assert lib.all (edge: lib.elem "${edge.ipv4}/32" control.services.haproxy.trustedProxyCIDRs) (
@@ -112,7 +170,7 @@ in
     assert !(control.systemd.services ? traffic-router);
     assert !(control.systemd.services ? atc-dns-steering);
     assert !(control.sops.secrets ? "cdn/etcd_ca");
-    assert lib.hasInfix "local-address=94.249.174.75,2a0e:6a80:3:b60::"
+    assert lib.hasInfix "local-address=${lib.concatStringsSep "," controlListenAddresses}"
       control.services.powerdns.extraConfig;
     assert !(lib.hasInfix "local-address=0.0.0.0" control.services.powerdns.extraConfig);
     assert !(lib.hasInfix "local-address=::" control.services.powerdns.extraConfig);

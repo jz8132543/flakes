@@ -60,7 +60,7 @@ class Origin:
                     return
                 prefix.extend(part)
             if not prefix.startswith(b"\r\n\r\n\0\r\nQUIT\n"):
-                return  # HAProxy TCP health checks intentionally use a plain connect.
+                return
             size = int.from_bytes(prefix[14:16], "big")
             address = bytearray()
             while len(address) < size:
@@ -138,6 +138,13 @@ def main() -> None:
             "  timeout connect 2s\n"
             "  timeout client 5s\n"
             "  timeout server 5s\n"
+            "resolvers cdn_dns\n"
+            "  nameserver local 127.0.0.1:53\n"
+            "  resolve_retries 3\n"
+            "  timeout resolve 1s\n"
+            "  timeout retry 1s\n"
+            "  hold valid 60s\n"
+            "  hold obsolete 24h\n"
             "frontend ingress\n"
             f"  bind 127.0.0.1:{ingress_port}\n"
             "  option splice-auto\n"
@@ -146,8 +153,8 @@ def main() -> None:
             f"  use_backend %[req.ssl_sni,lower,map_str({route_map})] if {{ req.ssl_hello_type 1 }} {{ req.ssl_sni,lower,map_str({route_map}) -m found }}\n"
             "backend cdn_fra0\n"
             "  option splice-auto\n"
-            "  default-server check inter 1s fall 2 rise 2 send-proxy-v2\n"
-            f"  server origin4 127.0.0.1:{origin_port}\n",
+            "  default-server check inter 1s fall 2 rise 2 send-proxy-v2 check-send-proxy resolvers cdn_dns init-addr last,libc,none\n"
+            f"  server origin4 localhost:{origin_port} resolve-prefer ipv4\n",
             encoding="ascii",
         )
         run(haproxy, "-c", "-f", str(config))

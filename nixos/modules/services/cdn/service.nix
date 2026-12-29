@@ -10,16 +10,16 @@ let
   inherit (config) ports;
   inherit (config.networking) domain hostName;
   inherit (cfg.edges.${hostName}) shared;
+  resolvedServices = lib.mapAttrs (_: rawTarget: cfg.resolveTarget domain rawTarget) cfg.services;
+  uniqueTargets = lib.listToAttrs (
+    map (target: lib.nameValuePair target.backendName target) (lib.attrValues resolvedServices)
+  );
   routesMapText = lib.concatStringsSep "\n" (
-    map (name: "${name}.${domain} cdn_${cfg.services.${name}}") (lib.attrNames cfg.services)
+    map (name: "${name}.${domain} ${resolvedServices.${name}.backendName}") (
+      lib.attrNames resolvedServices
+    )
   );
   routesMap = pkgs.writeText "cdn-routes.map" routesMapText;
-  upstreams = {
-    ${cfg.control} = {
-      inherit (cfg.origin) ipv4 ipv6;
-      port = ports.https;
-    };
-  };
   passthroughNames = lib.unique (
     lib.concatMap (
       proxy:
@@ -35,6 +35,26 @@ let
         [ ]
     ) (lib.attrValues config.services.haproxy.tcpProxies)
   );
+  resolverConfig = ''
+    nameserver local 127.0.0.1:53
+    resolve_retries 3
+    timeout resolve 1s
+    timeout retry 1s
+    hold valid 60s
+    hold other 30s
+    hold refused 30s
+    hold nx 30s
+    hold timeout 30s
+    hold obsolete 24h
+  '';
+  backendConfig = target: ''
+    default-server check inter 10s fall 2 rise 3 resolvers cdn_dns init-addr last,libc,none${lib.optionalString target.sendProxyV2 " send-proxy-v2 check-send-proxy"}
+    server origin4 ${target.fqdn}:${toString ports.https} resolve-prefer ipv4
+    ${lib.optionalString target.hasIpv6 "server origin6 ${target.fqdn}:${toString ports.https} resolve-prefer ipv6 backup"}
+  '';
+  backendNames = map (rawTarget: (cfg.resolveTarget domain rawTarget).backendName) (
+    lib.unique (lib.attrValues cfg.services)
+  );
 in
 {
   imports = [
@@ -43,6 +63,10 @@ in
   ];
   services.cdn-haproxy.enable = true;
   assertions = [
+    {
+      assertion = builtins.length backendNames == builtins.length (lib.unique backendNames);
+      message = "CDN target backend names must be unique after normalization.";
+    }
     {
       assertion = lib.versionAtLeast pkgs.haproxy.version "3.2";
       message = "The CDN HAProxy route path requires HAProxy >=3.2.";
@@ -59,6 +83,7 @@ in
     lib.mkForce false
   );
   services.haproxy = {
+    resolvers.cdn_dns = resolverConfig;
     ingressTlsInspectRules = lib.optionalString (!shared) ''
       tcp-request content reject if { req.ssl_hello_type 1 } !{ req.ssl_sni,lower,map_str(${routesMap}) -m found }${
         lib.optionalString (
@@ -74,16 +99,7 @@ in
     frontends.ingress-tcp-443 = lib.mkAfter ''
       use_backend %[req.ssl_sni,lower,map_str(${routesMap})] if { req.ssl_hello_type 1 } { req.ssl_sni,lower,map_str(${routesMap}) -m found }
     '';
-    backends = lib.mapAttrs' (
-      name: upstream:
-      lib.nameValuePair "cdn_${name}" ''
-        default-server check inter 10s fall 2 rise 3 send-proxy-v2 check-send-proxy
-        server origin4 ${upstream.ipv4}:${toString upstream.port}
-        ${lib.optionalString (
-          upstream.ipv6 != null
-        ) "server origin6 [${upstream.ipv6}]:${toString upstream.port} backup"}
-      ''
-    ) upstreams;
+    backends = lib.mapAttrs (_: backendConfig) uniqueTargets;
     stats = {
       enable = true;
       address = "127.0.0.1:${toString ports.cdn-haproxy-metrics}";
