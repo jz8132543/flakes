@@ -9,7 +9,8 @@ let
   cfg = import ./settings.nix { inherit lib; };
   inherit (config) ports;
   inherit (config.networking) domain hostName;
-  inherit (cfg.edges.${hostName}) shared;
+  hasLocalRoutes =
+    config.services.haproxy.proxies != { } || (config.services.easytierMesh.enable or false);
   resolvedServices = lib.mapAttrs (_: rawTarget: cfg.resolveTarget domain rawTarget) cfg.services;
   uniqueTargets = lib.listToAttrs (
     map (target: lib.nameValuePair target.backendName target) (lib.attrValues resolvedServices)
@@ -71,20 +72,10 @@ in
       assertion = lib.versionAtLeast pkgs.haproxy.version "3.2";
       message = "The CDN HAProxy route path requires HAProxy >=3.2.";
     }
-    {
-      assertion =
-        shared || (config.services.haproxy.proxies == { } && !config.services.easytierMesh.enable);
-      message = "Direct CDN edges cannot have local HTTP routes or EasyTier web services.";
-    }
   ];
-  # Direct edges may still use Nginx stream for existing UDP relays. Only
-  # disable Nginx when it has no stream listener that must remain available.
-  services.nginx.enable = lib.mkIf (!shared && config.services.nginx.streamConfig == "") (
-    lib.mkForce false
-  );
   services.haproxy = {
     resolvers.cdn_dns = resolverConfig;
-    ingressTlsInspectRules = lib.optionalString (!shared) ''
+    ingressTlsInspectRules = lib.optionalString (!hasLocalRoutes) ''
       tcp-request content reject if { req.ssl_hello_type 1 } !{ req.ssl_sni,lower,map_str(${routesMap}) -m found }${
         lib.optionalString (
           passthroughNames != [ ]
@@ -92,7 +83,7 @@ in
       }
     '';
     frontends.ingress-http = lib.mkBefore (
-      lib.optionalString (!shared) ''
+      lib.optionalString (!hasLocalRoutes) ''
         http-request return status 403 unless { req.hdr(host),lower,regsub(:80$,,),map_str(${routesMap}) -m found }
       ''
     );

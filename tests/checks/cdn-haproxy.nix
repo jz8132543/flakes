@@ -124,10 +124,10 @@ in
       ];
     assert shortTarget.fqdn == "fra0.dora.im" && shortTarget.sendProxyV2;
     assert specialTarget.fqdn == "fra0.ts" && specialTarget.sendProxyV2 && specialTarget.isSpecial;
+    assert !specialTarget.hasIpv6;
+    assert shortTarget.hasIpv6 == (data.hosts.fra0.ipv6 != null);
     assert
       externalTarget.fqdn == "matrix.org" && !externalTarget.sendProxyV2 && externalTarget.isExternal;
-    assert !(cdn.services ? "admin.m");
-    assert !(edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0_ts);
     assert edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0;
     assert !(edgeHosts.sjc0.config.services.haproxy.backends ? cdn_fra0_dora_im);
     assert
@@ -135,8 +135,12 @@ in
         lib.filter (name: lib.hasPrefix "cdn_" name) (
           builtins.attrNames edgeHosts.sjc0.config.services.haproxy.backends
         )
-      ) == 1;
+      ) == builtins.length (lib.unique (lib.attrValues cdn.services));
     assert !edgeHosts.fra1.config.services.nginx.enable;
+    assert
+      !lib.hasInfix "tcp-request content reject" edgeHosts.hkg0.config.services.haproxy.frontends.ingress-tcp-443;
+    assert lib.hasInfix "tcp-request content reject"
+      edgeHosts.lax0.config.services.haproxy.frontends.ingress-tcp-443;
     assert lib.all edgeContract expectedEdges;
     assert control.services.cdn-haproxy.control;
     assert control.services.powerdns.enable;

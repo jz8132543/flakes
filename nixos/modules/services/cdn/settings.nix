@@ -12,18 +12,14 @@ let
 
   rawEdges = {
     hkg0 = {
-      shared = true;
       weight = 2;
     };
-    hkg5 = {
-      shared = true;
-    };
+    hkg5 = { };
     lax0 = {
       weight = 4;
     };
     fra1 = { };
     sjc0 = {
-      shared = true;
       weight = 8;
     };
     sjc1 = {
@@ -36,7 +32,6 @@ let
     tyo1 = { };
   };
   normalizeEdge = name: cfg: {
-    shared = cfg.shared or false;
     weight = cfg.weight or 1;
     ipv4 = cfg.ipv4 or (hostIp name "ipv4");
     ipv6 = cfg.ipv6 or (hostIp name "ipv6");
@@ -55,18 +50,18 @@ let
       lib.imap1 (index: node: node // { label = "ctrl${toString index}"; }) nodes;
   controlAliases = aliasesFor controlNodes;
   services = {
-    jellyfin = primaryControl;
-    zone = primaryControl;
-    alist = primaryControl;
-    office = primaryControl;
-    code = primaryControl;
-    monitor = primaryControl;
-    cloud = primaryControl;
-    m = primaryControl;
-    mcp = primaryControl;
-    s = primaryControl;
-    bot = primaryControl;
-    napcat = primaryControl;
+    jellyfin = "fra0";
+    zone = "fra0";
+    alist = "fra0";
+    office = "fra0";
+    code = "fra0";
+    monitor = "fra0";
+    cloud = "fra0";
+    m = "fra0";
+    mcp = "fra0";
+    s = "fra0";
+    bot = "fra0";
+    napcat = "fra0";
   };
 
   resolveTarget =
@@ -77,15 +72,8 @@ let
       hasDot = lib.hasInfix "." rawTarget;
       isInternalShort = !hasDot;
       isExternal = hasDot && !isSpecial;
-      internalHost =
-        if isInternalShort then
-          rawTarget
-        else if isSpecial then
-          lib.removeSuffix matchedSuffix rawTarget
-        else
-          null;
       fqdn = if isInternalShort then "${rawTarget}.${domain}" else rawTarget;
-      hasIpv6 = internalHost != null && hostIp internalHost "ipv6" != null;
+      hasIpv6 = isInternalShort && hostIp rawTarget "ipv6" != null;
     in
     {
       raw = rawTarget;
